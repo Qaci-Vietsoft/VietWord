@@ -444,6 +444,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vw-agent"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "vs-text-vi",
+ "vw-doc",
+]
+
+[[package]]
 name = "vw-doc"
 version = "0.1.0"
 dependencies = [

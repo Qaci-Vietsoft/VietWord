@@ -107,12 +107,27 @@ pub enum RevisionKind {
     Insert { start: usize, end: usize },
 }
 
-/// A paragraph: its text, paragraph style and tracked changes.
+/// Character formatting of a whole paragraph. (Runs with their own formatting come later;
+/// this is what hidden-text detection and the agent views need now.)
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TextFormat {
+    /// Hidden text (Word's "vanish").
+    pub hidden: bool,
+    /// Font size in points; None for the style's size.
+    pub size_pt: Option<f32>,
+    /// Text colour, RGB; None for automatic.
+    pub color: Option<[u8; 3]>,
+    /// Background shading, RGB; None for none (the page, white).
+    pub shading: Option<[u8; 3]>,
+}
+
+/// A paragraph: its text, paragraph style, formatting and tracked changes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Paragraph {
     id: BlockId,
     text: String,
     style: Option<String>,
+    format: TextFormat,
     revisions: Vec<Revision>,
 }
 
@@ -128,6 +143,13 @@ impl Paragraph {
     }
     pub fn revisions(&self) -> &[Revision] {
         &self.revisions
+    }
+    pub fn format(&self) -> &TextFormat {
+        todo!()
+    }
+    /// The heading level (1–9) the style gives, from the built-in style ids `Heading1`…`Heading9`.
+    pub fn heading_level(&self) -> Option<u8> {
+        todo!()
     }
 }
 
@@ -177,6 +199,7 @@ impl Document {
             id,
             text: text.to_owned(),
             style: style.map(str::to_owned),
+            format: TextFormat::default(),
             revisions: Vec::new(),
         });
         Placed {
@@ -195,7 +218,8 @@ impl Document {
                 id,
                 text: text.to_owned(),
                 style: style.map(str::to_owned),
-                revisions: Vec::new(),
+                format: TextFormat::default(),
+            revisions: Vec::new(),
             },
         );
         id
@@ -236,7 +260,8 @@ impl Document {
                 id: new,
                 text: tail,
                 style,
-                revisions: Vec::new(),
+                format: TextFormat::default(),
+            revisions: Vec::new(),
             },
         );
         Ok(new)
@@ -289,6 +314,16 @@ impl Document {
         let i = self.index_of(id)?;
         self.blocks[i].revisions.push(revision);
         Ok(())
+    }
+
+    /// Sets a paragraph's character formatting.
+    pub fn set_format(&mut self, _id: BlockId, _format: TextFormat) -> Result<(), DocError> {
+        todo!()
+    }
+
+    /// The paragraphs in reading order.
+    pub fn paragraphs(&self) -> impl Iterator<Item = &Paragraph> + '_ {
+        self.blocks.iter()
     }
 
     pub fn block_ids(&self) -> impl Iterator<Item = BlockId> + '_ {
