@@ -88,12 +88,32 @@ impl fmt::Display for DocError {
 
 impl std::error::Error for DocError {}
 
-/// A paragraph: its text and paragraph style.
+/// A tracked change on a paragraph, shown for review and accepted or rejected later.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Revision {
+    pub kind: RevisionKind,
+    /// Who made it: the person's name, or "AI (<agent>)" for an agent.
+    pub author: String,
+    /// The agent session that made it, so a whole session can be undone (WRD-F14.8).
+    pub agent_session: Option<u64>,
+}
+
+/// What a tracked change did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RevisionKind {
+    /// The paragraph style changed from `old` (None: the default style).
+    Style { old: Option<String> },
+    /// Text was inserted at this byte range.
+    Insert { start: usize, end: usize },
+}
+
+/// A paragraph: its text, paragraph style and tracked changes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Paragraph {
     id: BlockId,
     text: String,
     style: Option<String>,
+    revisions: Vec<Revision>,
 }
 
 impl Paragraph {
@@ -106,6 +126,9 @@ impl Paragraph {
     pub fn style(&self) -> Option<&str> {
         self.style.as_deref()
     }
+    pub fn revisions(&self) -> &[Revision] {
+        todo!()
+    }
 }
 
 /// Where a paragraph read from a file was placed, and whether its id had to change.
@@ -117,7 +140,7 @@ pub struct Placed {
 }
 
 /// A document: blocks in reading order.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Document {
     blocks: Vec<Paragraph>,
     used: HashSet<u32>,
@@ -154,6 +177,7 @@ impl Document {
             id,
             text: text.to_owned(),
             style: style.map(str::to_owned),
+            revisions: Vec::new(),
         });
         Placed {
             id,
@@ -171,6 +195,7 @@ impl Document {
                 id,
                 text: text.to_owned(),
                 style: style.map(str::to_owned),
+                revisions: Vec::new(),
             },
         );
         id
@@ -211,6 +236,7 @@ impl Document {
                 id: new,
                 text: tail,
                 style,
+                revisions: Vec::new(),
             },
         );
         Ok(new)
@@ -232,6 +258,21 @@ impl Document {
     pub fn reference(&self, id: BlockId) -> Result<String, DocError> {
         self.index_of(id)?;
         Ok(format!("p:{id}"))
+    }
+
+    /// Sets a paragraph's style (None: the default style); returns the previous one.
+    pub fn set_style(&mut self, _id: BlockId, _style: Option<&str>) -> Result<Option<String>, DocError> {
+        todo!()
+    }
+
+    /// Inserts `text` at byte `at` of a paragraph.
+    pub fn insert_text(&mut self, _id: BlockId, _at: usize, _text: &str) -> Result<(), DocError> {
+        todo!()
+    }
+
+    /// Records a tracked change on a paragraph.
+    pub fn add_revision(&mut self, _id: BlockId, _revision: Revision) -> Result<(), DocError> {
+        todo!()
     }
 
     pub fn block_ids(&self) -> impl Iterator<Item = BlockId> + '_ {
