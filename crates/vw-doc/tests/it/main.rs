@@ -161,3 +161,99 @@ proptest! {
         }
     }
 }
+
+// --- WRD-F14.8 "Nhật ký hoạt động agent và hoàn tác cả phiên" (support in the model) ---
+
+use vw_doc::{Revision, RevisionKind};
+
+fn agent_insert(doc: &mut Document, id: BlockId, at: usize, text: &str, session: u64) {
+    doc.insert_text(id, at, text).expect("inserts");
+    doc.add_revision(
+        id,
+        Revision {
+            kind: RevisionKind::Insert {
+                start: at,
+                end: at + text.len(),
+            },
+            author: "AI (Claude Desktop)".into(),
+            agent_session: Some(session),
+        },
+    )
+    .expect("records");
+}
+
+fn of_session(s: u64) -> impl Fn(&Revision) -> bool {
+    move |r| r.agent_session == Some(s)
+}
+
+// Scenario: Hoàn tác cả phiên agent, giữ chữ của người dùng (typing after the agent's text)
+#[test]
+fn rejecting_an_agents_insert_keeps_text_typed_after_it() {
+    let (mut doc, section) = report();
+    let end = doc.paragraph(section).expect("known").text().len();
+    agent_insert(&mut doc, section, end, " (bản nháp của AI)", 9);
+    let end = doc.paragraph(section).expect("known").text().len();
+    doc.insert_text(section, end, " Câu người dùng gõ.")
+        .expect("the person types");
+
+    let n = doc.reject_revisions(of_session(9));
+    assert_eq!(n, 1);
+    let p = doc.paragraph(section).expect("known");
+    assert_eq!(p.text(), "2.1 Cơ sở lý thuyết Câu người dùng gõ.");
+    assert!(p.revisions().is_empty());
+}
+
+// Typing before an agent's insert moves the insert; typing inside it splits it. Either way the
+// person's text survives a reject.
+#[test]
+fn rejecting_keeps_text_typed_before_or_inside_the_agents_insert() {
+    let mut doc = Document::with_seed(5);
+    let id = doc.push_paragraph("Kết luận.", None);
+    agent_insert(&mut doc, id, 0, "Tóm lại, ", 9);
+    doc.insert_text(id, 0, "Như vậy: ").expect("before");
+    let inside = "Như vậy: Tóm".len();
+    doc.insert_text(id, inside, "[người dùng]").expect("inside");
+
+    doc.reject_revisions(of_session(9));
+    assert_eq!(
+        doc.paragraph(id).expect("known").text(),
+        "Như vậy: [người dùng]Kết luận."
+    );
+}
+
+#[test]
+fn rejecting_a_style_change_restores_the_old_style_and_leaves_other_sessions() {
+    let (mut doc, section) = report();
+    let body = doc.block_ids().last().expect("has paragraphs");
+    for (id, session) in [(section, 9), (body, 4)] {
+        let old = doc.set_style(id, Some("Heading3")).expect("sets");
+        doc.add_revision(
+            id,
+            Revision {
+                kind: RevisionKind::Style { old },
+                author: "AI (Claude Desktop)".into(),
+                agent_session: Some(session),
+            },
+        )
+        .expect("records");
+    }
+
+    assert_eq!(doc.reject_revisions(of_session(9)), 1);
+    assert_eq!(
+        doc.paragraph(section).expect("known").style(),
+        Some("Heading2")
+    );
+    let other = doc.paragraph(body).expect("known");
+    assert_eq!(other.style(), Some("Heading3"), "session 4 is untouched");
+    assert_eq!(other.revisions().len(), 1);
+}
+
+#[test]
+fn accepting_keeps_the_change_and_drops_the_mark() {
+    let (mut doc, section) = report();
+    agent_insert(&mut doc, section, 0, "Mục ", 9);
+    assert_eq!(doc.accept_revisions(of_session(9)), 1);
+    let p = doc.paragraph(section).expect("known");
+    assert_eq!(p.text(), "Mục 2.1 Cơ sở lý thuyết");
+    assert!(p.revisions().is_empty());
+}

@@ -220,3 +220,179 @@ fn every_command_describes_itself_in_vietnamese_and_english() {
         assert!(c.params.iter().any(|p| p.required) || c.params.is_empty());
     }
 }
+
+// --- WRD-F14.8 "Nhật ký hoạt động agent và hoàn tác cả phiên" ---
+
+fn agent_in(session: u64) -> Origin {
+    Origin::Agent {
+        name: "Claude Desktop".into(),
+        session,
+    }
+}
+
+// Scenario: Xem agent đã làm gì
+#[test]
+fn the_log_has_one_row_per_agent_call_with_time_agent_tool_and_count() {
+    let (mut s, ids) = session();
+    let batches = [&ids[0..1], &ids[1..3], &ids[3..5]];
+    for batch in batches {
+        let calls: Vec<Call> = batch
+            .iter()
+            .map(|id| set_style(&s, *id, "Heading1"))
+            .collect();
+        s.run_batch(&calls, &agent(), false).expect("applies");
+    }
+    s.run(
+        "para.set_style",
+        &set_style(&s, ids[0], "Heading2").params,
+        &Origin::User,
+    )
+    .expect("the person's own edit is not logged");
+
+    let log = s.agent_log();
+    assert_eq!(log.len(), 3);
+    for (entry, batch) in log.iter().zip(batches) {
+        assert!(entry.at_ms > 0);
+        assert_eq!(entry.agent, "Claude Desktop");
+        assert_eq!(entry.tool, "word.batch.apply");
+        assert_eq!(entry.targets.len(), batch.len(), "objects changed");
+        assert_eq!(entry.outcome, "ok");
+    }
+    assert!(log.windows(2).all(|w| w[0].at_ms <= w[1].at_ms));
+}
+
+#[test]
+fn the_log_records_failures_and_dry_runs_but_no_document_text() {
+    let (mut s, ids) = session();
+    let secret = "Nội dung bí mật của luận văn";
+    let insert = Call {
+        command: "text.insert".into(),
+        params: json!({"target": reference(&s, ids[0]), "text": secret}),
+    };
+    s.run_batch(&[insert.clone()], &agent(), true)
+        .expect("dry run");
+    s.run(&insert.command, &insert.params, &agent())
+        .expect("applies");
+    let gone = json!({"target": "p:00000001", "style": "Heading1"});
+    s.run("para.set_style", &gone, &agent())
+        .expect_err("no such block");
+
+    let log = s.agent_log();
+    assert_eq!(log.len(), 3);
+    assert!(log[0].dry_run);
+    assert_eq!(log[1].tool, "word.command.run");
+    assert_eq!(log[1].commands, ["text.insert"]);
+    assert_eq!(log[2].outcome, "stale_id");
+    let exported = s.agent_log_json().to_string();
+    assert!(
+        !exported.contains("bí mật"),
+        "the log keeps ids, never text"
+    );
+    assert!(exported.contains(&reference(&s, ids[0]).as_str().expect("str").to_owned()));
+}
+
+#[test]
+fn the_log_keeps_at_most_1000_entries() {
+    let (mut s, ids) = session();
+    let call = set_style(&s, ids[0], "Heading1");
+    for _ in 0..1_005 {
+        s.run(&call.command, &call.params, &agent()).expect("runs");
+    }
+    assert_eq!(s.agent_log().len(), 1_000);
+}
+
+// Scenario: Hoàn tác cả phiên agent, giữ chữ của người dùng
+#[test]
+fn rejecting_an_agent_session_undoes_its_changes_and_keeps_the_persons_typing() {
+    let mut doc = Document::with_seed(11);
+    let ids: Vec<BlockId> = (1..=20)
+        .map(|n| doc.push_paragraph(&format!("Mục {n}"), None))
+        .collect();
+    let mut s = Session::new(doc);
+    let before = s.doc().clone();
+
+    let calls: Vec<Call> = ids
+        .iter()
+        .map(|id| set_style(&s, *id, "Heading2"))
+        .collect();
+    s.run_batch(&calls, &agent_in(7), false).expect("applies");
+    let last = *ids.last().expect("20");
+    let note = Call {
+        command: "text.insert".into(),
+        params: json!({"target": reference(&s, last), "text": " (AI thêm)"}),
+    };
+    s.run(&note.command, &note.params, &agent_in(8))
+        .expect("another agent session");
+    s.run(
+        "text.insert",
+        &json!({"target": reference(&s, last), "text": " Câu tôi gõ."}),
+        &Origin::User,
+    )
+    .expect("the person types");
+
+    let out = s
+        .run(
+            "agent.session.reject",
+            &json!({"session": 7}),
+            &Origin::User,
+        )
+        .expect("rejects");
+    assert_eq!(out["changes"].as_array().map(Vec::len), Some(20));
+    for id in &ids {
+        let p = s.doc().paragraph(*id).expect("still there");
+        assert_eq!(p.style(), before.paragraph(*id).expect("known").style());
+    }
+    let p = s.doc().paragraph(last).expect("known");
+    assert_eq!(
+        p.text(),
+        "Mục 20 (AI thêm) Câu tôi gõ.",
+        "session 8 and the person's text stay"
+    );
+    assert_eq!(p.revisions().len(), 1, "only session 8's mark is left");
+
+    assert!(s.undo(), "the reject is one undo step");
+    assert_eq!(
+        s.doc().paragraph(ids[0]).expect("known").style(),
+        Some("Heading2")
+    );
+}
+
+#[test]
+fn accepting_an_agent_session_keeps_its_changes_without_marks() {
+    let (mut s, ids) = session();
+    let calls: Vec<Call> = ids
+        .iter()
+        .map(|id| set_style(&s, *id, "Heading1"))
+        .collect();
+    s.run_batch(&calls, &agent(), false).expect("applies");
+    s.run(
+        "agent.session.accept",
+        &json!({"session": 1}),
+        &Origin::User,
+    )
+    .expect("accepts");
+    for id in &ids {
+        let p = s.doc().paragraph(*id).expect("known");
+        assert_eq!(p.style(), Some("Heading1"));
+        assert!(p.revisions().is_empty());
+    }
+}
+
+// An agent's changes are proposals: it cannot accept or reject a session itself (AR-05).
+#[test]
+fn an_agent_cannot_accept_or_reject_a_session() {
+    let (mut s, ids) = session();
+    let call = set_style(&s, ids[0], "Heading1");
+    s.run(&call.command, &call.params, &agent())
+        .expect("applies");
+    for command in ["agent.session.accept", "agent.session.reject"] {
+        let err = s
+            .run(command, &json!({"session": 1}), &agent())
+            .expect_err("the person decides");
+        assert_eq!(err.code(), "user_only");
+    }
+    assert_eq!(
+        s.doc().paragraph(ids[0]).expect("known").revisions().len(),
+        1
+    );
+}

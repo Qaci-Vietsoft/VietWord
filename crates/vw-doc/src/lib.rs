@@ -323,6 +323,17 @@ impl Document {
         Ok(())
     }
 
+    /// Undoes the tracked changes `pick` selects (latest first) and drops their marks. Text
+    /// others typed, even inside an inserted range, stays. Returns how many were undone.
+    pub fn reject_revisions(&mut self, _pick: impl Fn(&Revision) -> bool) -> usize {
+        todo!()
+    }
+
+    /// Keeps the tracked changes `pick` selects and drops their marks. Returns how many.
+    pub fn accept_revisions(&mut self, _pick: impl Fn(&Revision) -> bool) -> usize {
+        todo!()
+    }
+
     /// Sets a paragraph's character formatting.
     pub fn set_format(&mut self, id: BlockId, format: TextFormat) -> Result<(), DocError> {
         let i = self.index_of(id)?;

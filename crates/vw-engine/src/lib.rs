@@ -68,6 +68,8 @@ pub enum CmdError {
     NotBatchable(String),
     /// The command exists but can't yet do this (said plainly instead of pretending).
     Unsupported(String),
+    /// Only the person may run this command (an agent's changes are proposals).
+    UserOnly(String),
 }
 
 impl From<DocError> for CmdError {
@@ -85,6 +87,7 @@ impl CmdError {
             CmdError::UnknownCommand(_) => "unknown_command",
             CmdError::NotBatchable(_) => "not_batchable",
             CmdError::Unsupported(_) => "unsupported",
+            CmdError::UserOnly(_) => "user_only",
         }
     }
 
@@ -95,6 +98,7 @@ impl CmdError {
             CmdError::InvalidParams(m) | CmdError::Unsupported(m) => m.clone(),
             CmdError::UnknownCommand(c) => format!("Không có lệnh '{c}'."),
             CmdError::NotBatchable(c) => format!("Lệnh '{c}' không chạy được trong lô lệnh."),
+            CmdError::UserOnly(c) => format!("Chỉ người dùng mới chạy được lệnh '{c}'."),
         }
     }
 }
@@ -126,6 +130,25 @@ pub struct CommandInfo {
     pub description_en: &'static str,
     pub params: Vec<ParamSpec>,
     pub batchable: bool,
+}
+
+/// One agent call, as the "Hoạt động của agent" pane shows it. Ids and names only: never
+/// document text (WRD-F14.8).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LogEntry {
+    /// Unix time in milliseconds.
+    pub at_ms: u64,
+    pub agent: String,
+    pub session: u64,
+    /// The MCP tool, such as `word.batch.apply`.
+    pub tool: String,
+    /// The commands the call ran, in order.
+    pub commands: Vec<String>,
+    /// The blocks changed (or that would change, in a dry run), each once.
+    pub targets: Vec<String>,
+    pub dry_run: bool,
+    /// `ok`, or the error code.
+    pub outcome: String,
 }
 
 /// An editing session over one document.
@@ -180,6 +203,16 @@ impl Session {
             }
             None => false,
         }
+    }
+
+    /// Agent calls in this session, oldest first. Closing the document drops it.
+    pub fn agent_log(&self) -> &[LogEntry] {
+        todo!()
+    }
+
+    /// The log as JSON, for export at the person's request.
+    pub fn agent_log_json(&self) -> Value {
+        todo!()
     }
 
     /// Every command, with its parameters and descriptions.
