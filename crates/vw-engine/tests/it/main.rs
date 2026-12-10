@@ -396,3 +396,213 @@ fn an_agent_cannot_accept_or_reject_a_session() {
         1
     );
 }
+
+// --- Editing commands the app's Home tab uses (WRD-F1.1–F1.4), redo, typing as one undo step ---
+
+fn one_para(text: &str) -> (Session, BlockId) {
+    let mut doc = Document::with_seed(17);
+    let id = doc.push_paragraph(text, None);
+    (Session::new(doc), id)
+}
+
+fn user(s: &mut Session, command: &str, params: Value) -> Value {
+    s.run(command, &params, &Origin::User)
+        .unwrap_or_else(|e| panic!("{command}: {}", e.message_vi()))
+}
+
+#[test]
+fn formatting_a_range_reports_the_change() {
+    let (mut s, id) = one_para("Đại học FPT");
+    let r = reference(&s, id);
+    let out = user(
+        &mut s,
+        "text.format",
+        json!({"target": r, "start": 9, "end": 12, "format": {"bold": true, "color": "#C00000", "size": 14}}),
+    );
+    assert_eq!(out["changes"][0]["property"], "format");
+    let p = s.doc().paragraph(id).expect("known");
+    let (range, f) = p.spans()[1].clone();
+    assert_eq!(&p.text()[range], "FPT");
+    assert_eq!(
+        (f.bold, f.color, f.size_pt),
+        (Some(true), Some([0xC0, 0, 0]), Some(14.0))
+    );
+
+    user(
+        &mut s,
+        "text.format",
+        json!({"target": r, "start": 0, "end": 12, "clear": true}),
+    );
+    assert_eq!(
+        s.doc().paragraph(id).expect("known").runs().len(),
+        1,
+        "back to plain text"
+    );
+}
+
+#[test]
+fn a_bad_format_value_is_explained() {
+    let (mut s, id) = one_para("abc");
+    let r = reference(&s, id);
+    for format in [
+        json!({"bold": "có"}),
+        json!({"color": "đỏ"}),
+        json!({"weight": 700}),
+    ] {
+        let err = s
+            .run(
+                "text.format",
+                &json!({"target": r, "start": 0, "end": 1, "format": format}),
+                &Origin::User,
+            )
+            .expect_err("refused");
+        assert_eq!(err.code(), "invalid_params");
+        assert!(!err.message_vi().is_empty());
+    }
+}
+
+#[test]
+fn typing_with_a_format_uses_it() {
+    let (mut s, id) = one_para("Chữ ");
+    let r = reference(&s, id);
+    user(
+        &mut s,
+        "text.insert",
+        json!({"target": r, "text": "đậm", "format": {"bold": true}}),
+    );
+    let p = s.doc().paragraph(id).expect("known");
+    assert_eq!(p.spans()[1].1.bold, Some(true));
+}
+
+#[test]
+fn enter_backspace_and_delete_are_commands() {
+    let (mut s, id) = one_para("Dòng mộtDòng hai");
+    let r = reference(&s, id);
+    user(
+        &mut s,
+        "para.split",
+        json!({"target": r, "at": "Dòng một".len()}),
+    );
+    let texts: Vec<String> = s.doc().paragraphs().map(|p| p.text().to_owned()).collect();
+    assert_eq!(texts, ["Dòng một", "Dòng hai"]);
+
+    user(
+        &mut s,
+        "text.delete",
+        json!({"target": r, "start": 0, "end": "Dòng ".len()}),
+    );
+    user(&mut s, "para.merge_next", json!({"target": r}));
+    assert_eq!(s.doc().paragraph(id).expect("known").text(), "mộtDòng hai");
+    assert_eq!(s.doc().paragraphs().count(), 1);
+}
+
+#[test]
+fn paragraph_props_are_a_command_with_checked_values() {
+    let (mut s, id) = one_para("Mục một");
+    let r = reference(&s, id);
+    user(
+        &mut s,
+        "para.set_props",
+        json!({"target": r, "align": "center", "list": "bullet", "indent": 1, "line_spacing": 1.5}),
+    );
+    let props = s.doc().paragraph(id).expect("known").props().clone();
+    assert_eq!(props.align, vw_doc::Align::Center);
+    assert_eq!(props.list, Some(vw_doc::ListKind::Bullet));
+    assert_eq!((props.indent, props.line_spacing), (1, Some(1.5)));
+
+    user(&mut s, "para.set_props", json!({"target": r, "list": null}));
+    let props = s.doc().paragraph(id).expect("known").props().clone();
+    assert_eq!(props.list, None, "null takes the list off");
+    assert_eq!(
+        props.align,
+        vw_doc::Align::Center,
+        "what is not named stays"
+    );
+
+    let err = s
+        .run(
+            "para.set_props",
+            &json!({"target": r, "align": "giữa"}),
+            &Origin::User,
+        )
+        .expect_err("refused");
+    assert_eq!(err.code(), "invalid_params");
+}
+
+// These edits cannot be recorded as tracked changes yet, so agents may not make them (AR-05).
+#[test]
+fn edits_that_cannot_be_tracked_are_refused_to_agents() {
+    let (mut s, id) = one_para("Văn bản");
+    let r = reference(&s, id);
+    for (command, params) in [
+        ("text.delete", json!({"target": r, "start": 0, "end": 1})),
+        (
+            "text.format",
+            json!({"target": r, "start": 0, "end": 1, "format": {"bold": true}}),
+        ),
+        ("para.split", json!({"target": r, "at": 1})),
+        ("para.merge_next", json!({"target": r})),
+        ("para.set_props", json!({"target": r, "align": "right"})),
+    ] {
+        let err = s.run(command, &params, &agent()).expect_err("refused");
+        assert_eq!(err.code(), "unsupported", "{command}");
+    }
+    assert_eq!(s.doc().paragraph(id).expect("known").text(), "Văn bản");
+}
+
+#[test]
+fn redo_brings_back_what_undo_took_until_a_new_edit() {
+    let (mut s, id) = one_para("a");
+    let r = reference(&s, id);
+    assert!(!s.can_undo() && !s.can_redo());
+    user(&mut s, "text.insert", json!({"target": r, "text": "b"}));
+    assert!(s.undo());
+    assert!(s.can_redo());
+    assert!(s.redo());
+    assert_eq!(s.doc().paragraph(id).expect("known").text(), "ab");
+    assert!(s.undo());
+    user(&mut s, "text.insert", json!({"target": r, "text": "c"}));
+    assert!(!s.can_redo(), "a new edit drops what could be redone");
+    assert!(!s.redo());
+}
+
+#[test]
+fn typing_in_a_row_is_one_undo_step() {
+    let (mut s, id) = one_para("");
+    let r = reference(&s, id);
+    for ch in ["X", "i", "n"] {
+        s.run_grouped(
+            "text.insert",
+            &json!({"target": r, "text": ch}),
+            &Origin::User,
+            "typing",
+        )
+        .expect("types");
+    }
+    s.break_group();
+    s.run_grouped(
+        "text.insert",
+        &json!({"target": r, "text": " chào"}),
+        &Origin::User,
+        "typing",
+    )
+    .expect("types");
+    assert_eq!(s.undo_depth(), 2);
+    assert!(s.undo());
+    assert_eq!(s.doc().paragraph(id).expect("known").text(), "Xin");
+}
+
+#[test]
+fn saving_clears_the_dirty_mark_until_the_next_edit() {
+    let (mut s, id) = one_para("a");
+    let r = reference(&s, id);
+    user(&mut s, "text.insert", json!({"target": r, "text": "b"}));
+    assert!(s.is_dirty());
+    s.mark_saved();
+    assert!(!s.is_dirty());
+    assert!(s.undo());
+    assert!(
+        s.is_dirty(),
+        "undo after a save changes the file's content again"
+    );
+}

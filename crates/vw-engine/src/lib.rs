@@ -212,6 +212,41 @@ impl Session {
         self.dirty
     }
 
+    pub fn can_undo(&self) -> bool {
+        todo!()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        todo!()
+    }
+
+    /// Redoes the last undone step. False when there is none.
+    pub fn redo(&mut self) -> bool {
+        todo!()
+    }
+
+    /// The document was saved: it is no longer dirty.
+    pub fn mark_saved(&mut self) {
+        todo!()
+    }
+
+    /// Runs a command that joins the previous one into one undo step when both carry the same
+    /// `group` (typing a word); [`Session::break_group`] or any other command ends the group.
+    pub fn run_grouped(
+        &mut self,
+        _command: &str,
+        _params: &Value,
+        _origin: &Origin,
+        _group: &str,
+    ) -> Result<Value, CmdError> {
+        todo!()
+    }
+
+    /// Ends the current undo group (the caret moved, a pause in typing).
+    pub fn break_group(&mut self) {
+        todo!()
+    }
+
     pub fn undo_depth(&self) -> usize {
         self.undo.len()
     }
