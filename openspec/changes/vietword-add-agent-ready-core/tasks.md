@@ -12,10 +12,10 @@
 ## 2. ID ổn định (WRD-F14.1)
 
 - [ ] 2.1 `vw-doc`: cấp ID khi tạo khối; `vw-docx`: đọc, ghi `w14:paraId` cho đoạn và hàng bảng, xử lý trùng (`id_remapped`)
-- [ ] 2.2 Giữ ID khi tách và gộp đoạn; proptest: chuỗi sửa ngẫu nhiên không làm hai đoạn trùng ID
+- [x] 2.2 Giữ ID khi tách và gộp đoạn; proptest: chuỗi sửa ngẫu nhiên không làm hai đoạn trùng ID
 - [ ] 2.3 ID cho hình, chú thích cuối trang, bình luận theo bảng D3
 - [ ] 2.4 Tham số `target` nhận ID trong lệnh của lô; lỗi `stale_id`
-- [ ] 2.5 Test "Chèn đoạn phía trước không làm đổi ID", "ID đã bị xóa"
+- [x] 2.5 Test "Chèn đoạn phía trước không làm đổi ID", "ID đã bị xóa"
 - [ ] 2.6 Test "ID giữ qua lưu và mở lại bằng Microsoft Word" theo đặc tả QA ghi ở 1.4
 
 ## 3. Đọc gọn và tìm (WRD-F14.2, WRD-F14.3)
@@ -30,7 +30,7 @@
 
 - [ ] 4.1 `descriptions/vi.toml`, `descriptions/en.toml` cho 6 công cụ mới và 40 lệnh dùng nhiều nhất
 - [ ] 4.2 Viết `docs/agent-guide.vi.md`, `docs/agent-guide.en.md`; nhúng thành tài nguyên MCP
-- [ ] 4.3 Lỗi `invalid_params` kèm gợi ý tên gần đúng
+- [x] 4.3 Lỗi `invalid_params` kèm gợi ý tên gần đúng
 - [ ] 4.4 Test các scenario của WRD-F14.4 (2)
 
 ## 5. Kiểm tra dạng dữ liệu (WRD-F14.5)
@@ -43,10 +43,10 @@
 
 ## 6. Đề xuất, lô nguyên tử, nội dung không tin cậy (WRD-F14.6, WRD-F14.7)
 
-- [ ] 6.1 `origin = Agent` trong `vw-engine::Session::run`; ghi thay đổi được theo dõi bắt buộc, không đổi trạng thái theo dõi của người dùng
-- [ ] 6.2 Lô nguyên tử: snapshot, khôi phục khi lỗi, một bước hoàn tác; `not_batchable`
+- [x] 6.1 `origin = Agent` trong `vw-engine::Session::run`; ghi thay đổi được theo dõi bắt buộc, không đổi trạng thái theo dõi của người dùng
+- [x] 6.2 Lô nguyên tử: snapshot, khôi phục khi lỗi, một bước hoàn tác; `not_batchable`
 - [ ] 6.3 Chạy thử trên bản sao, so khối theo ID; đo chi phí bản sao 300 trang
-- [ ] 6.4 Test các scenario của WRD-F14.6 (3)
+- [x] 6.4 Test các scenario của WRD-F14.6 (3)
 - [ ] 6.5 Phát hiện chữ ẩn (ẩn, tương phản < 1,5:1, cỡ < 2pt); `hidden_blocks`; `annotations`
 - [ ] 6.6 Test các scenario của WRD-F14.7 (2); thêm 10 tài liệu injection vào bộ tài liệu chung của AIP-T1
 

@@ -16,7 +16,7 @@
 - [ ] 2.2 Kiểm tra độ phủ chữ tiếng Việt của phông và cảnh báo (D7); test "Phông không đủ dấu tiếng Việt"
 - [ ] 2.3 Kiểm tra căn đều không gạch nối với đoạn tiếng Việt; test các scenario của WRD-F1.2 (3)
 - [ ] 2.4 Kiểm tra `isLgl` và khởi động lại cấp con; test các scenario của WRD-F1.3 (3)
-- [ ] 2.5 `vs-text-vi::fold` kèm ánh xạ offset và proptest (dùng kết quả T-WRD-01 nếu đã xong)
+- [x] 2.5 `vs-text-vi::fold` kèm ánh xạ offset và proptest (dùng kết quả T-WRD-01 nếu đã xong)
 - [ ] 2.6 Nối bộ so khớp Find vào bản gấp, thêm ô "Phân biệt dấu"; test "Tìm không dấu"
 - [ ] 2.7 Test "Thay thế tất cả rồi hoàn tác", "Chữ dựng sẵn và chữ tổ hợp"
 - [ ] 2.8 Benchmark tìm trong 300 trang; test "Tài liệu dài"
