@@ -16,20 +16,6 @@ VietSoft là bộ phần mềm văn phòng **tự chủ** do FPT phát triển c
 | 8 | VietNotion | Notion, Confluence, Obsidian | anhpt140 |
 
 Nhóm khách hàng đầu tiên là **sinh viên FPT**. Sau đó mở rộng sang **học sinh** (FPT Schools và các trường khác), **dân văn phòng** (doanh nghiệp vừa và nhỏ), cuối cùng là **cơ quan, tổ chức** cần dữ liệu nằm trong nước.
-<!-- 
-## 2. "Tự chủ" nghĩa là gì: định nghĩa đo được
-
-"Tự chủ" dễ thành khẩu hiệu nếu không định nghĩa rõ. Đề xuất dùng 5 trục dưới đây, mỗi trục có tiêu chí kiểm tra được. Mọi PRD phải chỉ ra tính năng của mình đáp ứng trục nào.
-
-| Trục | Định nghĩa | Tiêu chí chấp nhận (đo được) |
-|---|---|---|
-| **T1. Mã nguồn** | FPT nắm toàn bộ mã nguồn, build được từ đầu mà không cần dịch vụ đóng của nước ngoài | Pipeline CI build lại toàn bộ 8 app trên hạ tầng đặt tại Việt Nam; 100% dependency có license được phép và có SBOM |
-| **T2. Dữ liệu** | Dữ liệu người dùng lưu ở Việt Nam, mã hóa, người dùng xuất được bất cứ lúc nào | Dữ liệu SaaS nằm trong data center tại VN; xuất toàn bộ dữ liệu ra định dạng mở trong ≤ 24 giờ |
-| **T3. Vận hành** | Không có "công tắc tắt" từ bên ngoài; chạy được offline hoặc on-premise | Các app desktop dùng được đầy đủ chức năng soạn thảo khi mất mạng; có gói cài on-premise cho tổ chức |
-| **T4. Định dạng mở** | Không khóa người dùng vào định dạng riêng | Đọc/ghi OOXML (docx/xlsx/pptx), PDF, ICS, EML, Markdown; không có tính năng nào chỉ lưu được ở định dạng độc quyền |
-| **T5. AI** | Mô hình AI chạy trên hạ tầng trong nước; dữ liệu cá nhân không ra nước ngoài khi chưa có căn cứ pháp lý | Mặc định gọi mô hình host tại VN; mọi lời gọi ra nước ngoài phải qua PII Shield và được bật rõ ràng |
-
-> **Ghi chú của BA:** T1 không có nghĩa là "viết mọi thứ từ đầu". Kế thừa mã nguồn mở có license cho phép (MIT, Apache-2.0, BSD, MPL) vẫn đáp ứng T1, miễn là FPT tự build, tự vá lỗi và tự phát hành được. Xem [03-artcraft-va-chien-luoc-fork.md](03-artcraft-va-chien-luoc-fork.md). -->
 
 ## 2. Tầm nhìn và sứ mệnh
 

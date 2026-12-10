@@ -14,7 +14,7 @@
 |---|---|---|---|
 | Mentor / người quyết định cuối | Mentor | Định hướng, duyệt Cổng 1 và 3 | |
 | BA | (bạn) | Tầm nhìn, PRD, spec OpenSpec, truy vết, sổ rủi ro, điều phối Three Amigos | Sở hữu repo `vietsoft-specs` |
-| PIC VietWord | LamTHH | Fork WordCraft | |
+| PIC VietWord | LamTHH | Tự phát triển, tham khảo WordCraft (ADR-0013) | |
 | PIC VietCell | HuyNV99 | Fork GridCraft | Đã có phân tích kỹ thuật chi tiết |
 | PIC VietSlide | LongTG | Fork DeckCraft | |
 | PIC VietPDF | trinm94 | Fork PdfCraft | Kiêm đầu mối CA (LG5) |
@@ -69,9 +69,9 @@ Mỗi thẻ có: mục tiêu, việc, đầu ra, DoD, người review. Chi tiế
 
 | Mục | Nội dung |
 |---|---|
-| Mục tiêu | Biết WordCraft đã có gì, chạy được change chính tả tiếng Việt |
-| Việc | A1–A5 với WordCraft ([VS-ART-03](../00-dinh-huong/03-artcraft-va-chien-luoc-fork.md)); VI-3 (thu thập 50 file TCVN3/VNI); VI-4 (nguồn từ điển license mở); đọc change mẫu `vietword-add-vietnamese-spellcheck` và bổ sung `design.md` |
-| Đầu ra | Báo cáo upstream; bộ file mẫu; bảng nguồn từ điển; design.md |
+| Mục tiêu | Nắm workspace `vw-*` và cách làm test trước; học cách WordCraft làm (không chép mã) |
+| Việc | Đọc `AGENTS.md` của repo VietWord và [ADR-0013](../02-nen-tang-chung/adr/ADR-0013-vietword-tu-phat-trien-tham-khao-wordcraft.md); đọc WordCraft để học; VI-3 (thu thập 50 file TCVN3/VNI); VI-4 (nguồn từ điển license mở); đọc change mẫu `vietword-add-vietnamese-spellcheck` và bổ sung `design.md` |
+| Đầu ra | Ghi chép điều học được từ bản tham khảo; bộ file mẫu; bảng nguồn từ điển; design.md |
 | DoD | Báo cáo trả lời có/không cho từng tính năng trong bảng phân công; design.md qua review của Tech Lead |
 | Review | BA (báo cáo), Tech Lead (design) |
 

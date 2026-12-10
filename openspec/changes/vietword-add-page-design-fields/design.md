@@ -4,7 +4,7 @@
 
 ## Context
 
-WordCraft đã có phần lớn các tính năng này (trình soạn công thức, biểu đồ, SmartArt, trường, chỉ mục, mã hóa). Change `vietword-add-core-authoring` đã thêm collation `vi`, `vs-text-vi::fold` và bộ kiểu tiếng Việt; change này dùng lại. Bối cảnh: [PRD VietWord](../../../docs/vietsoft/03-ung-dung/vietword/PRD.md), [technical-design](../../../docs/vietsoft/03-ung-dung/vietword/technical-design.md), [ADR-0003](../../../docs/vietsoft/02-nen-tang-chung/adr/ADR-0003-dinh-dang-file-ooxml-native.md).
+WordCraft đã có phần lớn các tính năng này (trình soạn công thức, biểu đồ, SmartArt, trường, chỉ mục, mã hóa). Change `vietword-add-core-authoring` đã thêm collation `vi`, `vs-text-vi::fold` và bộ kiểu tiếng Việt; change này dùng lại. Bối cảnh: [PRD VietWord](../../../docs/vietsoft/03-ung-dung/vietword/PRD.md), [technical-design](../../../docs/vietsoft/03-ung-dung/vietword/tham-khao-wordcraft.md), [ADR-0003](../../../docs/vietsoft/02-nen-tang-chung/adr/ADR-0003-dinh-dang-file-ooxml-native.md).
 
 ## Goals / Non-Goals
 

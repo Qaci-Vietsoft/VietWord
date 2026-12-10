@@ -6,7 +6,7 @@
 
 ## Context
 
-Các tính năng trong change này phần lớn có sẵn trong WordCraft. Change dùng lại `vs-text-vi` (chuẩn hóa NFC, fold), collation `vi` và nhận diện ngôn ngữ theo đoạn (WRD-F5.3) từ các change VietWord trước. Bối cảnh: [PRD VietWord](../../../docs/vietsoft/03-ung-dung/vietword/PRD.md), [technical-design](../../../docs/vietsoft/03-ung-dung/vietword/technical-design.md), [ADR-0012](../../../docs/vietsoft/02-nen-tang-chung/adr/ADR-0012-ai-byok-va-cong-mcp.md).
+Các tính năng trong change này phần lớn có sẵn trong WordCraft. Change dùng lại `vs-text-vi` (chuẩn hóa NFC, fold), collation `vi` và nhận diện ngôn ngữ theo đoạn (WRD-F5.3) từ các change VietWord trước. Bối cảnh: [PRD VietWord](../../../docs/vietsoft/03-ung-dung/vietword/PRD.md), [technical-design](../../../docs/vietsoft/03-ung-dung/vietword/tham-khao-wordcraft.md), [ADR-0012](../../../docs/vietsoft/02-nen-tang-chung/adr/ADR-0012-ai-byok-va-cong-mcp.md).
 
 ## Goals / Non-Goals
 

@@ -60,7 +60,7 @@ rules:
     - 'Agent-ready (AR-01): tính năng đọc hoặc sửa tài liệu SHALL gọi được qua lớp lệnh mà agent dùng; nếu agent cần trỏ tới đối tượng mới (ví dụ chỉ mục, công thức), nêu dạng ID ổn định của đối tượng đó theo capability `<app>-agent`.'
   design:
     - 'Liên kết ADR liên quan; nếu quyết định mới có ảnh hưởng nhiều app, đề xuất ADR mới.'
-    - 'Nêu crate/module bị ảnh hưởng, phần nào nằm ở `vs-*`, phần nào đề xuất đóng góp upstream.'
+    - 'Nêu crate/module bị ảnh hưởng, phần nào nằm ở `vs-*`, phần nào đề xuất đóng góp upstream (VietWord: không có upstream, ADR-0013).'
     - 'Có mục license cho mọi phụ thuộc mới (tên, license, tương thích với checklist L1–L7).'
     - 'Có mục hiệu năng trên máy chuẩn (i5 thế hệ 10, RAM 8 GB, GPU tích hợp).'
     - 'Nêu lệnh (command id) mới hoặc bị sửa, tham số, và lệnh đó có chạy được trong lô nguyên tử của agent không.'

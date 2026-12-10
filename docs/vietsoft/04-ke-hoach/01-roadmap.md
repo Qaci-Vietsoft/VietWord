@@ -16,7 +16,7 @@
 
 | Giai đoạn | Thời gian (giả định) | Mục tiêu | Điều kiện ra (exit criteria) |
 |---|---|---|---|
-| **Sprint 0**: Onboarding và spike | 14/12 – 25/12/2026 | Mọi PIC build được upstream, đọc xong tài liệu, chạy spike đầu tiên | Báo cáo A1–A5 của 4 app ArtCraft; Chromium build được; Stalwart lab gửi/nhận được thư; OpenSpec cài xong, telemetry tắt |
+| **Sprint 0**: Onboarding và spike | 14/12 – 25/12/2026 | Mọi PIC build được upstream (VietWord: build workspace `vw-*` của mình), đọc xong tài liệu, chạy spike đầu tiên | Báo cáo A1–A5 của 4 app ArtCraft; Chromium build được; Stalwart lab gửi/nhận được thư; OpenSpec cài xong, telemetry tắt |
 | **Giai đoạn 1**: MVP | 28/12/2026 – 26/03/2027 (S1–S6, nghỉ Tết giữa S3 và S4) | Tính năng Must của MVP trong từng PRD | Mọi requirement MVP có scenario pass; NFR tiếng Việt (IME, NFC, tìm không dấu) đạt; threat model từng app đã review |
 | **Giai đoạn 2**: Hardening và dogfood | 29/03 – 23/04/2027 (S7–S8) | Nhóm dự án tự dùng bộ VietSoft hằng ngày | 0 lỗi Critical; crash-free ≥ 99% phiên; tài liệu hướng dẫn người dùng tiếng Việt |
 | **Alpha pilot** | Học kỳ Summer 2027 (từ 05/2027) | 1–3 lớp/câu lạc bộ sinh viên FPT dùng thật | Đạt chỉ số pilot trong từng PRD; khảo sát hài lòng; DPIA đã duyệt |

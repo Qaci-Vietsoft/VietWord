@@ -6,7 +6,7 @@
 
 ## 1. Chuẩn bị
 
-- [ ] 1.1 Chạy thử 17 requirement trên WordCraft `2f964f5`, lập bảng scenario nào đạt sẵn, scenario nào cần sửa
+- [ ] 1.1 Đọc cách bản tham khảo (WordCraft) làm 17 requirement, ghi điều học được vào design (không chép mã); viết test scenario trước khi cài đặt
 - [ ] 1.2 Nhờ QA (người vận hành Word) ghi kết quả tham chiếu cho các scenario khứ hồi với Word
 - [ ] 1.3 Thêm 10 tệp vào corpus: bảng nhiều ô gộp, danh sách "CHƯƠNG I", phần ngang xen phần dọc, đầu trang theo phần, SmartArt
 
@@ -33,7 +33,7 @@
 ## 4. Bảng, hình ảnh, hình vẽ (dòng 3)
 
 - [ ] 4.1 Bảng collation `vi` (D2, T-WRD-09)
-- [ ] 4.2 Mở PR upstream cho collation `vi`
+- [x] 4.2 ~~Mở PR upstream cho collation `vi`~~ Bỏ (ADR-0013); collation `vi` nằm trong `vs-text-vi::collate`
 - [ ] 4.3 Test các scenario của WRD-F3.1 (3); so sắp xếp 200 họ tên với đáp án BA lập tay
 - [ ] 4.4 Không tự tải ảnh từ xa (D6); test "Ảnh liên kết từ Internet" (ghi lưu lượng mạng trong test)
 - [ ] 4.5 Test "Ảnh bao chữ vuông", "Nén ảnh trước khi nộp"

@@ -25,7 +25,7 @@ Mentor thêm dòng "Plug-in AI" vào sheet nhưng chưa có mô tả. Theo [ADR-
 
 Thêm vào đó là gói tác vụ mẫu, loại gói chỉ chứa chữ. **Không** có nghĩa là hệ plug-in chạy mã của bên thứ ba: VS-AI-05 §3 đã ghi rõ không làm ở MVP vì rủi ro bảo mật.
 
-Spec hiện hành mới có "AI viết lại có gắn nhãn" và chưa nói AI chạy bằng mô hình nào. Upstream WordCraft đã có máy chủ MCP, lớp lệnh hơn 270 lệnh, và cho đặt tên tác giả cho thay đổi của agent ([AI-native §4](../../../docs/vietsoft/00-dinh-huong/05-ai-native-va-agent-ready.md)). Vì vậy phần lớn việc là giữ lại, Việt hóa và đặt rào chắn an toàn.
+Spec hiện hành mới có "AI viết lại có gắn nhãn" và chưa nói AI chạy bằng mô hình nào. Bản tham khảo WordCraft có máy chủ MCP, lớp lệnh hơn 270 lệnh, và cho đặt tên tác giả cho thay đổi của agent ([AI-native §4](../../../docs/vietsoft/00-dinh-huong/05-ai-native-va-agent-ready.md)). VietWord học cách làm đó rồi tự viết (`vw-engine`, `vw-agent`, `vw-mcp`; ADR-0013), kèm Việt hóa và rào chắn an toàn.
 
 ## What Changes
 
@@ -64,7 +64,7 @@ Spec hiện hành mới có "AI viết lại có gắn nhãn" và chưa nói AI 
 | Mục | Ảnh hưởng |
 |---|---|
 | Mã ứng dụng | VietWord dùng `vs-ai-client` (KhoaHLD, AI-T3) và bảng trợ lý chung trong `vs-ui`. Riêng VietWord: gom ngữ cảnh (dàn ý, vùng chọn, đánh dấu chữ ẩn), ghi thay đổi với tác giả AI, danh sách lệnh nhạy cảm của cổng MCP, Việt hóa mô tả lệnh MCP |
-| Upstream | Giữ máy chủ MCP của upstream (`craft-mcp-server`). Cơ chế xác nhận lệnh nhạy cảm và kiểm tra nguồn kết nối gửi PR upstream nếu còn thiếu |
+| Bản tham khảo | Học cách máy chủ MCP của WordCraft xác nhận lệnh nhạy cảm và kiểm tra nguồn kết nối; VietWord tự viết `vw-mcp` (ADR-0013) |
 | Nền tảng | Phụ thuộc AI-F01–AI-F06, AI-F12 trong `vs-ai-client`. Spec `platform-ai-gateway` cần change nền tảng sửa theo ADR-0012 |
 | Pháp lý | Nhãn AI (PLT-LEG-20), chuyển dữ liệu ra nước ngoài khi người dùng tự đưa khóa (PLT-LEG-05, AI-T2) chờ pháp chế ⚖️ |
 | Bảo mật | Threat model riêng ([threat-model.md](threat-model.md)); liên quan PLT-SEC-07, PLT-SEC-08, PLT-SEC-10, WRD-SEC-05 |

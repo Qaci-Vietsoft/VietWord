@@ -17,7 +17,7 @@ Viết theo đúng hai cột "Tính năng, Mô tả" của sheet phân công, th
   - **Server VS:** cần máy chủ VietSoft.
   - **Để sau:** dời khỏi MVP.
 
-VietWord đã có bản chi tiết riêng: [technical-design.md](vietword/technical-design.md).
+VietWord đã có bản chi tiết riêng: [technical-design.md](vietword/tham-khao-wordcraft.md).
 
 Từ viết tắt: C = upstream có sẵn, V = Việt hóa hoặc mở rộng, M = làm mới, ⚠ = lỗi PIC phát hiện trong upstream.
 
@@ -129,7 +129,7 @@ Từ viết tắt: C = upstream có sẵn, V = Việt hóa hoặc mở rộng, M
 
 | Nhận xét | Hệ quả |
 |---|---|
-| 4 app fork ArtCraft (Cell, Slide, PDF, Word) đã có phần lớn tính năng soạn thảo: WordCraft tự đo phủ 97,7% danh mục tính năng; số liệu của 3 app còn lại có trong báo cáo đánh giá A1–A5 ở Sprint 0. Việc chính là Việt hóa, kiểm thử tương thích và sửa các lỗi ⚠ | Desktop-first rất hợp: các app này vốn là app desktop, chạy trọn vẹn không cần server |
+| Bản ArtCraft tương ứng với 4 app văn phòng đã có phần lớn tính năng soạn thảo (Cell, Slide, PDF fork; Word chỉ tham khảo và tự viết lại theo ADR-0013): WordCraft tự đo phủ 97,7% danh mục tính năng; số liệu của 3 app còn lại có trong báo cáo đánh giá A1–A5 ở Sprint 0. Việc chính là Việt hóa, kiểm thử tương thích và sửa các lỗi ⚠ | Desktop-first rất hợp: các app này vốn là app desktop, chạy trọn vẹn không cần server |
 | 3 app xây mới (Mail, Calendar, Notion) có chỗ khó ẩn trong egui: hiển thị HTML (Mail) và trình soạn thảo khối (Notion) | Cần spike sớm ở Sprint 1; khả năng phải ước lượng lại |
 | Mail và Calendar luôn cần máy chủ, nhưng phần lớn có thể là **máy chủ có sẵn** (Gmail, mail trường, CalDAV) | MVP không bắt buộc phải có Stalwart nếu chấp nhận vài giới hạn như hẹn giờ gửi chỉ chạy khi app đang mở |
 | Các mục "Bản web (WASM)" trong PRD (CEL-F11.1, SLD-F9.1, PDF-F11.1, bản web của NTN-F6.2) | Dời sang GA theo [ADR-0011](../02-nen-tang-chung/adr/ADR-0011-desktop-first-windows-macos.md) |

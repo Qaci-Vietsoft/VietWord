@@ -61,7 +61,7 @@ Tầng dưới không phụ thuộc tầng trên; không crate nào dưới L6 p
 
 **Tiêu cực, phải xử lý**
 
-- **Khối lượng tăng mạnh.** Bản tham khảo có khoảng 421.000 dòng Rust; ước lượng 115–160 ngày công trong technical-design §8 giả định có sẵn upstream và **không còn đúng**. PO và Tech Lead phải thu hẹp phạm vi MVP và lập lại kế hoạch trước Cổng 1. Rủi ro R-01 (phạm vi 8 app với đội thực tập) tăng.
+- **Khối lượng tăng mạnh.** Bản tham khảo có khoảng 421.000 dòng Rust; ước lượng 115–160 ngày công trong ghi chép tham khảo WordCraft §8 giả định có sẵn upstream và **không còn đúng**. PO và Tech Lead phải thu hẹp phạm vi MVP và lập lại kế hoạch trước Cổng 1. Rủi ro R-01 (phạm vi 8 app với đội thực tập) tăng.
 - Cột "Nguồn" trong PRD (C có sẵn, V Việt hóa, M xây mới): mọi tính năng VietWord giờ là M. PIC ước lượng lại effort.
 - Độ trung thực .docx và phân trang (WRD-R1) phải tự giải; corpus kiểm thử càng quan trọng.
 

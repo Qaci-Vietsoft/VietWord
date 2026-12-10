@@ -14,13 +14,13 @@
 
 ## Why
 
-Sinh viên FPT (persona P1) nộp báo cáo, luận văn bằng tiếng Việt và bị trừ điểm vì lỗi chính tả phổ biến: "sử lý" (đúng: xử lý), "chuẩn đoán" (đúng: chẩn đoán), "nghành" (đúng: ngành), nhầm dấu hỏi/ngã. Nhân viên văn phòng (P4) gặp cùng vấn đề khi soạn công văn. WordCraft (upstream) có khung kiểm tra chính tả `craft-proof` chạy offline nhưng chưa có dữ liệu tiếng Việt ([VS-ART-03](../../../docs/vietsoft/00-dinh-huong/03-artcraft-va-chien-luoc-fork.md)).
+Sinh viên FPT (persona P1) nộp báo cáo, luận văn bằng tiếng Việt và bị trừ điểm vì lỗi chính tả phổ biến: "sử lý" (đúng: xử lý), "chuẩn đoán" (đúng: chẩn đoán), "nghành" (đúng: ngành), nhầm dấu hỏi/ngã. Nhân viên văn phòng (P4) gặp cùng vấn đề khi soạn công văn. Bản tham khảo WordCraft có khung kiểm tra chính tả `craft-proof` chạy offline nhưng chưa có dữ liệu tiếng Việt ([VS-ART-03](../../../docs/vietsoft/00-dinh-huong/03-artcraft-va-chien-luoc-fork.md)).
 
 Đây là tính năng XL duy nhất của MVP VietWord và là điểm khác biệt rõ nhất so với bản soạn thảo web của đối thủ khi không có mạng. PRD yêu cầu bắt đầu từ Sprint 0.
 
 ## What Changes
 
-- Thêm crate `vs-proof-vi` cắm vào `craft-proof`, gồm **tầng 1** (âm tiết hợp lệ theo cấu trúc phụ âm đầu + vần + thanh) và **tầng 2** (từ điển từ nhiều âm tiết, danh sách cặp lỗi thường gặp s/x, tr/ch, d/gi/r, l/n, hỏi/ngã).
+- Thêm crate `vs-proof-vi` nối vào đường chính tả của VietWord (`vw-engine`, chạy ở luồng nền), gồm **tầng 1** (âm tiết hợp lệ theo cấu trúc phụ âm đầu + vần + thanh) và **tầng 2** (từ điển từ nhiều âm tiết, danh sách cặp lỗi thường gặp s/x, tr/ch, d/gi/r, l/n, hỏi/ngã).
 - Gạch chân lỗi và đưa tối đa 5 gợi ý theo thứ tự khả năng, chạy hoàn toàn trên máy.
 - Bỏ qua URL, email, đường dẫn tệp, đoạn mã, từ viết hoa toàn bộ (viết tắt) và từ có chữ số.
 - Nhận diện ngôn ngữ theo đoạn (vi/en) để dùng đúng từ điển.
@@ -41,10 +41,9 @@ Không có capability mới. Phần dùng chung giữa các app (âm tiết hợ
 
 | Mục | Ảnh hưởng |
 |---|---|
-| Mã | Crate mới `vs-proof-vi`; điểm nối trong `wordcraft` qua `craft-proof`; không sửa lõi upstream nếu tránh được |
+| Mã | Crate mới `vs-proof-vi`; nối vào `vw-engine` |
 | Dữ liệu | Từ điển tiếng Việt (nguồn và license theo kết quả VI-4); đóng gói cùng ứng dụng, cập nhật có chữ ký |
 | App khác | VietSlide, VietMail, VietNotion dùng lại `vs-proof-vi` ở change sau |
-| Upstream | Đề xuất đóng góp dữ liệu âm tiết và điểm nối ngôn ngữ cho `craft-proof` (ADR-0002) |
 | Hiệu năng | Không làm chậm gõ; kiểm tra nền 100 trang ≤ 10 giây (WRD-NFR-04) |
 | Bảo mật, riêng tư | Văn bản không gửi ra ngoài; từ điển cá nhân có thể chứa tên riêng nên được mã hóa khi đồng bộ |
 

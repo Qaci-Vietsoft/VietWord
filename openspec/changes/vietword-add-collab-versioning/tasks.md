@@ -6,7 +6,7 @@
 
 ## 1. Chuẩn bị
 
-- [ ] 1.1 Chạy SPK-WRD-05 (Unikey khi bật theo dõi thay đổi), ghi hành vi upstream
+- [ ] 1.1 Chạy SPK-WRD-05 (Unikey khi bật theo dõi thay đổi), QA ghi hành vi của Word thành đặc tả
 - [ ] 1.2 Kiểm tra `Paragraph` có ID ổn định qua chỉnh sửa không (COL-Q3)
 - [ ] 1.3 Nhờ QA (người vận hành Word) ghi kết quả tham chiếu cho các scenario khứ hồi bình luận và theo dõi thay đổi
 
@@ -29,7 +29,7 @@
 
 - [ ] 4.1 [BE] API lưu tệp, quyền, link; ID ngẫu nhiên ≥ 128 bit
 - [ ] 4.2 [BE] Trang link: kiểm tra đăng nhập và quyền, chuyển tới `vietsoft://` hoặc trang xem trước
-- [ ] 4.3 [BE] Dựng bản xem trước bằng chế độ không cửa sổ của WordCraft
+- [ ] 4.3 [BE] Dựng bản xem trước bằng chế độ không cửa sổ của VietWord (`vw-cli`)
 - [ ] 4.4 Đăng ký giao thức `vietsoft://` trên Windows và macOS; bộ xử lý chỉ nhận `doc` hợp lệ (D5)
 - [ ] 4.5 Test "Bạn cùng nhóm mở link khi đã cài VietWord", "Người nhận chưa cài VietWord"
 - [ ] 4.6 Test "Người ngoài tổ chức mở link nội bộ", "Thu hồi link"
@@ -63,5 +63,5 @@
 - [ ] 8.1 Chạy ma trận IME cho ô bình luận, ô trả lời, ô đặt tên phiên bản; ca C15 với theo dõi thay đổi
 - [ ] 8.2 Đo độ trễ gõ khi đang nhận cập nhật presence (PLT-NFR-02)
 - [ ] 8.3 Cập nhật hướng dẫn người dùng tiếng Việt: theo dõi thay đổi, so sánh và gộp bài nhóm, chia sẻ link, lịch sử phiên bản, làm việc cùng lúc
-- [ ] 8.4 Sửa liên kết trong PRD và technical-design §4.6 sang `vietword-collaboration` sau khi archive
+- [ ] 8.4 Sửa liên kết trong PRD và ghi chép tham khảo WordCraft §4.6 sang `vietword-collaboration` sau khi archive
 - [ ] 8.5 Chạy `openspec validate vietword-add-collab-versioning --strict`; nhờ BA archive sau Cổng 3

@@ -2,7 +2,7 @@
 
 > **Theo [ADR-0013](../../../docs/vietsoft/02-nen-tang-chung/adr/ADR-0013-vietword-tu-phat-trien-tham-khao-wordcraft.md) (10/12/2026): VietWord tự phát triển, không fork WordCraft.** Mọi chỗ ghi "upstream đã có", đường dẫn `crates/...` của WordCraft, "PR upstream" hay "vá vào upstream" trong tài liệu này đọc là *bản tham khảo đã làm thế này*: đội học cách làm rồi tự cài đặt trong crate `vw-*`/`vs-*`, không chép mã, không gửi PR upstream. Ước lượng effort dựa trên "có sẵn upstream" cần PIC làm lại.
 
-> Bản phác thảo của BA, dựa trên [technical-design §4.6](../../../docs/vietsoft/03-ung-dung/vietword/technical-design.md) và [Desktop-first và chia sẻ](../../../docs/vietsoft/02-nen-tang-chung/04-desktop-first-va-chia-se.md). **LamTHH hoàn thiện** các mục [PIC]; người làm backend hoàn thiện các mục [Backend]. Tech Lead duyệt trước Cổng 2.
+> Bản phác thảo của BA, dựa trên [ghi chép tham khảo WordCraft §4.6](../../../docs/vietsoft/03-ung-dung/vietword/tham-khao-wordcraft.md) và [Desktop-first và chia sẻ](../../../docs/vietsoft/02-nen-tang-chung/04-desktop-first-va-chia-se.md). **LamTHH hoàn thiện** các mục [PIC]; người làm backend hoàn thiện các mục [Backend]. Tech Lead duyệt trước Cổng 2.
 
 ## Context
 
@@ -57,7 +57,7 @@ Chuyển F6.1, F6.2, F11.1/F11.2 sang capability mới bằng cặp REMOVED (tro
 ### D4. So sánh và gộp
 
 - Dùng So sánh và Kết hợp của upstream.
-- Trước khi so, chuẩn hóa NFC trên bản gấp (technical-design §3.1), để chữ NFD và NFC trông giống nhau không bị báo khác.
+- Trước khi so, chuẩn hóa NFC trên bản gấp (ghi chép tham khảo WordCraft §3.1), để chữ NFD và NFC trông giống nhau không bị báo khác.
 - Tác giả của các thay đổi trong kết quả so sánh: mặc định là tác giả cuối của bản sau (đọc từ thuộc tính tài liệu), người dùng sửa được trước khi so. Khi gộp, giữ tác giả của từng bản.
 - Hai bản sửa chạm cùng một chỗ: giữ cả hai thay đổi được theo dõi, mỗi thay đổi mang tên người sửa.
 - [PIC] Đo thời gian so sánh 80 trang trên máy chuẩn; nếu > 10 giây, xem lại thuật toán so khớp.

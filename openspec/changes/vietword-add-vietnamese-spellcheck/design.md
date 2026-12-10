@@ -106,5 +106,5 @@ Không có dữ liệu cũ cần chuyển. Tính năng bật mặc định cho �
 | # | Câu hỏi | Người trả lời | Hạn |
 |---|---|---|---|
 | D-Q1 | Nguồn từ điển nào đạt yêu cầu license và chất lượng? | LamTHH (VI-4) | S0 |
-| D-Q2 | `craft-proof` có hỗ trợ kiểm tra theo cụm nhiều token không, hay chỉ từng từ? | **Đã trả lời (07/12/2026):** chính tả từng từ; hàm ngữ pháp của mỗi ngôn ngữ nhận cả đoạn, đủ để cài tầng ngữ cảnh. Xem [technical-design §4.5](../../../docs/vietsoft/03-ung-dung/vietword/technical-design.md#45-kiểm-tra-chính-tả-tiếng-việt-và-tiếng-anh-wrd-f51f55) | Xong |
+| D-Q2 | `craft-proof` có hỗ trợ kiểm tra theo cụm nhiều token không, hay chỉ từng từ? | **Đã trả lời (07/12/2026):** chính tả từng từ; hàm ngữ pháp của mỗi ngôn ngữ nhận cả đoạn, đủ để cài tầng ngữ cảnh. Xem [ghi chép tham khảo WordCraft §4.5](../../../docs/vietsoft/03-ung-dung/vietword/tham-khao-wordcraft.md#45-kiểm-tra-chính-tả-tiếng-việt-và-tiếng-anh-wrd-f51f55) | Xong |
 | D-Q3 | Có thu thập được bài viết sinh viên (đã ẩn danh, có đồng ý) để xây bảng cặp lỗi không? | BA, mentor | S1 |

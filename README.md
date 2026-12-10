@@ -2,7 +2,7 @@
 
 Trình soạn thảo văn bản của bộ VietSoft (FPT): mở và lưu .docx tương thích Microsoft Word, có tính năng tiếng Việt (chính tả, tìm không dấu, sắp xếp theo chữ cái tiếng Việt, mẫu báo cáo FPT, mẫu NĐ 30) và sẵn sàng cho AI agent (agent-ready).
 
-VietWord do đội VietSoft tự phát triển bằng Rust ([ADR-0013](docs/vietsoft/02-nen-tang-chung/adr/ADR-0013-vietword-tu-phat-trien-tham-khao-wordcraft.md)). Đội có đọc các trình soạn thảo mã nguồn mở license MIT/Apache để học cách làm, nhưng không chép mã và không dùng tên của dự án khác.
+VietWord do đội VietSoft tự phát triển bằng Rust ([ADR-0013](docs/vietsoft/02-nen-tang-chung/adr/ADR-0013-vietword-tu-phat-trien-tham-khao-wordcraft.md)).
 
 ## Đọc gì trước
 

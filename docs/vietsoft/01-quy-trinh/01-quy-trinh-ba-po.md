@@ -78,7 +78,7 @@ Một change được đưa vào sprint khi đạt **tất cả**:
 - [ ] `proposal.md` nêu rõ **vì sao** (vấn đề, persona, chỉ số) và **phạm vi không làm**
 - [ ] Mỗi requirement dùng SHALL/MUST, đo được, có ít nhất 1 scenario thành công và 1 scenario lỗi/biên
 - [ ] Có yêu cầu tiếng Việt liên quan (gõ, hiển thị, sắp xếp, tìm kiếm) nếu tính năng có nhập/hiển thị chữ
-- [ ] Đã đánh dấu nguồn: "có sẵn từ upstream", "cần Việt hóa", hay "xây mới"
+- [ ] Đã đánh dấu nguồn: "có sẵn từ upstream", "cần Việt hóa", hay "xây mới" (VietWord: "bản tham khảo đã làm", vì VietWord tự viết theo ADR-0013)
 - [ ] Đã xét bảo mật: có hoặc không cần mục threat model (ghi rõ lý do nếu không)
 - [ ] Đã xét pháp lý: có tham chiếu `PLT-LEG-xx` nếu đụng dữ liệu cá nhân, AI, chữ ký số
 - [ ] Phụ thuộc đã được giải quyết hoặc có kế hoạch

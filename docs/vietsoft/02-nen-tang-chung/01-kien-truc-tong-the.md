@@ -19,7 +19,7 @@
 flowchart TB
     subgraph Client["Ứng dụng phía người dùng"]
         direction LR
-        D1["VietWord / VietCell / VietSlide / VietPDF<br/>(Rust + egui, fork ArtCraft)<br/>Desktop + Web WASM"]
+        D1["VietWord (Rust + egui, tự phát triển)<br/>VietCell / VietSlide / VietPDF (fork ArtCraft)<br/>Desktop + Web WASM"]
         D2["VietMail / VietCalendar / VietNotion<br/>(Rust + egui, xây mới trên craft-libs)<br/>Desktop + Web WASM"]
         D3["VietBrowser<br/>(Chromium fork)"]
         L["F-Launcher<br/>cài đặt, cập nhật"]
@@ -66,12 +66,12 @@ flowchart TB
 
 | Khối | Trách nhiệm | Dùng bởi | Ghi chú |
 |---|---|---|---|
-| **App văn phòng (fork ArtCraft)** | Soạn thảo, tính toán, trình chiếu, PDF; đọc/ghi OOXML, PDF | Word, Cell, Slide, PDF | Xem [ADR-0002](adr/ADR-0002-fork-artcraft-cho-office.md) |
+| **App văn phòng** | Soạn thảo, tính toán, trình chiếu, PDF; đọc/ghi OOXML, PDF | Word, Cell, Slide, PDF | Cell, Slide, PDF fork ArtCraft ([ADR-0002](adr/ADR-0002-fork-artcraft-cho-office.md)); Word tự phát triển, chỉ tham khảo WordCraft ([ADR-0013](adr/ADR-0013-vietword-tu-phat-trien-tham-khao-wordcraft.md)) |
 | **App giao tiếp, tri thức** | Thư, lịch, trang/khối | Mail, Calendar, Notion | Xây mới bằng Rust + egui, dùng lại `craft-ui`, `craft-i18n` để đồng bộ giao diện với 4 app trên |
 | **VietBrowser** | Duyệt web, chạy bản web của các app, Store | Browser | Chromium fork, xem [ADR-0008](adr/ADR-0008-trinh-duyet-chromium-fork.md) |
 | **F-Launcher** | Cài đặt, cập nhật, quản lý phiên bản các app | Mọi app desktop | Tương tự `craft-launcher` của ArtCraft; cần làm rõ với nhóm F-Eco (câu hỏi Q1) |
 | **vs-text-vi** | Chuẩn hóa NFC, gập dấu để tìm kiếm, thứ tự chữ cái tiếng Việt, tách họ/tên, đọc số thành chữ, chuyển mã TCVN3/VNI/Windows-1258, kiểm tra âm tiết hợp lệ | Mọi app | Xem [ADR-0007](adr/ADR-0007-xu-ly-tieng-viet.md). Ứng viên đóng góp ngược cho craft-libs |
-| **vs-proof-vi** | Chính tả, gợi ý sửa, kiểm tra theo ngữ cảnh | Word, Slide, Mail, Notion | Cắm vào `craft-proof` |
+| **vs-proof-vi** | Chính tả, gợi ý sửa, kiểm tra theo ngữ cảnh | Word, Slide, Mail, Notion | Cắm vào `craft-proof` ở các app dùng craft-libs; VietWord gọi qua `vw-engine` |
 | **vs-auth** | Đăng nhập OIDC (PKCE), giữ token an toàn (keychain của hệ điều hành), chế độ offline | Mọi app | Xem [ADR-0006](adr/ADR-0006-dinh-danh-f-eco-oidc.md) |
 | **vs-sync** | Lưu đám mây, đồng bộ offline, phiên bản, cộng tác CRDT | Mọi app có tài liệu | Xem [ADR-0004](adr/ADR-0004-crdt-loro-cho-cong-tac.md) |
 | **vs-ai-client** | Gọi AI Gateway; điều khiển app qua lớp lệnh (command layer) có sẵn; hiển thị nhãn "do AI tạo" | Mọi app có AI | Xem [ADR-0005](adr/ADR-0005-ai-gateway-pii-shield.md) |
@@ -122,7 +122,7 @@ Lý do: VietNotion xây mới nên có thể đặt CRDT làm mô hình dữ li�
 
 ### 5.3. Agent điều khiển app
 
-Kế thừa thiết kế của ArtCraft: mọi thao tác là một lệnh có ID. Trợ lý AI không truy cập trực tiếp mô hình tài liệu mà **gọi lệnh**, nhờ đó:
+Cùng hướng với ArtCraft (VietWord tự cài đặt trong `vw-engine`): mọi thao tác là một lệnh có ID. Trợ lý AI không truy cập trực tiếp mô hình tài liệu mà **gọi lệnh**, nhờ đó:
 
 - Mọi thay đổi do AI làm đều undo được và ghi vào lịch sử.
 - Có thể giới hạn danh sách lệnh AI được gọi (ví dụ không cho AI gửi mail, xóa file khi chưa được xác nhận).

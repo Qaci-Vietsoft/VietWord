@@ -12,8 +12,8 @@
 | Người duyệt | Mentor/PO, Tech Lead |
 | Trạng thái | Draft |
 | Spec | [openspec/specs/vietword/spec.md](../../../../openspec/specs/vietword/spec.md) |
-| Upstream | WordCraft 0.20.2 (MIT OR Apache-2.0), mã đã đọc tại commit `2f964f5` |
-| Phân tích kỹ thuật | [technical-design.md](technical-design.md) |
+| Bản tham khảo | WordCraft 0.20.2 (MIT OR Apache-2.0), đọc để học cách làm tại commit `2f964f5`; VietWord không dùng mã của bản này (ADR-0013) |
+| Phân tích kỹ thuật | [technical-design.md](tham-khao-wordcraft.md) |
 
 ## 1. Tóm tắt
 
@@ -35,13 +35,13 @@
 
 ## 3. Đối thủ
 
-| Tiêu chí | Microsoft Word | Google Docs | WPS Writer | WordCraft (upstream) | **VietWord (mục tiêu)** |
+| Tiêu chí | Microsoft Word | Google Docs | WPS Writer | WordCraft (bản tham khảo) | **VietWord (mục tiêu)** |
 |---|---|---|---|---|---|
 | Tương thích .docx | Chuẩn | Khá | Khá–tốt | Đang hoàn thiện (~60% sẵn sàng) | ≥ 95% corpus tiếng Việt |
 | Cộng tác thời gian thực | Có (OneDrive) | **Tốt nhất** | Có | Không | L0–L1 MVP, L2 Beta, L3 GA |
 | Offline | Tốt (desktop) | Hạn chế | Tốt | Tốt | Tốt |
 | Chính tả tiếng Việt | Trung bình | Cơ bản | Cơ bản | Chưa có | Tốt, có ngữ cảnh |
-| Trích dẫn | Có (APA, MLA…) | Hạn chế | Có | APA, MLA, Chicago, IEEE; crate Zotero | Như upstream + kiểu trích dẫn trường VN |
+| Trích dẫn | Có (APA, MLA…) | Hạn chế | Có | APA, MLA, Chicago, IEEE; crate Zotero | APA, MLA, Chicago, IEEE + kiểu trích dẫn trường VN |
 | Mẫu văn bản VN | Không | Không | Ít | Không | NĐ 30 + kiểm tra thể thức; mẫu FPT |
 | AI | Copilot (trả phí) | Gemini | WPS AI | Điều khiển qua MCP | Trợ lý tiếng Việt, mô hình trong nước |
 | Hiệu năng trên máy yếu | Trung bình | Phụ thuộc trình duyệt | Tốt | **Tốt** (bố cục đoạn có cache) | Tốt |
@@ -55,14 +55,14 @@
 
 ## 4. Nền tảng kế thừa
 
-- **Có sẵn từ WordCraft:** ribbon, styles, danh sách đa cấp, bảng, hình, shape, text wrap, đầu-chân trang, section, mục lục, chú thích cuối trang, trích dẫn APA/MLA/Chicago/IEEE, chỉ mục, chú thích hình, track changes, bình luận, so sánh tài liệu, trộn thư, hạn chế chỉnh sửa, kiểm tra trợ năng, xuất PDF có chữ chọn được, đọc/ghi docx/odt/rtf/html/md/tex/txt, mở .doc, giao diện tiếng Việt, IME.
+- **Bản tham khảo WordCraft đã làm (VietWord học cách làm, vẫn tự viết):** ribbon, styles, danh sách đa cấp, bảng, hình, shape, text wrap, đầu-chân trang, section, mục lục, chú thích cuối trang, trích dẫn APA/MLA/Chicago/IEEE, chỉ mục, chú thích hình, track changes, bình luận, so sánh tài liệu, trộn thư, hạn chế chỉnh sửa, kiểm tra trợ năng, xuất PDF có chữ chọn được, đọc/ghi docx/odt/rtf/html/md/tex/txt, mở .doc, giao diện tiếng Việt, IME.
 - **Cần Việt hóa:** chính tả/ngữ pháp tiếng Việt, chuyển mã TCVN3/VNI, font thay thế tương thích mét, trường đọc số thành chữ cho trộn thư, kiểu trích dẫn theo quy định trường VN, kiểm tra bộ gõ.
 - **Xây mới:** đăng nhập, lưu đám mây, chia sẻ, thông báo, presence, trợ lý AI, mẫu NĐ 30 + kiểm tra thể thức, mẫu FPT.
-- **Đã kiểm tra (07/12/2026):** trình soạn công thức toán có sẵn (OMML, bố cục OpenType MATH, nhập LaTeX). Chi tiết kỹ thuật từng tính năng ở [technical-design.md](technical-design.md).
+- **Đã kiểm tra (07/12/2026):** trình soạn công thức toán có sẵn (OMML, bố cục OpenType MATH, nhập LaTeX). Chi tiết kỹ thuật từng tính năng ở [technical-design.md](tham-khao-wordcraft.md).
 
 ## 5. Feature breakdown
 
-Nguồn: **C** = có sẵn từ upstream (chỉ cần kiểm thử, chỉnh); **V** = có sẵn nhưng phải Việt hóa/mở rộng; **M** = xây mới. Effort: S ≤ 3 ngày, M ≤ 2 tuần, L ≤ 1 tháng, XL > 1 tháng (người-ngày ước lượng, PIC hiệu chỉnh).
+Nguồn: **C** = bản tham khảo đã làm, cách làm đã rõ; **V** = bản tham khảo đã làm nhưng VietWord phải Việt hóa/mở rộng; **M** = bản tham khảo chưa có. Theo ADR-0013 VietWord tự viết mọi tính năng, nên effort dưới đây (tính theo "có sẵn") chờ PIC ước lượng lại (R-01). Effort: S ≤ 3 ngày, M ≤ 2 tuần, L ≤ 1 tháng, XL > 1 tháng (người-ngày ước lượng, PIC hiệu chỉnh).
 
 | ID | Epic | Tính năng | Mô tả | Persona | MoSCoW | Release | Nguồn | Effort |
 |---|---|---|---|---|---|---|---|---|
@@ -77,7 +77,7 @@ Nguồn: **C** = có sẵn từ upstream (chỉ cần kiểm thử, chỉnh); **
 | WRD-F3.1 | E3 Đối tượng | Bảng | Chèn, gộp/tách ô, lặp hàng tiêu đề, bảng qua trang | P1, P4 | Must | MVP | C | M |
 | WRD-F3.2 | E3 | Hình ảnh | Chèn, cắt, xoay, bao chữ, nén ảnh | P1 | Must | MVP | C | S |
 | WRD-F3.3 | E3 | Hình vẽ, hộp văn bản | Shape, text box, sơ đồ đơn giản | P1 | Should | MVP | C | S |
-| WRD-F3.4 | E3 | Công thức toán | Soạn công thức (nhập kiểu LaTeX, lưu OMML) | P1 khối kỹ thuật | Should | Beta | C (upstream đã có, cần kiểm thử) | S |
+| WRD-F3.4 | E3 | Công thức toán | Soạn công thức (nhập kiểu LaTeX, lưu OMML) | P1 khối kỹ thuật | Should | Beta | C (bản tham khảo đã có) | S |
 | WRD-F3.5 | E3 | Nhúng bảng/biểu đồ từ VietCell | Dán giữ liên kết, cập nhật | P1, P4 | Could | GA | M | L |
 | WRD-F4.1 | E4 Bố cục trang | Khổ giấy, hướng, lề | Mặc định A4, lề theo mẫu | P1, P4 | Must | MVP | C | S |
 | WRD-F4.2 | E4 | Ngắt trang, ngắt section | Section khác hướng/đầu trang | P1 | Must | MVP | C | S |
@@ -97,7 +97,7 @@ Nguồn: **C** = có sẵn từ upstream (chỉ cần kiểm thử, chỉnh); **
 | WRD-F7.3 | E7 | Tham chiếu chéo | "xem Hình 2.3", "Bảng 3.1", cập nhật tự động | P1 | Must | MVP | C | S |
 | WRD-F7.4 | E7 | Kiểu trích dẫn của trường VN | Cấu hình được bằng file CSL hoặc tương đương | P1 | Should | Beta | M | M |
 | WRD-F8.1 | E8 Trộn thư | Trộn thư từ CSV/xlsx | Thư, giấy mời, phong bì, nhãn | P4 | Should | Beta | C | S |
-| WRD-F8.2 | E8 | Trường đọc số thành chữ | Cột dẫn xuất `SoTien_BangChu` thêm vào nguồn dữ liệu lúc trộn, tài liệu dùng `MERGEFIELD` chuẩn để Word không báo lỗi switch lạ (xem technical-design §4.8); dùng `vs-text-vi` | P4 | Should | Beta | M | S |
+| WRD-F8.2 | E8 | Trường đọc số thành chữ | Cột dẫn xuất `SoTien_BangChu` thêm vào nguồn dữ liệu lúc trộn, tài liệu dùng `MERGEFIELD` chuẩn để Word không báo lỗi switch lạ (xem ghi chép tham khảo WordCraft §4.8); dùng `vs-text-vi` | P4 | Should | Beta | M | S |
 | WRD-F8.3 | E8 | Nguồn dữ liệu từ VietCell trên cloud | | P4 | Could | GA | M | M |
 | WRD-F9.1 | E9 Mẫu VN | **Mẫu báo cáo, đồ án của FPT** | Bìa, trang phụ bìa, lời cam đoan, mục lục, chương, tài liệu tham khảo, phụ lục | P1 | Must | MVP | M | M |
 | WRD-F9.2 | E9 | **Mẫu văn bản hành chính NĐ 30/2020 + kiểm tra thể thức** | Công văn, quyết định, tờ trình, thông báo, biên bản; kiểm tra lề, font, cỡ chữ, quốc hiệu, tiêu ngữ | P4 | Should | Beta | M | L |
@@ -164,9 +164,9 @@ Tham chiếu PLT-NFR (máy chuẩn, tiếng Việt, độ tin cậy, bảo mật
 | WRD-SEC-01 | I, S | **Remote template injection:** docx khai báo template từ URL ngoài (`attachedTemplate`), khi mở sẽ gửi yêu cầu ra ngoài (lộ IP, rò thông tin xác thực trên Windows) hoặc tải nội dung độc | Cao | Không tự tải template/tài nguyên từ xa; hỏi người dùng; chặn đường dẫn UNC `\\` |
 | WRD-SEC-02 | I | Field `INCLUDEPICTURE`/`INCLUDETEXT` trỏ ra Internet để theo dõi người mở (tracking pixel) | Trung bình | Không cập nhật field lấy dữ liệu từ xa khi mở; hiển thị thông báo |
 | WRD-SEC-03 | E | Macro VBA, đối tượng OLE, DDE | Trung bình | Không thực thi; giữ nguyên khi lưu (pass-through); cảnh báo có macro |
-| WRD-SEC-04 | T | Parser docx: zip bomb, XML sâu, ảnh dị dạng | Cao | Theo PLT-SEC-01; fuzz `wordcraft-docx` |
+| WRD-SEC-04 | T | Parser docx: zip bomb, XML sâu, ảnh dị dạng | Cao | Theo PLT-SEC-01; fuzz `vw-docx` |
 | WRD-SEC-05 | I | Prompt injection qua **chữ ẩn** (thuộc tính vanish, chữ trắng nền trắng, cỡ 1pt) khi dùng AI tóm tắt/viết lại | Cao | Lớp AI đánh dấu nội dung ẩn; không cho nội dung tài liệu ra lệnh cho AI; xem PLT-SEC-07 |
-| WRD-SEC-06 | I | Metadata (tác giả, đường dẫn, bình luận đã xóa, track changes) lộ khi gửi file | Trung bình | "Kiểm tra tài liệu" (Document Inspector, có sẵn upstream) gợi ý trước khi chia sẻ ra ngoài |
+| WRD-SEC-06 | I | Metadata (tác giả, đường dẫn, bình luận đã xóa, track changes) lộ khi gửi file | Trung bình | "Kiểm tra tài liệu" (Document Inspector) gợi ý trước khi chia sẻ ra ngoài |
 | WRD-SEC-07 | I | Link chia sẻ "ai có link" bị lan ra ngoài | Trung bình | Theo PLT-SEC-05 |
 | WRD-SEC-08 | I, T | Nguồn dữ liệu trộn thư (`w:connectString`, quan hệ `mailMergeSource`) trỏ tới đường dẫn UNC hoặc file ngoài, tự kết nối khi mở | Trung bình | Không tự kết nối; hỏi người dùng kèm đường dẫn đầy đủ |
 | WRD-SEC-09 | I | Từ điển cá nhân đồng bộ lên cloud chứa tên riêng, thông tin nhạy cảm | Thấp | Mã hóa khi truyền và khi lưu; người dùng xem, xóa được; không dùng để huấn luyện |
@@ -180,7 +180,7 @@ Tham chiếu PLT-NFR (máy chuẩn, tiếng Việt, độ tin cậy, bảo mật
 |---|---|---|
 | WRD-ADR-01 | Chính tả chạy hoàn toàn trên máy (offline) cho tầng âm tiết + từ điển; tầng ngữ cảnh có bản nhỏ chạy trên máy, bản lớn trên cloud là tùy chọn | Trục T3 (offline); riêng tư; WordCraft đã chủ trương "Private: spelling… work offline" |
 | WRD-ADR-02 | Công thức toán lưu OMML (chuẩn của docx), cho phép nhập kiểu LaTeX | Tương thích Word; sinh viên kỹ thuật quen LaTeX |
-| WRD-ADR-03 | MVP: mở rộng bảng kiểu trích dẫn dựng sẵn của WordCraft (APA 7, IEEE bản Việt Nam, xếp tác giả Việt theo tên). Beta: kiểu CSL qua `hayagriva` (MIT/Apache-2.0) | Dùng field Word chuẩn; CSL cho phép trường tự định nghĩa kiểu. Quy tắc "xếp theo tên" cần khóa sắp xếp mở rộng (technical-design §4.7) |
+| WRD-ADR-03 | MVP: bảng kiểu trích dẫn dựng sẵn của VietWord (APA 7, IEEE bản Việt Nam, xếp tác giả Việt theo tên). Beta: kiểu CSL qua `hayagriva` (MIT/Apache-2.0) | Dùng field Word chuẩn; CSL cho phép trường tự định nghĩa kiểu. Quy tắc "xếp theo tên" cần khóa sắp xếp mở rộng (ghi chép tham khảo WordCraft §4.7) |
 
 Các quyết định này cần spike và Tech Lead duyệt trước khi chốt.
 
@@ -200,7 +200,7 @@ Các quyết định này cần spike và Tech Lead duyệt trước khi chốt.
 |---|---|---|---|---|---|
 | WRD-R1 | Ngắt dòng, ngắt trang khác Word làm lệch số trang, mục lục sai số trang | Cao | Cao | Corpus + WRD-NFR-06; ưu tiên font tương thích mét | LamTHH |
 | WRD-R2 | Chính tả tiếng Việt báo lỗi sai nhiều, người dùng tắt luôn | Trung bình | Cao | Bắt đầu với độ chính xác cao (báo ít nhưng đúng), đo tỷ lệ báo sai | LamTHH + BA |
-| WRD-R3 | Trình soạn công thức của upstream không đủ cho sinh viên khối kỹ thuật | Thấp | Trung bình | Upstream đã có (07/12/2026); kiểm thử 20 công thức điển hình và vòng khứ hồi với Word | LamTHH |
+| WRD-R3 | Trình soạn công thức VietWord tự viết không đủ cho sinh viên khối kỹ thuật | Thấp | Trung bình | Bản tham khảo đã có (07/12/2026), học cách làm; kiểm thử 20 công thức điển hình và vòng khứ hồi với Word | LamTHH |
 | WRD-R4 | Không có dữ liệu từ điển tiếng Việt license mở đủ tốt | Trung bình | Cao | Khảo sát nguồn (VI-4); cân nhắc tự xây từ văn bản pháp luật công khai | BA |
 | WRD-R5 | Mẫu FPT không thống nhất giữa các cơ sở, khoa | Cao | Thấp | Phỏng vấn giảng viên (M2); mẫu có tham số | BA |
 
@@ -211,13 +211,13 @@ Các quyết định này cần spike và Tech Lead duyệt trước khi chốt.
 | WQ1 | FPT University có quy định chính thức về định dạng báo cáo/đồ án không? Theo khoa hay toàn trường? | Mentor → Phòng đào tạo | Tuần 2 |
 | WQ2 | Kiểu trích dẫn bắt buộc (APA 7, IEEE)? | Giảng viên (M2) | Tuần 3 |
 | WQ3 | Tỷ lệ báo cáo có công thức toán? | Khảo sát (M1) | Tuần 2 |
-| WQ4 | WordCraft có trình soạn công thức chưa? | **Đã trả lời:** có (OMML, OpenType MATH, nhập LaTeX), xem technical-design §5.5 | Xong |
+| WQ4 | WordCraft có trình soạn công thức chưa? | **Đã trả lời:** có (OMML, OpenType MATH, nhập LaTeX), xem ghi chép tham khảo WordCraft §5.5 | Xong |
 
 ## 13. Phân công cho PIC (LamTHH)
 
 | Sprint | Việc | Đầu ra | DoD |
 |---|---|---|---|
-| S0 (tuần 1–2) | A1–A5 trong [chiến lược fork](../../00-dinh-huong/03-artcraft-va-chien-luoc-fork.md#8-việc-giao-ngay-cho-pic-4-app-văn-phòng-sprint-0) | Báo cáo đánh giá WordCraft | Có danh sách 10 khoảng trống, kết quả corpus 30 file, ma trận bộ gõ |
+| S0 (tuần 1–2) | Dựng workspace `vw-*`, viết test trước cho lõi agent-ready (ADR-0013) | Lõi `vs-text-vi`, `vw-doc`, `vw-engine`, `vw-agent` có test | Có danh sách 10 khoảng trống, kết quả corpus 30 file, ma trận bộ gõ |
 | S0 | Đọc và góp ý change mẫu `vietword-add-vietnamese-spellcheck` | Bình luận trên PR | ≥ 5 góp ý cụ thể |
 | S0 | Khảo sát nguồn dữ liệu chính tả (VI-4) | Bảng nguồn + license | ≥ 3 nguồn, có đánh giá |
 | S1 (tuần 3–4) | Spike chính tả tầng âm tiết (SPK-WRD-01) | Prototype `vs-proof-vi` | Nhận đúng ≥ 99% âm tiết hợp lệ trên 10.000 âm tiết mẫu |
