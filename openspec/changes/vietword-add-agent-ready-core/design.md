@@ -125,8 +125,8 @@ Kiểm tra chạy trên ảnh chụp tài liệu, ở luồng nền.
 
 ### D8. Nhật ký và hoàn tác cả phiên
 
-- `vw-agent` giữ nhật ký trong bộ nhớ, tối đa 1.000 mục mỗi tài liệu, chỉ gồm ID và tên công cụ, không có chữ của tài liệu.
-- "Hoàn tác mọi thay đổi của phiên agent" = từ chối mọi thay đổi được theo dõi mang mã phiên đó. Nhờ D2, chữ người dùng tự gõ không bị đụng tới.
+- Nhật ký nằm trong `Session` của `vw-engine` (mỗi tài liệu một `Session`, đóng tài liệu là mất nhật ký), tối đa 1.000 mục, chỉ gồm thời gian, tên agent, mã phiên, tên công cụ, mã lệnh, ID đối tượng và kết quả, không có chữ của tài liệu. Lệnh ghi tự vào nhật ký; lần đọc (ví dụ đọc chữ ẩn) do `vw-mcp` ghi qua `Session::log_agent_call`. Đặt ở engine thay vì `vw-agent` vì mọi lệnh ghi đi qua engine và `vw-agent` (L4) không giữ trạng thái.
+- "Hoàn tác mọi thay đổi của phiên agent" = từ chối mọi thay đổi được theo dõi mang mã phiên đó. Nhờ D2, chữ người dùng tự gõ không bị đụng tới. Chữ người dùng gõ vào giữa đoạn agent chèn làm đoạn đó tách đôi, nên cũng không bị bỏ theo. Lệnh `agent.session.reject` và `agent.session.accept` chỉ người dùng chạy được; agent gọi nhận `user_only`.
 
 ### D9. Tự mô tả
 

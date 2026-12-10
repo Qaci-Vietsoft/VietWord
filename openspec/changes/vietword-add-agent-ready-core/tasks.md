@@ -52,10 +52,10 @@
 
 ## 7. Nhật ký, giao diện tạm, MCP
 
-- [ ] 7.1 Nhật ký trong bộ nhớ, `word.agent.log`
+- [ ] 7.1 Nhật ký trong bộ nhớ, `word.agent.log` — *một phần: nhật ký trong `Session` xong; công cụ `word.agent.log` chờ `vw-mcp`*
 - [ ] 7.2 Pane "Hoạt động của agent" bằng egui có sẵn (tạm, chờ design system của viện)
-- [ ] 7.3 "Hoàn tác/Chấp nhận mọi thay đổi của phiên agent"
-- [ ] 7.4 Test các scenario của WRD-F14.8 (2)
+- [ ] 7.3 "Hoàn tác/Chấp nhận mọi thay đổi của phiên agent" — *một phần: lệnh `agent.session.reject`/`accept` xong; nút trên pane đi cùng 7.2*
+- [ ] 7.4 Test các scenario của WRD-F14.8 (2) — *một phần: test ở mức engine xong; phần "mở bảng" chờ pane 7.2*
 - [ ] 7.5 `vw-mcp`: máy chủ MCP qua stdio, gốc đọc/ghi bắt buộc, đăng ký các công cụ ở design D3; test hợp đồng JSON cho từng công cụ
 
 ## 8. Đo, hiệu năng, tài liệu
