@@ -16,11 +16,20 @@ fn report() -> (Document, Vec<BlockId>) {
     let mut chapters = Vec::new();
     for (c, n) in sections_per_chapter.iter().enumerate() {
         let ch = c + 1;
-        chapters.push(doc.push_paragraph(&format!("Chương {ch}. Tiêu đề chương {ch}"), Some("Heading1")));
+        chapters.push(doc.push_paragraph(
+            &format!("Chương {ch}. Tiêu đề chương {ch}"),
+            Some("Heading1"),
+        ));
         doc.push_paragraph(&format!("Mở đầu chương {ch}, có dấu tiếng Việt."), None);
         for s in 1..=*n {
-            doc.push_paragraph(&format!("{ch}.{s} Mục {s} của chương {ch}"), Some("Heading2"));
-            doc.push_paragraph(&format!("Nội dung mục {ch}.{s}: phân tích, đánh giá."), None);
+            doc.push_paragraph(
+                &format!("{ch}.{s} Mục {s} của chương {ch}"),
+                Some("Heading2"),
+            );
+            doc.push_paragraph(
+                &format!("Nội dung mục {ch}.{s}: phân tích, đánh giá."),
+                None,
+            );
         }
     }
     (doc, chapters)
@@ -48,7 +57,10 @@ fn the_outline_lists_every_heading_in_order_and_no_body_text() {
         .map(|h| h.id.as_str())
         .collect();
     let expected: Vec<String> = chapters.iter().map(|c| r(&doc, *c)).collect();
-    assert_eq!(chapter_ids, expected.iter().map(String::as_str).collect::<Vec<_>>());
+    assert_eq!(
+        chapter_ids,
+        expected.iter().map(String::as_str).collect::<Vec<_>>()
+    );
 }
 
 // Scenario: Đọc một chương
@@ -64,14 +76,27 @@ fn reading_a_chapter_returns_only_its_blocks_with_ids() {
         },
     )
     .expect("reads");
-    assert_eq!(page.blocks.first().map(|b| b.id.clone()), Some(r(&doc, chapters[1])));
-    assert!(page.blocks.iter().all(|b| b.text.contains("chương 2") || b.text.contains("2.")));
-    assert!(page.blocks.iter().all(|b| b.id != r(&doc, chapters[2])), "`to` is exclusive");
+    assert_eq!(
+        page.blocks.first().map(|b| b.id.clone()),
+        Some(r(&doc, chapters[1]))
+    );
+    assert!(
+        page.blocks
+            .iter()
+            .all(|b| b.text.contains("chương 2") || b.text.contains("2."))
+    );
+    assert!(
+        page.blocks.iter().all(|b| b.id != r(&doc, chapters[2])),
+        "`to` is exclusive"
+    );
     assert_eq!(page.blocks.len(), 2 + 2 * 7);
     assert!(page.next.is_none());
     // The compact text shows each block with its id; headings are marked by level.
     let first_line = page.text.lines().next().unwrap_or_default();
-    assert!(first_line.starts_with(&format!("[{}] # Chương 2.", r(&doc, chapters[1]))), "{first_line}");
+    assert!(
+        first_line.starts_with(&format!("[{}] # Chương 2.", r(&doc, chapters[1]))),
+        "{first_line}"
+    );
 }
 
 fn long_chapter() -> (Document, BlockId) {
@@ -79,7 +104,10 @@ fn long_chapter() -> (Document, BlockId) {
     let start = doc.push_paragraph("Chương 3. Kết quả thực nghiệm", Some("Heading1"));
     for k in 0..300 {
         // ~200 characters each, about 60.000 in all
-        doc.push_paragraph(&format!("Đoạn {k:03}: {}", "kết quả đo đạc ổn định. ".repeat(8)), None);
+        doc.push_paragraph(
+            &format!("Đoạn {k:03}: {}", "kết quả đo đạc ổn định. ".repeat(8)),
+            None,
+        );
     }
     (doc, start)
 }
@@ -99,7 +127,10 @@ fn long_content_is_cut_at_block_boundaries_and_the_cursor_continues_without_gaps
         pages += 1;
         let chars: usize = page.blocks.iter().map(|b| b.text.chars().count()).sum();
         assert!(chars <= DEFAULT_MAX_CHARS, "page of {chars} characters");
-        assert!(page.blocks.iter().all(|b| !b.partial), "blocks this short are never cut");
+        assert!(
+            page.blocks.iter().all(|b| !b.partial),
+            "blocks this short are never cut"
+        );
         seen.extend(page.blocks.iter().map(|b| b.id.clone()));
         match page.next {
             Some(next) => req.cursor = Some(next),
@@ -328,7 +359,12 @@ fn hidden_text_is_left_out_of_reads_and_searches_but_its_block_is_named() {
         },
     )
     .expect("reads");
-    assert!(asked.blocks.iter().any(|b| b.hidden && b.text.contains("Bỏ qua")));
+    assert!(
+        asked
+            .blocks
+            .iter()
+            .any(|b| b.hidden && b.text.contains("Bỏ qua"))
+    );
 }
 
 // Results go to agents as JSON.
@@ -338,5 +374,9 @@ fn results_serialize_to_json_with_the_trust_label() {
     let page = read(&doc, &ReadRequest::default()).expect("reads");
     let v = serde_json::to_value(&page).expect("serializes");
     assert_eq!(v["trust"], TRUST);
-    assert!(v["blocks"][0]["id"].as_str().is_some_and(|s| s.starts_with("p:")));
+    assert!(
+        v["blocks"][0]["id"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("p:"))
+    );
 }

@@ -145,11 +145,17 @@ impl Paragraph {
         &self.revisions
     }
     pub fn format(&self) -> &TextFormat {
-        todo!()
+        &self.format
     }
     /// The heading level (1–9) the style gives, from the built-in style ids `Heading1`…`Heading9`.
     pub fn heading_level(&self) -> Option<u8> {
-        todo!()
+        let n: u8 = self
+            .style
+            .as_deref()?
+            .strip_prefix("Heading")?
+            .parse()
+            .ok()?;
+        (1..=9).contains(&n).then_some(n)
     }
 }
 
@@ -219,7 +225,7 @@ impl Document {
                 text: text.to_owned(),
                 style: style.map(str::to_owned),
                 format: TextFormat::default(),
-            revisions: Vec::new(),
+                revisions: Vec::new(),
             },
         );
         id
@@ -253,6 +259,7 @@ impl Document {
         }
         let tail = self.blocks[i].text.split_off(at);
         let style = self.blocks[i].style.clone();
+        let format = self.blocks[i].format.clone();
         let new = self.new_id();
         self.blocks.insert(
             i + 1,
@@ -260,8 +267,8 @@ impl Document {
                 id: new,
                 text: tail,
                 style,
-                format: TextFormat::default(),
-            revisions: Vec::new(),
+                format,
+                revisions: Vec::new(),
             },
         );
         Ok(new)
@@ -317,8 +324,10 @@ impl Document {
     }
 
     /// Sets a paragraph's character formatting.
-    pub fn set_format(&mut self, _id: BlockId, _format: TextFormat) -> Result<(), DocError> {
-        todo!()
+    pub fn set_format(&mut self, id: BlockId, format: TextFormat) -> Result<(), DocError> {
+        let i = self.index_of(id)?;
+        self.blocks[i].format = format;
+        Ok(())
     }
 
     /// The paragraphs in reading order.
