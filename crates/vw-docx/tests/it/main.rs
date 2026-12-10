@@ -181,7 +181,10 @@ fn broken_xml_is_refused_without_a_panic() {
 
 use vw_doc::{Align, ListKind, ParaProps, TextFormat, VertAlign};
 
-fn spans_of(doc: &Document) -> Vec<Vec<(String, TextFormat)>> {
+type Spans = Vec<Vec<(String, TextFormat)>>;
+type Change = fn(&mut TextFormat);
+
+fn spans_of(doc: &Document) -> Spans {
     doc.paragraphs()
         .map(|p| {
             p.spans()
@@ -196,7 +199,7 @@ fn spans_of(doc: &Document) -> Vec<Vec<(String, TextFormat)>> {
 fn character_and_paragraph_formatting_survive_save_and_reopen() {
     let mut doc = Document::with_seed(8);
     let a = doc.push_paragraph("Đậm nghiêng gạch to đỏ tô x2", Some("Heading1"));
-    let fmt: [(&str, fn(&mut TextFormat)); 7] = [
+    let fmt: [(&str, Change); 7] = [
         ("Đậm", |f| f.bold = Some(true)),
         ("nghiêng", |f| f.italic = Some(true)),
         ("gạch", |f| {
