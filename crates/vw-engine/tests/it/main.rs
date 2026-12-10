@@ -417,7 +417,7 @@ fn formatting_a_range_reports_the_change() {
     let out = user(
         &mut s,
         "text.format",
-        json!({"target": r, "start": 9, "end": 12, "format": {"bold": true, "color": "#C00000", "size": 14}}),
+        json!({"target": r, "start": "Đại học ".len(), "end": "Đại học FPT".len(), "format": {"bold": true, "color": "#C00000", "size": 14}}),
     );
     assert_eq!(out["changes"][0]["property"], "format");
     let p = s.doc().paragraph(id).expect("known");
@@ -431,7 +431,7 @@ fn formatting_a_range_reports_the_change() {
     user(
         &mut s,
         "text.format",
-        json!({"target": r, "start": 0, "end": 12, "clear": true}),
+        json!({"target": r, "start": 0, "end": "Đại học FPT".len(), "clear": true}),
     );
     assert_eq!(
         s.doc().paragraph(id).expect("known").runs().len(),

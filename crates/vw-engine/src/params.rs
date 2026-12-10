@@ -57,6 +57,9 @@ fn fits(v: &Value, kind: ParamKind) -> bool {
         ParamKind::Target | ParamKind::String => v.is_string(),
         ParamKind::OptionalString => v.is_string() || v.is_null(),
         ParamKind::Integer => v.is_u64(),
+        ParamKind::Bool => v.is_boolean(),
+        ParamKind::Number => v.is_number(),
+        ParamKind::Object => v.is_object(),
     }
 }
 
@@ -66,6 +69,9 @@ fn kind_vi(kind: ParamKind) -> &'static str {
         ParamKind::String => "chuỗi",
         ParamKind::OptionalString => "chuỗi hoặc null",
         ParamKind::Integer => "số nguyên không âm",
+        ParamKind::Bool => "true hoặc false",
+        ParamKind::Number => "số",
+        ParamKind::Object => "đối tượng JSON",
     }
 }
 
