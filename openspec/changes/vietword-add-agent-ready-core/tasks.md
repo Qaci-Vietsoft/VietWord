@@ -20,11 +20,11 @@
 
 ## 3. Đọc gọn và tìm (WRD-F14.2, WRD-F14.3)
 
-- [ ] 3.1 `outline`: tiêu đề, cấp, số chương, trang bắt đầu
-- [ ] 3.2 `read`: định dạng D4, ngân sách ký tự, con trỏ, `stale_cursor`
-- [ ] 3.3 Test các scenario của WRD-F14.2 (3)
-- [ ] 3.4 `search` dùng `vs-text-vi::fold`, đoạn trích, phân trang kết quả
-- [ ] 3.5 Test các scenario của WRD-F14.3 (2)
+- [ ] 3.1 `outline`: tiêu đề, cấp, số chương, trang bắt đầu — *một phần: tiêu đề, cấp, ID xong; số chương, trang bắt đầu chờ `vw-layout`*
+- [x] 3.2 `read`: định dạng D4, ngân sách ký tự, con trỏ, `stale_cursor`
+- [x] 3.3 Test các scenario của WRD-F14.2 (3)
+- [x] 3.4 `search` dùng `vs-text-vi::fold`, đoạn trích, phân trang kết quả
+- [x] 3.5 Test các scenario của WRD-F14.3 (2)
 
 ## 4. Tự mô tả (WRD-F14.4)
 
@@ -47,8 +47,8 @@
 - [x] 6.2 Lô nguyên tử: snapshot, khôi phục khi lỗi, một bước hoàn tác; `not_batchable`
 - [ ] 6.3 Chạy thử trên bản sao, so khối theo ID; đo chi phí bản sao 300 trang
 - [x] 6.4 Test các scenario của WRD-F14.6 (3)
-- [ ] 6.5 Phát hiện chữ ẩn (ẩn, tương phản < 1,5:1, cỡ < 2pt); `hidden_blocks`; `annotations`
-- [ ] 6.6 Test các scenario của WRD-F14.7 (2); thêm 10 tài liệu injection vào bộ tài liệu chung của AIP-T1
+- [ ] 6.5 Phát hiện chữ ẩn (ẩn, tương phản < 1,5:1, cỡ < 2pt); `hidden_blocks`; `annotations` — *một phần: phát hiện chữ ẩn và `hidden_blocks` xong; `annotations` chưa*
+- [ ] 6.6 Test các scenario của WRD-F14.7 (2); thêm 10 tài liệu injection vào bộ tài liệu chung của AIP-T1 — *một phần: scenario 1 (chữ ẩn) có test; scenario 2 và bộ tài liệu chưa*
 
 ## 7. Nhật ký, giao diện tạm, MCP
 
