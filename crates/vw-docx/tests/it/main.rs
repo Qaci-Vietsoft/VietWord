@@ -11,6 +11,10 @@ const W14: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
 
 /// A .docx as Word writes it, built by hand so the reader is not tested against the writer.
 fn docx(body: &str) -> Vec<u8> {
+    docx_with(body, &[])
+}
+
+fn docx_with(body: &str, extra: &[(&str, &str)]) -> Vec<u8> {
     let document = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="{W}" xmlns:w14="{W14}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14"><w:body>{body}<w:sectPr/></w:body></w:document>"#
@@ -23,6 +27,10 @@ fn docx(body: &str) -> Vec<u8> {
         ("word/document.xml", document.as_str()),
     ] {
         out.start_file(name, opts).expect("starts");
+        out.write_all(data.as_bytes()).expect("writes");
+    }
+    for (name, data) in extra {
+        out.start_file(*name, opts).expect("starts");
         out.write_all(data.as_bytes()).expect("writes");
     }
     out.finish().expect("finishes").into_inner()
@@ -167,4 +175,168 @@ fn a_file_that_is_not_a_docx_is_refused_with_a_code() {
 fn broken_xml_is_refused_without_a_panic() {
     let err = vw_docx::read(&docx("<w:p><w:r><w:t>chưa đóng thẻ</w:p>")).expect_err("refused");
     assert_eq!(err.code(), "bad_xml");
+}
+
+// --- Formatting in .docx (WRD-F10.1: mở và lưu .docx giữ định dạng) ---
+
+use vw_doc::{Align, ListKind, ParaProps, TextFormat, VertAlign};
+
+fn spans_of(doc: &Document) -> Vec<Vec<(String, TextFormat)>> {
+    doc.paragraphs()
+        .map(|p| {
+            p.spans()
+                .into_iter()
+                .map(|(r, f)| (p.text()[r].to_owned(), f.clone()))
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn character_and_paragraph_formatting_survive_save_and_reopen() {
+    let mut doc = Document::with_seed(8);
+    let a = doc.push_paragraph("Đậm nghiêng gạch to đỏ tô x2", Some("Heading1"));
+    let fmt: [(&str, fn(&mut TextFormat)); 7] = [
+        ("Đậm", |f| f.bold = Some(true)),
+        ("nghiêng", |f| f.italic = Some(true)),
+        ("gạch", |f| {
+            f.underline = Some(true);
+            f.strike = Some(true);
+        }),
+        ("to", |f| {
+            f.size_pt = Some(16.5);
+            f.font = Some("Times New Roman".into());
+        }),
+        ("đỏ", |f| f.color = Some([0xC0, 0x00, 0x00])),
+        ("tô", |f| f.highlight = Some([0xFF, 0xFF, 0x00])),
+        ("2", |f| f.vert = Some(VertAlign::Super)),
+    ];
+    for (word, change) in fmt {
+        let text = doc.paragraph(a).expect("known").text().to_owned();
+        let start = text.rfind(word).expect("word");
+        doc.format_text(a, start, start + word.len(), change)
+            .expect("formats");
+    }
+    let props = [
+        ParaProps {
+            align: Align::Center,
+            ..ParaProps::default()
+        },
+        ParaProps {
+            list: Some(ListKind::Bullet),
+            indent: 1,
+            ..ParaProps::default()
+        },
+        ParaProps {
+            list: Some(ListKind::Number),
+            ..ParaProps::default()
+        },
+        ParaProps {
+            align: Align::Justify,
+            indent: 2,
+            line_spacing: Some(1.5),
+            ..ParaProps::default()
+        },
+    ];
+    for p in &props {
+        let id = doc.push_paragraph("Đoạn có thuộc tính", None);
+        doc.set_props(id, p.clone()).expect("sets");
+    }
+
+    let back = vw_docx::read(&vw_docx::write(&doc).expect("writes"))
+        .expect("reads")
+        .doc;
+    assert_eq!(spans_of(&back), spans_of(&doc));
+    let got: Vec<ParaProps> = back
+        .paragraphs()
+        .skip(1)
+        .map(|p| p.props().clone())
+        .collect();
+    assert_eq!(got, props);
+    assert_eq!(
+        back.paragraphs()
+            .next()
+            .and_then(|p| p.style().map(str::to_owned)),
+        Some("Heading1".into())
+    );
+}
+
+#[test]
+fn reading_takes_word_run_and_paragraph_properties() {
+    let body = r#"<w:p w14:paraId="00000010"><w:pPr><w:jc w:val="center"/><w:spacing w:after="120" w:line="360" w:lineRule="auto"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:i w:val="0"/><w:color w:val="FF0000"/><w:sz w:val="28"/><w:highlight w:val="yellow"/></w:rPr><w:t>Cộng hòa</w:t></w:r><w:r><w:rPr><w:u w:val="single"/><w:vertAlign w:val="subscript"/><w:color w:val="auto"/></w:rPr><w:t>2</w:t></w:r></w:p>"#;
+    let doc = vw_docx::read(&docx(body)).expect("reads").doc;
+    let p = doc.paragraphs().next().expect("one");
+    assert_eq!(p.props().align, Align::Center);
+    assert_eq!(p.props().line_spacing, Some(1.5));
+    let s = p.spans();
+    let f = s[0].1;
+    assert_eq!(
+        (f.bold, f.italic, f.size_pt),
+        (Some(true), Some(false), Some(14.0))
+    );
+    assert_eq!(
+        (f.color, f.highlight),
+        (Some([255, 0, 0]), Some([255, 255, 0]))
+    );
+    assert_eq!(f.font.as_deref(), Some("Times New Roman"));
+    let g = s[1].1;
+    assert_eq!(
+        (g.underline, g.vert, g.color),
+        (Some(true), Some(VertAlign::Sub), None)
+    );
+}
+
+#[test]
+fn lists_are_read_from_the_numbering_part() {
+    let numbering = r#"<?xml version="1.0" encoding="UTF-8"?><w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="5"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="6"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/></w:lvl></w:abstractNum><w:num w:numId="3"><w:abstractNumId w:val="5"/></w:num><w:num w:numId="4"><w:abstractNumId w:val="6"/></w:num></w:numbering>"#;
+    let item = |num: u32, lvl: u32| {
+        format!(
+            r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="{lvl}"/><w:numId w:val="{num}"/></w:numPr></w:pPr><w:r><w:t>mục</w:t></w:r></w:p>"#
+        )
+    };
+    let body = [item(3, 0), item(4, 1)].concat();
+    let doc = vw_docx::read(&docx_with(&body, &[("word/numbering.xml", numbering)]))
+        .expect("reads")
+        .doc;
+    let lists: Vec<(Option<ListKind>, u8)> = doc
+        .paragraphs()
+        .map(|p| (p.props().list, p.props().indent))
+        .collect();
+    assert_eq!(
+        lists,
+        [(Some(ListKind::Number), 0), (Some(ListKind::Bullet), 1)]
+    );
+}
+
+#[test]
+fn the_written_package_has_styles_and_numbering_word_needs() {
+    let mut doc = Document::with_seed(2);
+    let id = doc.push_paragraph("Mục", Some("Heading1"));
+    doc.set_props(
+        id,
+        ParaProps {
+            list: Some(ListKind::Bullet),
+            ..ParaProps::default()
+        },
+    )
+    .expect("sets");
+    let bytes = vw_docx::write(&doc).expect("writes");
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("a zip");
+    let mut part = |name: &str| {
+        let mut s = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name(name).expect(name), &mut s).expect("utf-8");
+        s
+    };
+    let styles = part("word/styles.xml");
+    for style in ["Normal", "Title", "Heading1", "Heading2", "Heading3"] {
+        assert!(
+            styles.contains(&format!(r#"w:styleId="{style}""#)),
+            "{style}"
+        );
+    }
+    assert!(part("word/numbering.xml").contains("bullet"));
+    let rels = part("word/_rels/document.xml.rels");
+    assert!(rels.contains("styles.xml") && rels.contains("numbering.xml"));
+    let types = part("[Content_Types].xml");
+    assert!(types.contains("/word/styles.xml") && types.contains("/word/numbering.xml"));
 }
