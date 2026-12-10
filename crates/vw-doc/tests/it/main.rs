@@ -257,3 +257,216 @@ fn accepting_keeps_the_change_and_drops_the_mark() {
     assert_eq!(p.text(), "Mục 2.1 Cơ sở lý thuyết");
     assert!(p.revisions().is_empty());
 }
+
+// --- Character and paragraph formatting (WRD-F1.1–F1.4: soạn và định dạng văn bản) ---
+
+use vw_doc::{Align, ListKind, ParaProps, TextFormat, VertAlign};
+
+fn bold() -> TextFormat {
+    TextFormat {
+        bold: Some(true),
+        ..TextFormat::default()
+    }
+}
+
+fn spans(doc: &Document, id: BlockId) -> Vec<(String, TextFormat)> {
+    let p = doc.paragraph(id).expect("known");
+    p.spans()
+        .into_iter()
+        .map(|(r, f)| (p.text()[r].to_owned(), f.clone()))
+        .collect()
+}
+
+#[test]
+fn formatting_a_range_splits_runs_and_keeps_the_text() {
+    let mut doc = Document::with_seed(1);
+    let id = doc.push_paragraph("Đại học FPT Hà Nội", None);
+    let start = "Đại học ".len();
+    doc.format_text(id, start, start + "FPT".len(), |f| f.bold = Some(true))
+        .expect("formats");
+    assert_eq!(
+        doc.paragraph(id).expect("known").text(),
+        "Đại học FPT Hà Nội"
+    );
+    let s = spans(&doc, id);
+    assert_eq!(s.len(), 3);
+    assert_eq!(s[1], ("FPT".to_owned(), bold()));
+    assert_eq!(s[0].1, TextFormat::default());
+}
+
+#[test]
+fn typing_takes_the_format_of_the_character_before() {
+    let mut doc = Document::with_seed(1);
+    let id = doc.push_paragraph("ab", None);
+    doc.format_text(id, 0, 1, |f| f.bold = Some(true))
+        .expect("formats");
+    doc.insert_text(id, 1, "x").expect("after the bold a");
+    assert_eq!(spans(&doc, id)[0], ("ax".to_owned(), bold()));
+    doc.insert_text(id, 0, "y")
+        .expect("at the start: the first character's format");
+    assert_eq!(spans(&doc, id)[0], ("yax".to_owned(), bold()));
+}
+
+#[test]
+fn inserting_with_a_format_makes_its_own_run() {
+    let mut doc = Document::with_seed(1);
+    let id = doc.push_paragraph("Chữ thường ", None);
+    let at = doc.paragraph(id).expect("known").text().len();
+    let italic = TextFormat {
+        italic: Some(true),
+        ..TextFormat::default()
+    };
+    doc.insert_text_with(id, at, "nghiêng", italic.clone())
+        .expect("inserts");
+    assert_eq!(spans(&doc, id)[1], ("nghiêng".to_owned(), italic.clone()));
+    assert_eq!(doc.paragraph(id).expect("known").format_at(at + 2), italic);
+}
+
+#[test]
+fn an_empty_paragraph_keeps_the_format_to_type_with() {
+    let mut doc = Document::with_seed(1);
+    let id = doc.push_paragraph("", None);
+    doc.format_text(id, 0, 0, |f| f.size_pt = Some(16.0))
+        .expect("formats the empty paragraph");
+    doc.insert_text(id, 0, "Tiêu đề").expect("types");
+    assert_eq!(spans(&doc, id)[0].1.size_pt, Some(16.0));
+}
+
+#[test]
+fn deleting_text_across_runs_merges_what_is_left() {
+    let mut doc = Document::with_seed(1);
+    let id = doc.push_paragraph("aaBBcc", None);
+    doc.format_text(id, 2, 4, |f| f.bold = Some(true))
+        .expect("formats");
+    doc.delete_text(id, 1, 5).expect("deletes");
+    let p = doc.paragraph(id).expect("known");
+    assert_eq!(p.text(), "ac");
+    assert_eq!(spans(&doc, id), [("ac".to_owned(), TextFormat::default())]);
+    assert_eq!(
+        doc.delete_text(id, 0, 9),
+        Err(DocError::NotACharBoundary),
+        "past the end"
+    );
+}
+
+#[test]
+fn deleting_moves_tracked_inserts_after_it() {
+    let mut doc = Document::with_seed(1);
+    let id = doc.push_paragraph("Mở đầu. ", None);
+    agent_insert(&mut doc, id, "Mở đầu. ".len(), "AI viết.", 3);
+    doc.delete_text(id, 0, "Mở ".len()).expect("deletes");
+    doc.reject_revisions(of_session(3));
+    assert_eq!(doc.paragraph(id).expect("known").text(), "đầu. ");
+}
+
+#[test]
+fn split_and_merge_keep_each_characters_format_and_the_paragraph_props() {
+    let mut doc = Document::with_seed(1);
+    let id = doc.push_paragraph("đậm thường", None);
+    doc.format_text(id, 0, "đậm".len(), |f| f.bold = Some(true))
+        .expect("formats");
+    let props = ParaProps {
+        align: Align::Center,
+        list: Some(ListKind::Bullet),
+        indent: 1,
+        line_spacing: Some(1.5),
+    };
+    let old = doc.set_props(id, props.clone()).expect("sets");
+    assert_eq!(old, ParaProps::default());
+
+    let second = doc.split_paragraph(id, "đậm ".len()).expect("splits");
+    assert_eq!(
+        spans(&doc, id),
+        [
+            ("đậm".to_owned(), bold()),
+            (" ".to_owned(), TextFormat::default())
+        ]
+    );
+    assert_eq!(
+        spans(&doc, second),
+        [("thường".to_owned(), TextFormat::default())]
+    );
+    assert_eq!(
+        doc.paragraph(second).expect("known").props(),
+        &props,
+        "a list goes on"
+    );
+
+    doc.merge_with_next(id).expect("merges");
+    assert_eq!(spans(&doc, id)[0], ("đậm".to_owned(), bold()));
+    assert_eq!(doc.paragraph(id).expect("known").text(), "đậm thường");
+}
+
+#[test]
+fn appending_runs_builds_a_paragraph_from_a_file() {
+    let mut doc = Document::with_seed(1);
+    let id = doc.push_paragraph("", Some("Heading1"));
+    let sup = TextFormat {
+        vert: Some(VertAlign::Super),
+        ..TextFormat::default()
+    };
+    doc.append_run(id, "m", TextFormat::default())
+        .expect("appends");
+    doc.append_run(id, "2", sup.clone()).expect("appends");
+    assert_eq!(
+        spans(&doc, id),
+        [
+            ("m".to_owned(), TextFormat::default()),
+            ("2".to_owned(), sup)
+        ]
+    );
+}
+
+#[derive(Debug, Clone)]
+enum EditOp {
+    Insert(usize, String),
+    Delete(usize, usize),
+    Bold(usize, usize),
+    Split(usize),
+    Merge,
+}
+
+fn edit_op() -> impl Strategy<Value = EditOp> {
+    prop_oneof![
+        (0usize..40, "[a-zăâđêôơư ]{0,5}").prop_map(|(a, s)| EditOp::Insert(a, s)),
+        (0usize..40, 0usize..40).prop_map(|(a, b)| EditOp::Delete(a, b)),
+        (0usize..40, 0usize..40).prop_map(|(a, b)| EditOp::Bold(a, b)),
+        (0usize..40).prop_map(EditOp::Split),
+        Just(EditOp::Merge),
+    ]
+}
+
+/// The nearest char boundary at or before `n`.
+fn boundary(s: &str, n: usize) -> usize {
+    let mut n = n.min(s.len());
+    while !s.is_char_boundary(n) {
+        n -= 1;
+    }
+    n
+}
+
+proptest! {
+    // Runs always cover the text exactly, whatever edits come in.
+    #[test]
+    fn runs_always_cover_the_text(ops in proptest::collection::vec(edit_op(), 0..30)) {
+        let mut doc = Document::with_seed(9);
+        let first = doc.push_paragraph("Văn bản ban đầu", None);
+        for o in ops {
+            let text = doc.paragraph(first).expect("known").text().to_owned();
+            let at = |n| boundary(&text, n);
+            let _ = match o {
+                EditOp::Insert(a, s) => doc.insert_text(first, at(a), &s),
+                EditOp::Delete(a, b) => doc.delete_text(first, at(a.min(b)), at(a.max(b))),
+                EditOp::Bold(a, b) => doc.format_text(first, at(a.min(b)), at(a.max(b)), |f| f.bold = Some(true)),
+                EditOp::Split(a) => doc.split_paragraph(first, at(a)).map(|_| ()),
+                EditOp::Merge => doc.merge_with_next(first).or(Ok(())),
+            };
+            for p in doc.paragraphs() {
+                let covered: usize = p.runs().iter().map(|r| r.len).sum();
+                prop_assert_eq!(covered, p.text().len());
+                prop_assert!(p.runs().iter().all(|r| r.len > 0));
+                prop_assert!(p.runs().windows(2).all(|w| w[0].format != w[1].format));
+            }
+        }
+    }
+}

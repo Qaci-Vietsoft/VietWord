@@ -2,11 +2,11 @@
 
 > **Theo [ADR-0013](../../../docs/vietsoft/02-nen-tang-chung/adr/ADR-0013-vietword-tu-phat-trien-tham-khao-wordcraft.md) (10/12/2026): VietWord tự phát triển, không fork WordCraft.** Mọi chỗ ghi "upstream đã có", đường dẫn `crates/...` của WordCraft, "PR upstream" hay "vá vào upstream" trong tài liệu này đọc là *bản tham khảo đã làm thế này*: đội học cách làm rồi tự cài đặt trong crate `vw-*`/`vs-*`, không chép mã, không gửi PR upstream. Ước lượng effort dựa trên "có sẵn upstream" cần PIC làm lại.
 
-> Bản phác thảo của BA, dựa trên [technical-design.md](../../../docs/vietsoft/03-ung-dung/vietword/technical-design.md) (đọc mã WordCraft commit `2f964f5`). **LamTHH hoàn thiện** các mục có nhãn [PIC]. Tech Lead duyệt trước Cổng 2.
+> Bản phác thảo của BA, dựa trên [technical-design.md](../../../docs/vietsoft/03-ung-dung/vietword/tham-khao-wordcraft.md) (đọc mã WordCraft commit `2f964f5`). **LamTHH hoàn thiện** các mục có nhãn [PIC]. Tech Lead duyệt trước Cổng 2.
 
 ## Context
 
-- Phần lớn 16 requirement ứng với tính năng upstream đã có, theo technical-design §4.1–4.4 [Đã kiểm]:
+- Phần lớn 16 requirement ứng với tính năng upstream đã có, theo ghi chép tham khảo WordCraft §4.1–4.4 [Đã kiểm]:
   - thuộc tính ký tự và đoạn, chuỗi kế thừa style;
   - danh sách 9 cấp;
   - tìm và thay thế có biểu thức chính quy;
@@ -22,7 +22,7 @@
 - Ràng buộc:
   - Độ trễ gõ p95 ≤ 16 ms (PLT-NFR-02).
   - Mọi tính năng là lệnh chạy qua `Session::run` (`AGENTS.md` mục 14 của upstream).
-  - Không tự chuẩn hóa NFC khi mở tệp (technical-design §3.1), để giữ XML gốc của đoạn chưa sửa.
+  - Không tự chuẩn hóa NFC khi mở tệp (ghi chép tham khảo WordCraft §3.1), để giữ XML gốc của đoạn chưa sửa.
 - ADR liên quan: [ADR-0002](../../../docs/vietsoft/02-nen-tang-chung/adr/ADR-0002-fork-artcraft-cho-office.md) (fork ArtCraft), [ADR-0003](../../../docs/vietsoft/02-nen-tang-chung/adr/ADR-0003-dinh-dang-file-ooxml-native.md) (OOXML native), [ADR-0007](../../../docs/vietsoft/02-nen-tang-chung/adr/ADR-0007-xu-ly-tieng-viet.md) (xử lý tiếng Việt).
 
 ## Goals / Non-Goals

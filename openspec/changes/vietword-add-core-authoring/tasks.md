@@ -6,19 +6,19 @@
 
 ## 1. Chuẩn bị
 
-- [ ] 1.1 Chạy thử 17 requirement trên WordCraft `2f964f5`, lập bảng scenario nào đạt sẵn, scenario nào cần sửa
+- [ ] 1.1 Đọc cách bản tham khảo (WordCraft) làm 17 requirement, ghi điều học được vào design (không chép mã); viết test scenario trước khi cài đặt
 - [ ] 1.2 Nhờ QA (người vận hành Word) ghi kết quả tham chiếu cho các scenario khứ hồi với Word
 - [ ] 1.3 Thêm 10 tệp vào corpus: bảng nhiều ô gộp, danh sách "CHƯƠNG I", phần ngang xen phần dọc, đầu trang theo phần, SmartArt
 
 ## 2. Soạn và định dạng văn bản (dòng 1)
 
-- [ ] 2.1 Test "Định dạng chữ tiếng Việt có dấu", "Sao chép định dạng" (WRD-F1.1)
+- [ ] 2.1 Test "Định dạng chữ tiếng Việt có dấu", "Sao chép định dạng" (WRD-F1.1) — *một phần: test mức editor cho đậm/nghiêng và sao định dạng; chưa đối chiếu kết quả mở bằng Word*
 - [ ] 2.2 Kiểm tra độ phủ chữ tiếng Việt của phông và cảnh báo (D7); test "Phông không đủ dấu tiếng Việt"
 - [ ] 2.3 Kiểm tra căn đều không gạch nối với đoạn tiếng Việt; test các scenario của WRD-F1.2 (3)
 - [ ] 2.4 Kiểm tra `isLgl` và khởi động lại cấp con; test các scenario của WRD-F1.3 (3)
 - [x] 2.5 `vs-text-vi::fold` kèm ánh xạ offset và proptest (dùng kết quả T-WRD-01 nếu đã xong)
-- [ ] 2.6 Nối bộ so khớp Find vào bản gấp, thêm ô "Phân biệt dấu"; test "Tìm không dấu"
-- [ ] 2.7 Test "Thay thế tất cả rồi hoàn tác", "Chữ dựng sẵn và chữ tổ hợp"
+- [x] 2.6 Nối bộ so khớp Find vào bản gấp, thêm ô "Phân biệt dấu"; test "Tìm không dấu" — *nhánh `feat/app-shell`: `Editor::find_next`, hộp Tìm và thay thế*
+- [ ] 2.7 Test "Thay thế tất cả rồi hoàn tác", "Chữ dựng sẵn và chữ tổ hợp" — *một phần: "Thay thế tất cả rồi hoàn tác" có test; NFC/NFD khi thay thế chưa*
 - [ ] 2.8 Benchmark tìm trong 300 trang; test "Tài liệu dài"
 - [ ] 2.9 Dòng "Số từ (ước lượng theo tách từ)" (sau T-WRD-07); test các scenario của WRD-F5.6 (3)
 
@@ -33,7 +33,7 @@
 ## 4. Bảng, hình ảnh, hình vẽ (dòng 3)
 
 - [ ] 4.1 Bảng collation `vi` (D2, T-WRD-09)
-- [ ] 4.2 Mở PR upstream cho collation `vi`
+- [x] 4.2 ~~Mở PR upstream cho collation `vi`~~ Bỏ (ADR-0013); collation `vi` nằm trong `vs-text-vi::collate`
 - [ ] 4.3 Test các scenario của WRD-F3.1 (3); so sắp xếp 200 họ tên với đáp án BA lập tay
 - [ ] 4.4 Không tự tải ảnh từ xa (D6); test "Ảnh liên kết từ Internet" (ghi lưu lượng mạng trong test)
 - [ ] 4.5 Test "Ảnh bao chữ vuông", "Nén ảnh trước khi nộp"

@@ -6,7 +6,7 @@
 
 ## 1. Chuẩn bị
 
-- [ ] 1.1 Hoàn thành A1–A5 với WordCraft, ghi lại API của `craft-proof` (trả lời D-Q2)
+- [ ] 1.1 Đọc `craft-proof` của bản tham khảo để học cách tổ chức chính tả theo ngôn ngữ, trả lời D-Q2 (không phụ thuộc crate này)
 - [ ] 1.2 Chốt nguồn từ điển và kho ngữ liệu theo VI-4, ghi license vào bảng trong design.md (D-Q1)
 - [ ] 1.3 Tạo crate `vs-proof-vi`, cấu hình CI (fmt, clippy, test, benchmark)
 
@@ -33,7 +33,7 @@
 
 ## 5. Tích hợp VietWord
 
-- [ ] 5.1 Đăng ký `vs-proof-vi` với `craft-proof` cho ngôn ngữ `vi`
+- [ ] 5.1 Nối `vs-proof-vi` vào đường chính tả của VietWord (`vw-engine`, luồng nền) cho ngôn ngữ `vi`
 - [ ] 5.2 Lập lịch kiểm tra nền và debounce (D4) trên luồng nền
 - [ ] 5.3 Việt hóa menu gợi ý, "Bỏ qua", "Thêm vào từ điển" theo bảng thuật ngữ (NFR §9)
 - [ ] 5.4 Test scenario "Không có mạng" và "Không có nội dung rời khỏi máy" (ghi lưu lượng mạng trong test)
@@ -51,9 +51,9 @@
 - [ ] 7.3 Chạy ma trận IME (I1–I12 × C1–C14) với chính tả bật, đặc biệt C6, C7, C11
 - [ ] 7.4 Fuzz `vs-proof-vi` với chuỗi dài bất thường, ký tự tổ hợp lặp (theo threat model)
 
-## 8. Tài liệu và upstream
+## 8. Tài liệu
 
 - [ ] 8.1 Cập nhật hướng dẫn người dùng tiếng Việt: bật/tắt chính tả, từ điển cá nhân
 - [ ] 8.2 Ghi nguồn dữ liệu vào NOTICE
-- [ ] 8.3 Mở issue/PR upstream cho điểm nối ngôn ngữ trong `craft-proof` nếu cần (D8)
+- [x] 8.3 ~~Mở issue/PR upstream cho điểm nối ngôn ngữ trong `craft-proof`~~ Bỏ (ADR-0013)
 - [ ] 8.4 Chạy `openspec validate vietword-add-vietnamese-spellcheck`; nhờ BA archive sau Cổng 3

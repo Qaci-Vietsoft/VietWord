@@ -5,6 +5,8 @@
 //! agent are always tracked, under "AI (<agent>)" (WRD-F14.6, AR-05).
 
 mod commands;
+mod format;
+pub use format::FormatPatch;
 mod params;
 
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -114,6 +116,10 @@ pub enum ParamKind {
     /// A string, or null for "none".
     OptionalString,
     Integer,
+    Bool,
+    Number,
+    /// A JSON object, such as a character format.
+    Object,
 }
 
 /// One parameter of a command.
@@ -178,6 +184,9 @@ pub struct Session {
     tracking: bool,
     dirty: bool,
     undo: Vec<Document>,
+    redo: Vec<Document>,
+    /// The undo group the last step belongs to (typing), if any.
+    group: Option<String>,
     user_name: String,
     log: Vec<LogEntry>,
 }
@@ -189,6 +198,8 @@ impl Session {
             tracking: false,
             dirty: false,
             undo: Vec::new(),
+            redo: Vec::new(),
+            group: None,
             user_name: "Tác giả".into(),
             log: Vec::new(),
         }
@@ -212,6 +223,50 @@ impl Session {
         self.dirty
     }
 
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// Redoes the last undone step. False when there is none.
+    pub fn redo(&mut self) -> bool {
+        match self.redo.pop() {
+            Some(next) => {
+                let now = std::mem::replace(&mut self.doc, next);
+                self.undo.push(now);
+                self.dirty = true;
+                self.group = None;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The document was saved: it is no longer dirty.
+    pub fn mark_saved(&mut self) {
+        self.dirty = false;
+    }
+
+    /// Runs a command that joins the previous one into one undo step when both carry the same
+    /// `group` (typing a word); [`Session::break_group`] or any other command ends the group.
+    pub fn run_grouped(
+        &mut self,
+        command: &str,
+        params: &Value,
+        origin: &Origin,
+        group: &str,
+    ) -> Result<Value, CmdError> {
+        self.run_in(command, params, origin, Some(group))
+    }
+
+    /// Ends the current undo group (the caret moved, a pause in typing).
+    pub fn break_group(&mut self) {
+        self.group = None;
+    }
+
     pub fn undo_depth(&self) -> usize {
         self.undo.len()
     }
@@ -220,7 +275,10 @@ impl Session {
     pub fn undo(&mut self) -> bool {
         match self.undo.pop() {
             Some(previous) => {
-                self.doc = previous;
+                let now = std::mem::replace(&mut self.doc, previous);
+                self.redo.push(now);
+                self.dirty = true;
+                self.group = None;
                 true
             }
             None => false,
@@ -276,6 +334,16 @@ impl Session {
         params: &Value,
         origin: &Origin,
     ) -> Result<Value, CmdError> {
+        self.run_in(command, params, origin, None)
+    }
+
+    fn run_in(
+        &mut self,
+        command: &str,
+        params: &Value,
+        origin: &Origin,
+        group: Option<&str>,
+    ) -> Result<Value, CmdError> {
         let track = self.track(origin);
         let before = self.doc.clone();
         let done = commands::execute(&mut self.doc, command, params, track.as_ref(), origin);
@@ -296,7 +364,7 @@ impl Session {
         );
         match done {
             Ok(changes) => {
-                self.commit(before, &changes);
+                self.commit(before, &changes, group);
                 Ok(json!({"changes": changes.iter().map(Change::to_json).collect::<Vec<_>>()}))
             }
             Err(e) => {
@@ -338,7 +406,7 @@ impl Session {
         self.log_batch(origin, calls, &changes, dry_run, "ok");
         if !dry_run {
             let before = std::mem::replace(&mut self.doc, work);
-            self.commit(before, &changes);
+            self.commit(before, &changes, None);
         }
         Ok(BatchOutcome { changes })
     }
@@ -365,11 +433,18 @@ impl Session {
         );
     }
 
-    fn commit(&mut self, before: Document, changes: &[Change]) {
-        if !changes.is_empty() {
-            self.undo.push(before);
-            self.dirty = true;
+    /// Records a step for undo. A step in the same group as the previous one joins it.
+    fn commit(&mut self, before: Document, changes: &[Change], group: Option<&str>) {
+        if changes.is_empty() {
+            return;
         }
+        let joins = group.is_some() && self.group.as_deref() == group && !self.undo.is_empty();
+        if !joins {
+            self.undo.push(before);
+        }
+        self.redo.clear();
+        self.dirty = true;
+        self.group = group.map(str::to_owned);
     }
 
     /// How changes from `origin` are recorded: always tracked for agents, tracked for the

@@ -2,7 +2,7 @@
 
 > **Theo [ADR-0013](../../../docs/vietsoft/02-nen-tang-chung/adr/ADR-0013-vietword-tu-phat-trien-tham-khao-wordcraft.md) (10/12/2026): VietWord tự phát triển, không fork WordCraft.** Mọi chỗ ghi "upstream đã có", đường dẫn `crates/...` của WordCraft, "PR upstream" hay "vá vào upstream" trong tài liệu này đọc là *bản tham khảo đã làm thế này*: đội học cách làm rồi tự cài đặt trong crate `vw-*`/`vs-*`, không chép mã, không gửi PR upstream. Ước lượng effort dựa trên "có sẵn upstream" cần PIC làm lại.
 
-> Bản phác thảo của BA, dựa trên [technical-design §4.8, §5.1, §5.2](../../../docs/vietsoft/03-ung-dung/vietword/technical-design.md). **LamTHH hoàn thiện** các mục có nhãn [PIC]. Tech Lead duyệt trước Cổng 2.
+> Bản phác thảo của BA, dựa trên [ghi chép tham khảo WordCraft §4.8, §5.1, §5.2](../../../docs/vietsoft/03-ung-dung/vietword/tham-khao-wordcraft.md). **LamTHH hoàn thiện** các mục có nhãn [PIC]. Tech Lead duyệt trước Cổng 2.
 
 ## Context
 
@@ -40,7 +40,7 @@
 
 ### D2. Đọc số thành chữ bằng cột dẫn xuất
 
-Theo [technical-design §4.8](../../../docs/vietsoft/03-ung-dung/vietword/technical-design.md):
+Theo [ghi chép tham khảo WordCraft §4.8](../../../docs/vietsoft/03-ung-dung/vietword/tham-khao-wordcraft.md):
 
 - Người dùng chọn cột `SoTien` và kiểu "Số tiền bằng chữ". VietWord thêm cột ảo `SoTien_BangChu` vào nguồn dữ liệu lúc trộn.
 - Tài liệu dùng `{ MERGEFIELD SoTien_BangChu }`, là field chuẩn của Word.

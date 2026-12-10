@@ -41,7 +41,7 @@ Nhân viên văn phòng (P4) gửi giấy mời, giấy báo cho hàng trăm ng�
 - Thêm "Thư viện mẫu văn bản thông dụng (WRD-F9.3)": thư viện mẫu tiếng Việt theo nhóm, tìm không dấu, dùng offline, lưu mẫu riêng.
 - Sửa "Trường đọc số thành chữ trong trộn thư (WRD-F8.2)":
   - thêm cách đọc miền Nam;
-  - thêm yêu cầu mẫu mở bằng Word không báo lỗi trường, theo thiết kế "cột dẫn xuất" đã chốt trong [technical-design §4.8](../../../docs/vietsoft/03-ung-dung/vietword/technical-design.md).
+  - thêm yêu cầu mẫu mở bằng Word không báo lỗi trường, theo thiết kế "cột dẫn xuất" đã chốt trong [ghi chép tham khảo WordCraft §4.8](../../../docs/vietsoft/03-ung-dung/vietword/tham-khao-wordcraft.md).
 - Số liệu mới, **cần PO và Tech Lead chốt ở Cổng 1**: trộn 200 bản ghi ≤ 60 giây (lấy từ US-WRD-08); danh sách 7 mẫu tối thiểu của WRD-F9.3.
 
 ## Capabilities
@@ -58,9 +58,8 @@ Không có.
 
 | Mục | Ảnh hưởng |
 |---|---|
-| Mã | Trộn thư, định dạng khác và PDF/A chủ yếu nối hoặc kiểm thử phần upstream có sẵn (`engine/src/cmd/mailings/`, crate `formats`, `craft-pdf` có `PdfA2b`). Mã mới: cột dẫn xuất đọc số, cảnh báo nội dung sẽ mất, thư viện mẫu, đăng ký loại tệp trong bộ cài |
+| Mã | Trộn thư, định dạng khác và PDF/A VietWord tự viết, học cách bản tham khảo làm (trộn thư, các định dạng, PDF/A-2b). Mã mới: cột dẫn xuất đọc số, cảnh báo nội dung sẽ mất, thư viện mẫu, đăng ký loại tệp trong bộ cài |
 | Nội dung | 7 mẫu tối thiểu do BA soạn, có người dùng thật (sinh viên, nhân viên văn phòng) góp ý |
-| Upstream | Nối PDF/A vào `wordcraft-pdf` đề xuất làm PR upstream (T-WRD-23). Chặn tự kết nối nguồn trộn thư gửi PR nếu upstream đang tự kết nối (T-WRD-24) |
 | Bộ cài | Bộ cài Windows và gói macOS khai báo loại tệp (.docx, .doc, .odt, .rtf, .md, .txt) |
 | CI | Thêm bước kiểm định PDF/A bằng veraPDF, chạy như công cụ ngoài |
 | Tài liệu người dùng | Hướng dẫn trộn thư có số tiền bằng chữ, xuất PDF/A, tạo và lưu mẫu |
@@ -76,7 +75,7 @@ Không có.
 
 | Rủi ro | Giảm thiểu |
 |---|---|
-| Upstream chưa tự nhận diện Windows-1258 cho CSV | Kiểm tra ở task 1.1; nếu thiếu, cho người dùng chọn bảng mã và thêm nhận diện theo thống kê ký tự |
+| Phải tự nhận diện Windows-1258 cho CSV (bản tham khảo chưa làm) | Có test ở task 1.1; nếu thiếu, cho người dùng chọn bảng mã và thêm nhận diện theo thống kê ký tự |
 | Mẫu đơn, CV bị coi là "kém chuyên nghiệp" nếu soạn vội | Mỗi mẫu có ít nhất 2 người dùng thật góp ý; PO duyệt danh sách trước khi soạn |
 | Định dạng số trong trường trộn phụ thuộc vùng của máy (SPK-WRD-06) | Cột dẫn xuất tính sẵn chuỗi kết quả trong VietWord, không dựa vào switch định dạng của Word |
 | PDF/A-2b chưa đủ cho một số quy định lưu trữ | Câu hỏi FT-Q4 trong design; mức PDF/A là tham số, đổi được mà không sửa kiến trúc |

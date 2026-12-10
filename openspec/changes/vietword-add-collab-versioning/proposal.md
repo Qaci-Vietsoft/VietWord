@@ -55,12 +55,11 @@ Ngoài ra, requirement chia sẻ link còn một scenario mở tài liệu trên
 
 | Mục | Ảnh hưởng |
 |---|---|
-| Mã ứng dụng | Theo dõi thay đổi, bình luận, so sánh và gộp: chủ yếu kiểm thử và sửa phần upstream có sẵn. Thêm `people.xml` và danh tính tài khoản cho tác giả (T-WRD-17). Mới: client presence và khóa đoạn, bộ xử lý giao thức `vietsoft://`, giao diện lịch sử phiên bản |
-| Máy chủ | Cần backend: lưu tệp, quyền, link, phiên bản, dựng bản xem trước (dùng chế độ không cửa sổ của WordCraft), kênh chuyển tiếp presence. Phụ thuộc câu hỏi DQ5 (MVP có người làm backend không) |
+| Mã ứng dụng | Theo dõi thay đổi, bình luận, so sánh và gộp: VietWord tự viết, học cách bản tham khảo làm. Thêm `people.xml` và danh tính tài khoản cho tác giả (T-WRD-17). Mới: client presence và khóa đoạn, bộ xử lý giao thức `vietsoft://`, giao diện lịch sử phiên bản |
+| Máy chủ | Cần backend: lưu tệp, quyền, link, phiên bản, dựng bản xem trước (dùng chế độ không cửa sổ của VietWord, `vw-cli`), kênh chuyển tiếp presence. Phụ thuộc câu hỏi DQ5 (MVP có người làm backend không) |
 | Thứ tự phát hành | WRD-F6.1, F6.2, F6.3 không cần máy chủ (S0, S1), làm được ở MVP. F11.1–F11.3 cần backend (S3). F11.4 là Beta |
-| Upstream | Phần đọc/ghi `people.xml` và lỗi khứ hồi bình luận gửi PR upstream |
 | Bảo mật | Threat model riêng ([threat-model.md](threat-model.md)); liên quan PLT-SEC-05, PLT-SEC-06, WRD-SEC-06 |
-| Liên kết tài liệu | PRD (dòng "Spec") và technical-design §4.6 cần thêm liên kết tới `vietword-collaboration` sau khi archive |
+| Liên kết tài liệu | PRD (dòng "Spec") và ghi chép tham khảo WordCraft §4.6 cần thêm liên kết tới `vietword-collaboration` sau khi archive |
 | Tài liệu người dùng | Hướng dẫn tiếng Việt: theo dõi thay đổi khi gõ Unikey, so sánh và gộp bài nhóm, chia sẻ link, lịch sử phiên bản, làm việc cùng lúc |
 
 ## Ngoài phạm vi
@@ -76,6 +75,6 @@ Ngoài ra, requirement chia sẻ link còn một scenario mở tài liệu trên
 |---|---|
 | MVP chưa có người làm backend (DQ5) | Chia phát hành: F6.1–F6.3 ở MVP không cần máy chủ; F11.x chờ backend. Tasks tách nhóm theo phụ thuộc này |
 | Khóa theo đoạn khó với thao tác cấu trúc (thêm hoặc xóa đoạn, bảng, phần) khi nhiều người cùng sửa | Spike SPK-WRD-08 trước khi làm F11.4 (design D7); quy tắc khóa vùng cho đoạn mới chèn |
-| Mô hình tài liệu WordCraft chưa có ID đoạn ổn định qua các lần sửa | [PIC] kiểm tra ở task 1.2; nếu chưa có, dùng `w14:paraId` hoặc thêm ID trong lớp VietSoft |
+| ~~Mô hình tài liệu chưa có ID đoạn ổn định~~ | Đã giải quyết: `vw-doc` cấp ID ổn định theo `w14:paraId` (WRD-F14.1) |
 | Gộp bản sửa của nhiều người chạm cùng chỗ gây khó hiểu | Scenario "Hai người sửa cùng một câu" yêu cầu giữ cả hai bản sửa có tên người; hướng dẫn người dùng có ví dụ |
 | Link "Ai có link" lan ra ngoài | Mặc định phạm vi Trong tổ chức, thu hồi ≤ 60 giây, tổ chức cấm được link công khai (PLT-SEC-05) |

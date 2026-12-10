@@ -1,7 +1,7 @@
 # vietword Specification
 
 ## Purpose
-VietWord là trình soạn thảo văn bản của VietSoft, kế thừa WordCraft. Spec này mô tả hành vi bắt buộc của bản MVP và Beta cho sinh viên (báo cáo, đồ án) và nhân viên văn phòng (văn bản hành chính). Yêu cầu tiếng Việt dùng chung nằm ở `platform-vietnamese-text`. PRD: `03-ung-dung/vietword/PRD.md`.
+VietWord là trình soạn thảo văn bản của VietSoft, tự phát triển, tham khảo cách làm của WordCraft (ADR-0013). Spec này mô tả hành vi bắt buộc của bản MVP và Beta cho sinh viên (báo cáo, đồ án) và nhân viên văn phòng (văn bản hành chính). Yêu cầu tiếng Việt dùng chung nằm ở `platform-vietnamese-text`. PRD: `03-ung-dung/vietword/PRD.md`.
 
 ## Requirements
 

@@ -18,7 +18,7 @@
 
 Spec `vietword` chưa có requirement nào cho bốn nhóm tính năng sinh viên dùng hằng ngày khi viết báo cáo: định dạng chữ và đoạn, kiểu và danh mục, bảng và hình, bố cục trang. Không có scenario thì QA thiếu tiêu chí chấp nhận, AI agent thiếu căn cứ khi triển khai.
 
-Phần lớn các tính năng này upstream WordCraft đã có (nguồn C trong PRD), nên rủi ro không nằm ở việc thiếu lệnh. Rủi ro nằm ở ba chỗ: chữ tiếng Việt; tìm và sắp xếp theo tiếng Việt; độ trung thực khi mở lại bằng Microsoft Word, vì giảng viên kiểm tra số trang, mục lục và đánh số chương trên Word ([technical-design §4.1–4.4](../../../docs/vietsoft/03-ung-dung/vietword/technical-design.md)).
+Bản tham khảo WordCraft đã làm phần lớn các tính năng này (nguồn C trong PRD), nên cách làm đã rõ; VietWord vẫn tự viết (ADR-0013). Rủi ro nằm ở ba chỗ: chữ tiếng Việt; tìm và sắp xếp theo tiếng Việt; độ trung thực khi mở lại bằng Microsoft Word, vì giảng viên kiểm tra số trang, mục lục và đánh số chương trên Word ([ghi chép tham khảo WordCraft §4.1–4.4](../../../docs/vietsoft/03-ung-dung/vietword/tham-khao-wordcraft.md)).
 
 ## What Changes
 
@@ -47,9 +47,8 @@ Không có.
 
 | Mục | Ảnh hưởng |
 |---|---|
-| Mã | Chủ yếu là kiểm thử và Việt hóa tính năng upstream. Mã mới: `vs-text-vi::fold` cho tìm không dấu; bảng collation `vi` trong `crates/doc/src/collate.rs`; dòng đếm từ ước lượng; bộ kiểu và nhãn chú thích tiếng Việt; cảnh báo phông thiếu chữ tiếng Việt |
-| Upstream | Bảng collation `vi` làm PR upstream trước. Lỗi độ trung thực tìm ra qua corpus gửi thành issue upstream |
-| Kiểm thử | Corpus docx (PLT-NFR-20, WRD-NFR-06) là căn cứ cho mọi scenario khứ hồi. Người vận hành Word (QA) ghi bản tham chiếu theo quy tắc tách vai trò ([technical-design §2.3](../../../docs/vietsoft/03-ung-dung/vietword/technical-design.md)) |
+| Mã | VietWord tự viết trong các crate `vw-*`, học cách làm từ bản tham khảo. Phần riêng tiếng Việt: `vs-text-vi::fold` cho tìm không dấu; collation `vi` trong `vs-text-vi::collate`; dòng đếm từ ước lượng; bộ kiểu và nhãn chú thích tiếng Việt; cảnh báo phông thiếu chữ tiếng Việt |
+| Kiểm thử | Corpus docx (PLT-NFR-20, WRD-NFR-06) là căn cứ cho mọi scenario khứ hồi. Người vận hành Word (QA) ghi bản tham chiếu theo quy tắc tách vai trò ([ghi chép tham khảo WordCraft §2.3](../../../docs/vietsoft/03-ung-dung/vietword/tham-khao-wordcraft.md)) |
 | Hiệu năng | Không làm chậm gõ (PLT-NFR-02). Tìm không dấu dùng bản gấp có cache theo đoạn |
 | App khác | `vs-text-vi::fold` và collation `vi` dùng lại cho VietCell, VietPDF, VietNotion |
 | Tài liệu người dùng | Hướng dẫn tiếng Việt cho tìm không dấu, đánh số chương, danh mục hình và bảng, đầu trang theo phần |
@@ -65,7 +64,6 @@ Không có.
 | Rủi ro | Giảm thiểu |
 |---|---|
 | Phân trang khác Word làm số trang trong mục lục và danh mục lệch (WRD-R1) | Đo các scenario khứ hồi bằng corpus; WRD-NFR-06 là ngưỡng chấp nhận; ưu tiên font tương thích mét |
-| PR collation `vi` lên upstream bị chậm | Vá tạm trong fork, theo dõi PR (SPK-WRD-07) |
-| Danh sách đa cấp của upstream còn thiếu một số trường hợp (`isLgl`, list style) | Scenario "Chương số La Mã, mục số Ả Rập" là tiêu chí; sửa ở upstream nếu thiếu |
+| Danh sách đa cấp có nhiều trường hợp khó (`isLgl`, list style), bản tham khảo cũng còn thiếu | Scenario "Chương số La Mã, mục số Ả Rập" là tiêu chí; viết test trước |
 | Số từ khác số "thật" của tiếng Việt khiến người dùng thắc mắc | Giữ "Số từ" theo cách Word đếm; số ước lượng theo tách từ hiện riêng, có nhãn rõ |
 | Dòng đếm từ ước lượng phụ thuộc từ điển từ ghép của `vs-proof-vi` (T-WRD-07) | Xếp task 2.8 sau T-WRD-07; nếu trễ, tách dòng này sang change sau mà không chặn các requirement khác |

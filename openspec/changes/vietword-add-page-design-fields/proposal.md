@@ -40,8 +40,7 @@ Không có.
 
 | Mục | Ảnh hưởng |
 |---|---|
-| Mã | Phần lớn có sẵn trong WordCraft (270+ lệnh). Mã mới: sắp đoạn theo collation `vi`, mẫu trường ngày kiểu Việt, nhãn chỉ mục tiếng Việt, kiểm tra trước khi chia sẻ, nối giọng đọc của hệ điều hành |
-| Upstream | Lỗi khứ hồi OMML, SmartArt, trường gửi thành issue upstream |
+| Mã | VietWord tự viết (bản tham khảo đã làm phần lớn). Phần riêng tiếng Việt: sắp đoạn theo collation `vi`, mẫu trường ngày kiểu Việt, nhãn chỉ mục tiếng Việt, kiểm tra trước khi chia sẻ, nối giọng đọc của hệ điều hành |
 | App khác | Bộ vẽ công thức có thể dùng chung với VietNotion |
 | Tài liệu người dùng | Hướng dẫn tiếng Việt: công thức toán, chỉ mục, làm sạch trước khi nộp bài |
 

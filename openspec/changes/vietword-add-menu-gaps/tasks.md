@@ -6,7 +6,7 @@
 
 ## 1. Chuẩn bị
 
-- [ ] 1.1 Chạy thử 12 requirement trên WordCraft bản đang fork, lập bảng scenario nào đạt sẵn
+- [ ] 1.1 Đọc cách bản tham khảo (WordCraft) làm 12 requirement, ghi điều học được vào design (không chép mã); viết test scenario trước khi cài đặt
 - [ ] 1.2 Thêm vào corpus: tệp có số dòng, gạch nối, đối tượng OLE (bảng Excel nhúng), trộn thư có IF/SKIPIF, chữ cái đầu lớn
 - [ ] 1.3 Nhờ QA ghi kết quả tham chiếu trên Microsoft Word cho các scenario khứ hồi
 - [ ] 1.4 Xin quy định trình bày tài liệu tham khảo của FPT University để chốt hai kiểu trích dẫn

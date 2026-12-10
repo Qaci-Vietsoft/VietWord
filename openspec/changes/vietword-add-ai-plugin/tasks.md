@@ -6,7 +6,7 @@
 
 ## 1. Chuẩn bị
 
-- [ ] 1.1 Đọc `docs/mcp.md` và mã `craft-mcp-server`, trả lời AIP-Q3 (xác nhận lệnh nhạy cảm, kiểm tra `Origin`/`Host`)
+- [ ] 1.1 Đọc `docs/mcp.md` và máy chủ MCP của bản tham khảo để học (không chép mã), trả lời AIP-Q3 (xác nhận lệnh nhạy cảm, kiểm tra `Origin`/`Host`)
 - [ ] 1.2 [NT] Thống nhất API của `vs-ai-client` mà VietWord dùng: khai báo tác vụ, stream kết quả, lỗi vượt ngữ cảnh
 - [ ] 1.3 BA mở change nền tảng sửa `platform-ai-gateway` theo ADR-0012 (AIP-Q1)
 

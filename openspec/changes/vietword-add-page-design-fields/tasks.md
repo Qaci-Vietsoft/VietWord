@@ -6,7 +6,7 @@
 
 ## 1. Chuẩn bị
 
-- [ ] 1.1 Chạy thử 13 requirement trên WordCraft bản đang fork, lập bảng scenario nào đạt sẵn
+- [ ] 1.1 Đọc cách bản tham khảo (WordCraft) làm 13 requirement, ghi điều học được vào design (không chép mã); viết test scenario trước khi cài đặt
 - [ ] 1.2 Thêm vào corpus 10 tệp: công thức OMML, SmartArt, chỉ mục, trường ngày, tệp có mật khẩu
 - [ ] 1.3 Nhờ QA ghi kết quả tham chiếu trên Microsoft Word cho các scenario khứ hồi
 

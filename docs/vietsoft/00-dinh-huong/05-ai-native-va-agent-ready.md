@@ -51,7 +51,7 @@ Chênh lệch cụ thể bao nhiêu thì đo trong SPK-AI-01 (§7). BA không đ
 
 | Thứ đã có | Ý nghĩa với VietSoft |
 |---|---|
-| WordCraft có **máy chủ MCP**, nên Claude Desktop, Claude Code, Cursor, LM Studio điều khiển được WordCraft | Cổng MCP (AI-F10) gần như có sẵn cho VietWord |
+| WordCraft có **máy chủ MCP**, nên Claude Desktop, Claude Code, Cursor, LM Studio điều khiển được WordCraft | VietWord học cách làm và tự viết cổng MCP (`vw-mcp`, AI-F10; ADR-0013) |
 | Có công cụ `list_commands` để tìm trong hơn 270 lệnh, `execute` để chạy một lệnh, `batch` để chạy nhiều lệnh liền | Lớp lệnh mà kiến trúc §5.3 nói tới là thật, và đã mở cho agent |
 | Có công cụ `get_text`, `inspect_document`, `render_page` để **đọc lại tài liệu mà không cần chụp màn hình** | Đúng cách 3 ở §3 |
 | Thay đổi của agent ghi theo tên tác giả riêng, ví dụ "Claude (copyedit)", và hiện dưới dạng track changes | Người dùng duyệt từng sửa đổi của AI |

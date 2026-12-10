@@ -1,5 +1,7 @@
 # 03. ArtCraft là gì và VietSoft nên kế thừa thế nào
 
+> **Không áp dụng cho VietWord** từ 10/12/2026: VietWord tự phát triển, chỉ đọc WordCraft để học ([ADR-0013](../02-nen-tang-chung/adr/ADR-0013-vietword-tu-phat-trien-tham-khao-wordcraft.md)). Chiến lược fork dưới đây còn hiệu lực cho VietCell, VietSlide, VietPDF.
+
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | VS-ART-03 |
@@ -33,7 +35,7 @@ Số liệu tự đánh giá của ArtCraft trong `ROADMAP.md` (cập nhật th�
 
 | VietSoft | App ArtCraft | Phiên bản | Giai đoạn | Mức độ sẵn sàng (tự đánh giá) | Repo |
 |---|---|---|---|---|---|
-| VietWord | **WordCraft** | 0.20.2 | Alpha | Phủ 512/524 tính năng trong catalog (97,7%); độ sâu tính năng ~71%; **"sẵn sàng cho công việc thật" ~63%** (đo lại 28/11/2026); ~421.700 dòng Rust (đếm 07/12/2026). Phân tích chi tiết: [VietWord technical-design](../03-ung-dung/vietword/technical-design.md) | github.com/storytold/wordcraft |
+| VietWord | **WordCraft** | 0.20.2 | Alpha | Phủ 512/524 tính năng trong catalog (97,7%); độ sâu tính năng ~71%; **"sẵn sàng cho công việc thật" ~63%** (đo lại 28/11/2026); ~421.700 dòng Rust (đếm 07/12/2026). Phân tích chi tiết: [VietWord technical-design](../03-ung-dung/vietword/tham-khao-wordcraft.md) | github.com/storytold/wordcraft |
 | VietCell | **GridCraft** | 0.20.0 | Alpha | Ribbon 281/296 (94,9%); 514/523 hàm (505 chạy đúng); độ rộng ~75%; **sẵn sàng ~50%** | github.com/storytold/gridcraft |
 | VietSlide | **DeckCraft** | 0.20.0 | Alpha | Còn ~20 điểm để lên beta (ước ~120–210 agent-hours); mục tiêu tương đương PowerPoint for Mac | github.com/storytold/deckcraft |
 | VietPDF | **PdfCraft** | 0.23.1 | Alpha | Đang ở các mốc M2–M10 (form, chữ ký, biên tập, in); chưa có con số tổng hợp trong phần đã đọc | github.com/storytold/pdfcraft |

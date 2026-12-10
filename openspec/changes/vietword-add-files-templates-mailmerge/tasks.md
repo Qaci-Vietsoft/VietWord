@@ -6,8 +6,8 @@
 
 ## 1. Chuẩn bị
 
-- [ ] 1.1 Chạy thử trộn thư upstream với CSV Windows-1258 và .xlsx tiếng Việt, trả lời FT-Q1
-- [ ] 1.2 Kiểm tra upstream có tự đọc nguồn `mailMergeSource` khi mở tệp không, trả lời FT-Q2 (T-WRD-24)
+- [ ] 1.1 Viết test trộn thư với CSV Windows-1258 và .xlsx tiếng Việt; đọc cách bản tham khảo đọc nguồn dữ liệu, trả lời FT-Q1
+- [ ] 1.2 Viết test: mở tệp có `mailMergeSource` không tự kết nối nguồn, trả lời FT-Q2 (T-WRD-24)
 - [ ] 1.3 Lập bảng năng lực của .odt, .rtf, .html, .md, .txt (D3)
 
 ## 2. Trộn thư (dòng 8)
@@ -28,7 +28,7 @@
 - [ ] 3.3 Nhận diện bảng mã văn bản thuần; test "Tệp văn bản UTF-8 không BOM" và thêm ca UTF-16
 - [ ] 3.4 Khai báo loại tệp trong bộ cài Windows và `Info.plist` macOS (D4)
 - [ ] 3.5 Test "Bấm đúp tệp có tên tiếng Việt" trên Windows 11 và macOS, kiểm tra tên NFD
-- [ ] 3.6 Nối `PdfA2b` vào `wordcraft-pdf`, hộp thoại xuất và CLI (T-WRD-23)
+- [ ] 3.6 Xuất PDF/A-2b từ bộ xuất PDF của VietWord, hộp thoại xuất và CLI (T-WRD-23)
 - [ ] 3.7 Kiểm tra mã hóa và phông cấm nhúng trước khi xuất; test "Chọn đồng thời mật khẩu và PDF/A", "Phông cấm nhúng"
 - [ ] 3.8 Bước veraPDF trong CI; test "Công văn xuất PDF/A"
 - [ ] 3.9 Thêm 10 tệp .doc, .odt, .rtf tiếng Việt vào bộ fuzz và corpus (WRD-SEC-04)

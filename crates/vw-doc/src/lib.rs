@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 use std::fmt;
+use std::ops::Range;
 
 /// Ids stay below this bound: the range Word accepts for paragraph ids (`w14:paraId`).
 const ID_LIMIT: u32 = 0x8000_0000;
@@ -107,8 +108,16 @@ pub enum RevisionKind {
     Insert { start: usize, end: usize },
 }
 
-/// Character formatting of a whole paragraph. (Runs with their own formatting come later;
-/// this is what hidden-text detection and the agent views need now.)
+/// Raised or lowered text.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum VertAlign {
+    #[default]
+    Baseline,
+    Super,
+    Sub,
+}
+
+/// Character formatting. `None` means "as the paragraph style says".
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TextFormat {
     /// Hidden text (Word's "vanish").
@@ -119,6 +128,50 @@ pub struct TextFormat {
     pub color: Option<[u8; 3]>,
     /// Background shading, RGB; None for none (the page, white).
     pub shading: Option<[u8; 3]>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub underline: Option<bool>,
+    pub strike: Option<bool>,
+    pub vert: Option<VertAlign>,
+    /// Font family name; None for the style's font.
+    pub font: Option<String>,
+    /// Highlight colour behind the text, RGB.
+    pub highlight: Option<[u8; 3]>,
+}
+
+/// A stretch of a paragraph's text with one format; `len` is in bytes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Run {
+    pub len: usize,
+    pub format: TextFormat,
+}
+
+/// Horizontal alignment of a paragraph.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Align {
+    #[default]
+    Left,
+    Center,
+    Right,
+    Justify,
+}
+
+/// A paragraph in a bulleted or numbered list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListKind {
+    Bullet,
+    Number,
+}
+
+/// Paragraph properties.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ParaProps {
+    pub align: Align,
+    pub list: Option<ListKind>,
+    /// Indent level, 0 for none; each level is 1.27 cm.
+    pub indent: u8,
+    /// Line spacing as a multiple of single; None for the style's.
+    pub line_spacing: Option<f32>,
 }
 
 /// A paragraph: its text, paragraph style, formatting and tracked changes.
@@ -129,9 +182,41 @@ pub struct Paragraph {
     style: Option<String>,
     format: TextFormat,
     revisions: Vec<Revision>,
+    /// Cover `text` exactly, in order; empty when the text is.
+    runs: Vec<Run>,
+    props: ParaProps,
 }
 
 impl Paragraph {
+    pub fn runs(&self) -> &[Run] {
+        &self.runs
+    }
+    pub fn props(&self) -> &ParaProps {
+        &self.props
+    }
+    /// Byte ranges of the text with their formats.
+    pub fn spans(&self) -> Vec<(Range<usize>, &TextFormat)> {
+        let mut at = 0;
+        self.runs
+            .iter()
+            .map(|r| {
+                let start = at;
+                at += r.len;
+                (start..at, &r.format)
+            })
+            .collect()
+    }
+    /// The format text typed at byte `at` gets: the character before's, else the first
+    /// character's, else the paragraph's.
+    pub fn format_at(&self, at: usize) -> TextFormat {
+        let probe = at.saturating_sub(1);
+        let spans = self.spans();
+        spans
+            .iter()
+            .find(|(r, _)| r.contains(&probe))
+            .or_else(|| spans.first())
+            .map_or_else(|| self.format.clone(), |(_, f)| (*f).clone())
+    }
     pub fn id(&self) -> BlockId {
         self.id
     }
@@ -207,6 +292,8 @@ impl Document {
             style: style.map(str::to_owned),
             format: TextFormat::default(),
             revisions: Vec::new(),
+            runs: initial_runs(text),
+            props: ParaProps::default(),
         });
         Placed {
             id,
@@ -226,6 +313,8 @@ impl Document {
                 style: style.map(str::to_owned),
                 format: TextFormat::default(),
                 revisions: Vec::new(),
+                runs: initial_runs(text),
+                props: ParaProps::default(),
             },
         );
         id
@@ -257,9 +346,13 @@ impl Document {
         if !self.blocks[i].text.is_char_boundary(at) {
             return Err(DocError::NotACharBoundary);
         }
-        let tail = self.blocks[i].text.split_off(at);
-        let style = self.blocks[i].style.clone();
-        let format = self.blocks[i].format.clone();
+        let first = &mut self.blocks[i];
+        let format = first.format_at(at);
+        let k = split_runs(&mut first.runs, at);
+        let tail_runs = first.runs.split_off(k);
+        let tail = first.text.split_off(at);
+        let style = first.style.clone();
+        let props = first.props.clone();
         let new = self.new_id();
         self.blocks.insert(
             i + 1,
@@ -269,6 +362,8 @@ impl Document {
                 style,
                 format,
                 revisions: Vec::new(),
+                runs: tail_runs,
+                props,
             },
         );
         Ok(new)
@@ -282,7 +377,10 @@ impl Document {
         }
         let next = self.blocks.remove(i + 1);
         self.used.remove(&next.id.0);
-        self.blocks[i].text.push_str(&next.text);
+        let p = &mut self.blocks[i];
+        p.text.push_str(&next.text);
+        p.runs.extend(next.runs);
+        normalize(&mut p.runs);
         Ok(())
     }
 
@@ -307,18 +405,125 @@ impl Document {
 
     /// Inserts `text` at byte `at` of a paragraph.
     pub fn insert_text(&mut self, id: BlockId, at: usize, text: &str) -> Result<(), DocError> {
+        let format = self.paragraph(id)?.format_at(at);
+        self.insert_text_with(id, at, text, format)
+    }
+
+    /// Inserts `text` at byte `at` with its own format.
+    pub fn insert_text_with(
+        &mut self,
+        id: BlockId,
+        at: usize,
+        text: &str,
+        format: TextFormat,
+    ) -> Result<(), DocError> {
         let i = self.index_of(id)?;
-        let para = &mut self.blocks[i].text;
-        if !para.is_char_boundary(at) {
+        let p = &mut self.blocks[i];
+        if !p.text.is_char_boundary(at) {
             return Err(DocError::NotACharBoundary);
         }
-        para.insert_str(at, text);
+        if text.is_empty() {
+            return Ok(());
+        }
+        p.text.insert_str(at, text);
+        let k = split_runs(&mut p.runs, at);
+        p.runs.insert(
+            k,
+            Run {
+                len: text.len(),
+                format,
+            },
+        );
+        normalize(&mut p.runs);
         let len = text.len();
         let revisions = std::mem::take(&mut self.blocks[i].revisions);
         self.blocks[i].revisions = revisions
             .into_iter()
             .flat_map(|r| shift_for_insert(r, at, len))
             .collect();
+        Ok(())
+    }
+
+    /// Deletes bytes `start..end` of a paragraph. Tracked inserts after it move back.
+    pub fn delete_text(&mut self, id: BlockId, start: usize, end: usize) -> Result<(), DocError> {
+        let i = self.index_of(id)?;
+        let p = &mut self.blocks[i];
+        check_range(&p.text, start, end)?;
+        if start == end {
+            return Ok(());
+        }
+        if start == 0 && end == p.text.len() {
+            // What the person types next keeps the format of what was there.
+            p.format = p.format_at(end);
+        }
+        p.text.replace_range(start..end, "");
+        let a = split_runs(&mut p.runs, start);
+        let b = split_runs(&mut p.runs, end);
+        p.runs.drain(a..b);
+        normalize(&mut p.runs);
+        for r in &mut p.revisions {
+            if let RevisionKind::Insert { start: s, end: e } = &mut r.kind {
+                *s = shift_for_remove(*s, start, end);
+                *e = shift_for_remove(*e, start, end);
+            }
+        }
+        Ok(())
+    }
+
+    /// Changes the format of bytes `start..end`; on an empty range of an empty paragraph,
+    /// the format text typed there will get.
+    pub fn format_text(
+        &mut self,
+        id: BlockId,
+        start: usize,
+        end: usize,
+        change: impl Fn(&mut TextFormat),
+    ) -> Result<(), DocError> {
+        let i = self.index_of(id)?;
+        let p = &mut self.blocks[i];
+        check_range(&p.text, start, end)?;
+        if start == end {
+            if p.text.is_empty() {
+                change(&mut p.format);
+            }
+            return Ok(());
+        }
+        let a = split_runs(&mut p.runs, start);
+        let b = split_runs(&mut p.runs, end);
+        for r in &mut p.runs[a..b] {
+            change(&mut r.format);
+        }
+        normalize(&mut p.runs);
+        Ok(())
+    }
+
+    /// Sets paragraph properties; returns the previous ones.
+    pub fn set_props(&mut self, id: BlockId, props: ParaProps) -> Result<ParaProps, DocError> {
+        let i = self.index_of(id)?;
+        Ok(std::mem::replace(&mut self.blocks[i].props, props))
+    }
+
+    /// Appends text with a format at the end of a paragraph (building one from a file).
+    pub fn append_run(
+        &mut self,
+        id: BlockId,
+        text: &str,
+        format: TextFormat,
+    ) -> Result<(), DocError> {
+        let i = self.index_of(id)?;
+        let p = &mut self.blocks[i];
+        if text.is_empty() {
+            if p.text.is_empty() {
+                p.format = format;
+            }
+            return Ok(());
+        }
+        p.text.push_str(text);
+        p.runs.push(Run {
+            len: text.len(),
+            format,
+        });
+        normalize(&mut p.runs);
         Ok(())
     }
 
@@ -430,5 +635,60 @@ fn shift_for_remove(pos: usize, start: usize, end: usize) -> usize {
         pos - (end - start)
     } else {
         start
+    }
+}
+
+/// One default-format run for `text`, none when it is empty.
+fn initial_runs(text: &str) -> Vec<Run> {
+    if text.is_empty() {
+        Vec::new()
+    } else {
+        vec![Run {
+            len: text.len(),
+            format: TextFormat::default(),
+        }]
+    }
+}
+
+/// Makes a run boundary at byte `at` and returns the index of the run that starts there
+/// (the number of runs when `at` is the end).
+fn split_runs(runs: &mut Vec<Run>, at: usize) -> usize {
+    let mut pos = 0;
+    for k in 0..runs.len() {
+        if pos == at {
+            return k;
+        }
+        let end = pos + runs[k].len;
+        if at < end {
+            let mut tail = runs[k].clone();
+            tail.len = end - at;
+            runs[k].len = at - pos;
+            runs.insert(k + 1, tail);
+            return k + 1;
+        }
+        pos = end;
+    }
+    runs.len()
+}
+
+/// Drops empty runs and joins neighbours with the same format.
+fn normalize(runs: &mut Vec<Run>) {
+    runs.retain(|r| r.len > 0);
+    let mut k = 1;
+    while k < runs.len() {
+        if runs[k - 1].format == runs[k].format {
+            let r = runs.remove(k);
+            runs[k - 1].len += r.len;
+        } else {
+            k += 1;
+        }
+    }
+}
+
+fn check_range(text: &str, start: usize, end: usize) -> Result<(), DocError> {
+    if start <= end && text.is_char_boundary(start) && text.is_char_boundary(end) {
+        Ok(())
+    } else {
+        Err(DocError::NotACharBoundary)
     }
 }

@@ -41,7 +41,7 @@ Không có.
 
 | Mục | Ảnh hưởng |
 |---|---|
-| Mã | Phần lớn có sẵn trong WordCraft. Mã mới: đổi hoa thường theo âm tiết và chuẩn hóa NFC, cảnh báo dấu phẩy thập phân khi chuyển chữ thành bảng, hai kiểu trích dẫn Việt Nam, khối địa chỉ 2 cấp, lời chào theo giới tính, chặn đối tượng nhúng chạy được |
+| Mã | VietWord tự viết (bản tham khảo đã làm phần lớn, học cách làm). Phần riêng tiếng Việt: đổi hoa thường theo âm tiết và chuẩn hóa NFC, cảnh báo dấu phẩy thập phân khi chuyển chữ thành bảng, hai kiểu trích dẫn Việt Nam, khối địa chỉ 2 cấp, lời chào theo giới tính, chặn đối tượng nhúng chạy được |
 | Nền tảng | F2.7 (giao diện tiếng Việt) nên được nâng thành yêu cầu chung của 8 app ở `platform-desktop`; khi đó requirement này chỉ giữ scenario riêng của VietWord |
 | App khác | Khối địa chỉ 2 cấp dùng chung dữ liệu hành chính với VietBrowser (tự điền địa chỉ) |
 | Tài liệu người dùng | Hướng dẫn chọn kiểu trích dẫn của trường, trộn thư có lời chào |

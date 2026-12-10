@@ -1,15 +1,4 @@
 # 02. Phân tích thị trường và đối thủ
-<!-- 
-| Thuộc tính | Giá trị |
-|---|---|
-| Mã tài liệu | VS-MKT-02 |
-| Phiên bản | 0.1 |
-| Ngày | 07/12/2026 |
-| Phạm vi | Toàn bộ bộ ứng dụng. Phân tích chi tiết từng app nằm trong mục "Đối thủ" của PRD từng app |
-
-> **Cách đọc:** Số liệu có ghi nguồn và ngày. Số liệu không ghi nguồn là nhận định của BA, cần kiểm chứng thêm trước khi đưa vào tài liệu gửi khách hàng. -->
-
-<!-- --- -->
 
 ## 1. Bức tranh tổng quát
 
