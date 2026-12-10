@@ -3,21 +3,41 @@
 //! Every block has a stable [`BlockId`] given when the block is made, so agents and the UI can
 //! name "paragraph p:3F2A10B7" instead of "the third line on screen" (WRD-F14.1, AR-02).
 
+use std::collections::HashSet;
 use std::fmt;
 
-/// A block's stable id: a number below `0x8000_0000`, the range Word accepts for paragraph ids.
+/// Ids stay below this bound: the range Word accepts for paragraph ids (`w14:paraId`).
+const ID_LIMIT: u32 = 0x8000_0000;
+
+/// A block's stable id: a number in `1..0x8000_0000`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BlockId(u32);
 
 impl BlockId {
     /// The number behind the id.
     pub fn raw(self) -> u32 {
-        todo!()
+        self.0
     }
 
     /// Parses a reference such as `p:3F2A10B7` (paragraph) or `t:0000A010` (table).
-    pub fn parse_reference(_s: &str) -> Result<BlockId, DocError> {
-        todo!()
+    pub fn parse_reference(s: &str) -> Result<BlockId, DocError> {
+        let hex = s
+            .strip_prefix("p:")
+            .or_else(|| s.strip_prefix("t:"))
+            .ok_or(DocError::BadReference)?;
+        if hex.len() != 8 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(DocError::BadReference);
+        }
+        match u32::from_str_radix(hex, 16) {
+            Ok(n) if n != 0 && n < ID_LIMIT => Ok(BlockId(n)),
+            _ => Err(DocError::BadReference),
+        }
+    }
+}
+
+impl fmt::Display for BlockId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:08X}", self.0)
     }
 }
 
@@ -39,12 +59,24 @@ pub enum DocError {
 impl DocError {
     /// Stable error code for agents and logs.
     pub fn code(&self) -> &'static str {
-        todo!()
+        match self {
+            DocError::StaleId(_) => "stale_id",
+            DocError::NotAParagraph(_) => "not_a_paragraph",
+            DocError::NotACharBoundary => "not_a_char_boundary",
+            DocError::BadReference => "bad_reference",
+            DocError::NothingToMerge => "nothing_to_merge",
+        }
     }
 
     /// Message for the user, in Vietnamese.
     pub fn message_vi(&self) -> &'static str {
-        todo!()
+        match self {
+            DocError::StaleId(_) => "Đoạn không còn trong tài liệu",
+            DocError::NotAParagraph(_) => "Đối tượng này không phải là đoạn văn",
+            DocError::NotACharBoundary => "Vị trí nằm giữa một ký tự",
+            DocError::BadReference => "Mã đối tượng không hợp lệ",
+            DocError::NothingToMerge => "Không có đoạn phía sau để gộp",
+        }
     }
 }
 
@@ -66,13 +98,13 @@ pub struct Paragraph {
 
 impl Paragraph {
     pub fn id(&self) -> BlockId {
-        todo!()
+        self.id
     }
     pub fn text(&self) -> &str {
-        todo!()
+        &self.text
     }
     pub fn style(&self) -> Option<&str> {
-        todo!()
+        self.style.as_deref()
     }
 }
 
@@ -88,48 +120,136 @@ pub struct Placed {
 #[derive(Debug, Clone)]
 pub struct Document {
     blocks: Vec<Paragraph>,
+    used: HashSet<u32>,
     rng: u64,
 }
 
 impl Document {
     /// An empty document whose new ids come from `seed` (tests use fixed seeds).
-    pub fn with_seed(_seed: u64) -> Self {
-        todo!()
+    pub fn with_seed(seed: u64) -> Self {
+        Document {
+            blocks: Vec::new(),
+            used: HashSet::new(),
+            // xorshift must not start at 0
+            rng: seed | 1,
+        }
     }
 
-    pub fn push_paragraph(&mut self, _text: &str, _style: Option<&str>) -> BlockId {
-        todo!()
+    pub fn push_paragraph(&mut self, text: &str, style: Option<&str>) -> BlockId {
+        let at = self.blocks.len();
+        self.insert_paragraph(at, text, style)
     }
 
-    pub fn push_paragraph_with_id(&mut self, _text: &str, _style: Option<&str>, _id: u32) -> Placed {
-        todo!()
+    /// Appends a paragraph that brings an id from a file. A taken or out-of-range id is
+    /// replaced by a new one, and [`Placed::remapped`] says so.
+    pub fn push_paragraph_with_id(&mut self, text: &str, style: Option<&str>, id: u32) -> Placed {
+        let usable = id != 0 && id < ID_LIMIT && !self.used.contains(&id);
+        let id = if usable {
+            self.used.insert(id);
+            BlockId(id)
+        } else {
+            self.new_id()
+        };
+        self.blocks.push(Paragraph {
+            id,
+            text: text.to_owned(),
+            style: style.map(str::to_owned),
+        });
+        Placed {
+            id,
+            remapped: !usable,
+        }
     }
 
-    pub fn insert_paragraph(&mut self, _index: usize, _text: &str, _style: Option<&str>) -> BlockId {
-        todo!()
+    /// Inserts a paragraph before block `index` (or at the end when `index` is past it).
+    pub fn insert_paragraph(&mut self, index: usize, text: &str, style: Option<&str>) -> BlockId {
+        let id = self.new_id();
+        let index = index.min(self.blocks.len());
+        self.blocks.insert(
+            index,
+            Paragraph {
+                id,
+                text: text.to_owned(),
+                style: style.map(str::to_owned),
+            },
+        );
+        id
     }
 
-    pub fn paragraph(&self, _id: BlockId) -> Result<&Paragraph, DocError> {
-        todo!()
+    /// Position of a block in reading order.
+    pub fn index_of(&self, id: BlockId) -> Result<usize, DocError> {
+        self.blocks
+            .iter()
+            .position(|p| p.id == id)
+            .ok_or(DocError::StaleId(id))
     }
 
-    pub fn remove(&mut self, _id: BlockId) -> Result<(), DocError> {
-        todo!()
+    pub fn paragraph(&self, id: BlockId) -> Result<&Paragraph, DocError> {
+        Ok(&self.blocks[self.index_of(id)?])
     }
 
-    pub fn split_paragraph(&mut self, _id: BlockId, _at: usize) -> Result<BlockId, DocError> {
-        todo!()
+    pub fn remove(&mut self, id: BlockId) -> Result<(), DocError> {
+        let i = self.index_of(id)?;
+        self.blocks.remove(i);
+        self.used.remove(&id.0);
+        Ok(())
     }
 
-    pub fn merge_with_next(&mut self, _id: BlockId) -> Result<(), DocError> {
-        todo!()
+    /// Splits a paragraph at byte `at`: the first half keeps the id, the second half is a new
+    /// paragraph with a new id and the same style. Returns the new id.
+    pub fn split_paragraph(&mut self, id: BlockId, at: usize) -> Result<BlockId, DocError> {
+        let i = self.index_of(id)?;
+        if !self.blocks[i].text.is_char_boundary(at) {
+            return Err(DocError::NotACharBoundary);
+        }
+        let tail = self.blocks[i].text.split_off(at);
+        let style = self.blocks[i].style.clone();
+        let new = self.new_id();
+        self.blocks.insert(
+            i + 1,
+            Paragraph {
+                id: new,
+                text: tail,
+                style,
+            },
+        );
+        Ok(new)
     }
 
-    pub fn reference(&self, _id: BlockId) -> Result<String, DocError> {
-        todo!()
+    /// Appends the next paragraph's text to this one; the next paragraph and its id go.
+    pub fn merge_with_next(&mut self, id: BlockId) -> Result<(), DocError> {
+        let i = self.index_of(id)?;
+        if i + 1 >= self.blocks.len() {
+            return Err(DocError::NothingToMerge);
+        }
+        let next = self.blocks.remove(i + 1);
+        self.used.remove(&next.id.0);
+        self.blocks[i].text.push_str(&next.text);
+        Ok(())
+    }
+
+    /// The reference agents use for a block, such as `p:3F2A10B7`.
+    pub fn reference(&self, id: BlockId) -> Result<String, DocError> {
+        self.index_of(id)?;
+        Ok(format!("p:{id}"))
     }
 
     pub fn block_ids(&self) -> impl Iterator<Item = BlockId> + '_ {
         self.blocks.iter().map(|p| p.id)
+    }
+
+    /// A fresh id: random (so ids from two copies of a document rarely clash when merged)
+    /// and never one in use.
+    fn new_id(&mut self) -> BlockId {
+        loop {
+            // xorshift64*
+            self.rng ^= self.rng >> 12;
+            self.rng ^= self.rng << 25;
+            self.rng ^= self.rng >> 27;
+            let n = (self.rng.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33) as u32;
+            if n != 0 && n < ID_LIMIT && self.used.insert(n) {
+                return BlockId(n);
+            }
+        }
     }
 }

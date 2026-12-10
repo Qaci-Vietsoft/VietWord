@@ -20,7 +20,9 @@ fn inserting_paragraphs_before_does_not_change_an_id() {
     for k in 0..3 {
         doc.insert_paragraph(0, &format!("Đoạn mới {k}"), None);
     }
-    let p = doc.paragraph(section).expect("the id still names a paragraph");
+    let p = doc
+        .paragraph(section)
+        .expect("the id still names a paragraph");
     assert_eq!(p.text(), "2.1 Cơ sở lý thuyết");
     assert_eq!(p.id(), section);
 }
@@ -41,10 +43,18 @@ fn a_deleted_paragraphs_id_is_stale() {
 fn splitting_keeps_the_id_on_the_first_half_and_gives_the_second_a_new_one() {
     let (mut doc, _) = report();
     let body = doc.push_paragraph("Câu một. Câu hai.", None);
-    let second = doc.split_paragraph(body, "Câu một. ".len()).expect("splits");
+    let second = doc
+        .split_paragraph(body, "Câu một. ".len())
+        .expect("splits");
     assert_ne!(second, body);
-    assert_eq!(doc.paragraph(body).map(|p| p.text().to_owned()), Ok("Câu một. ".into()));
-    assert_eq!(doc.paragraph(second).map(|p| p.text().to_owned()), Ok("Câu hai.".into()));
+    assert_eq!(
+        doc.paragraph(body).map(|p| p.text().to_owned()),
+        Ok("Câu một. ".into())
+    );
+    assert_eq!(
+        doc.paragraph(second).map(|p| p.text().to_owned()),
+        Ok("Câu hai.".into())
+    );
 }
 
 #[test]
@@ -64,7 +74,10 @@ fn merging_keeps_the_first_paragraphs_id_and_retires_the_second() {
     let first = doc.push_paragraph("Phần đầu, ", None);
     let second = doc.push_paragraph("phần sau.", None);
     doc.merge_with_next(first).expect("merges");
-    assert_eq!(doc.paragraph(first).map(|p| p.text().to_owned()), Ok("Phần đầu, phần sau.".into()));
+    assert_eq!(
+        doc.paragraph(first).map(|p| p.text().to_owned()),
+        Ok("Phần đầu, phần sau.".into())
+    );
     assert_eq!(doc.paragraph(second).err(), Some(DocError::StaleId(second)));
 }
 
@@ -77,8 +90,14 @@ fn ids_print_and_parse_as_paragraph_references() {
     assert_eq!(shown.len(), 2 + 8);
     assert_eq!(BlockId::parse_reference(&shown), Ok(section));
     assert!(section.raw() < 0x8000_0000);
-    assert_eq!(BlockId::parse_reference("x:12"), Err(DocError::BadReference));
-    assert_eq!(BlockId::parse_reference("p:zz"), Err(DocError::BadReference));
+    assert_eq!(
+        BlockId::parse_reference("x:12"),
+        Err(DocError::BadReference)
+    );
+    assert_eq!(
+        BlockId::parse_reference("p:zz"),
+        Err(DocError::BadReference)
+    );
 }
 
 // Threat AGR-T5: a file that repeats an id gets a fresh one for the later paragraph.

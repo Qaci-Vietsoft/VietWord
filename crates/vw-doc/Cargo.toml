@@ -10,7 +10,6 @@ description = "VietWord document model (L1): blocks with stable ids, paragraphs,
 workspace = true
 
 [dependencies]
-serde = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
