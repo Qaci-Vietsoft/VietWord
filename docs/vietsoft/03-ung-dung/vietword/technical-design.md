@@ -29,7 +29,7 @@ Tầng dưới không phụ thuộc tầng trên. Crate `vw-*` là của VietWor
 |---|---|---|---|
 | L0 | `vs-text-vi` | Gấp dấu để tìm (`fold`, `find`), thứ tự chữ cái tiếng Việt (`collate`), 134 chữ cái có dấu | Có |
 | L1 | `vw-doc` | Mô hình tài liệu: đoạn, ID khối, kiểu đoạn, định dạng chữ, thay đổi được theo dõi | Có (chỉ đoạn văn) |
-| L2 | `vw-docx` | Đọc/ghi .docx, giữ `w14:paraId`, giữ nguyên phần chưa hiểu | Chưa |
+| L2 | `vw-docx` | Đọc/ghi .docx, giữ `w14:paraId`, giữ nguyên phần chưa hiểu | Có một phần: đoạn, kiểu đoạn, ID; chưa có bảng, định dạng chữ, giữ nguyên phần chưa hiểu |
 | L2 | `vw-layout` | Ngắt dòng, ngắt trang, số trang, hộp bao | Chưa |
 | L3 | `vw-engine` | `Session`, lệnh có schema tham số, lô nguyên tử, chạy thử, hoàn tác, nhật ký agent | Có |
 | L4 | `vw-agent` | Dàn ý, đọc có giới hạn và con trỏ, tìm, lọc chữ ẩn | Có |
@@ -66,7 +66,7 @@ Tầng dưới không phụ thuộc tầng trên. Crate `vw-*` là của VietWor
 
 ## 7. Làm tiếp, theo thứ tự
 
-1. `vw-docx`: đọc/ghi đoạn văn, kiểu, `w14:paraId`; giữ nguyên XML chưa hiểu; corpus tệp thật (task 1.3, 2.1 change agent-ready).
+1. `vw-docx`: đã đọc/ghi được đoạn văn, kiểu, `w14:paraId`; còn giữ nguyên XML chưa hiểu, định dạng chữ, bảng; corpus tệp thật (task 1.3, 2.1 change agent-ready).
 2. `vw-mcp`: máy chủ MCP qua stdio với các công cụ ở design D3 của change agent-ready.
 3. `vw-layout`: số trang, tràn lề, để có `word.document.check` (WRD-F14.5).
 4. `vw-app`: giao diện tạm đủ để demo, pane "Hoạt động của agent".

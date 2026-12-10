@@ -158,6 +158,8 @@ Kiểm tra chạy trên ảnh chụp tài liệu, ở luồng nền.
 | `serde`, `serde_json` | MIT OR Apache-2.0 | Kết quả công cụ dạng JSON |
 | `unicode-normalization` | MIT OR Apache-2.0 | `vs-text-vi` |
 | `proptest` (chỉ để test) | MIT OR Apache-2.0 | Test thuộc tính |
+| `quick-xml` | MIT | Đọc XML của .docx (`vw-docx`) |
+| `zip` (chỉ bật nén deflate qua `flate2`/`zlib-rs`) | MIT; `flate2` MIT OR Apache-2.0; `zlib-rs` Zlib | Gói .docx (`vw-docx`) |
 
 Khoảng cách Levenshtein tự viết (khoảng 20 dòng) thay vì thêm crate.
 

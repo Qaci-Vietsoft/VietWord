@@ -11,7 +11,7 @@
 
 ## 2. ID ổn định (WRD-F14.1)
 
-- [ ] 2.1 `vw-doc`: cấp ID khi tạo khối; `vw-docx`: đọc, ghi `w14:paraId` cho đoạn và hàng bảng, xử lý trùng (`id_remapped`)
+- [ ] 2.1 `vw-doc`: cấp ID khi tạo khối; `vw-docx`: đọc, ghi `w14:paraId` cho đoạn và hàng bảng, xử lý trùng (`id_remapped`) — *một phần: `vw-doc` cấp ID; `vw-docx` đọc/ghi `w14:paraId` cho đoạn, báo ID cấp lại; còn hàng bảng và giữ nguyên XML chưa hiểu*
 - [x] 2.2 Giữ ID khi tách và gộp đoạn; proptest: chuỗi sửa ngẫu nhiên không làm hai đoạn trùng ID
 - [ ] 2.3 ID cho hình, chú thích cuối trang, bình luận theo bảng D3
 - [ ] 2.4 Tham số `target` nhận ID trong lệnh của lô; lỗi `stale_id`
