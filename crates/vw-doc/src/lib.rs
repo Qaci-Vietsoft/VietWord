@@ -127,7 +127,7 @@ impl Paragraph {
         self.style.as_deref()
     }
     pub fn revisions(&self) -> &[Revision] {
-        todo!()
+        &self.revisions
     }
 }
 
@@ -261,18 +261,34 @@ impl Document {
     }
 
     /// Sets a paragraph's style (None: the default style); returns the previous one.
-    pub fn set_style(&mut self, _id: BlockId, _style: Option<&str>) -> Result<Option<String>, DocError> {
-        todo!()
+    pub fn set_style(
+        &mut self,
+        id: BlockId,
+        style: Option<&str>,
+    ) -> Result<Option<String>, DocError> {
+        let i = self.index_of(id)?;
+        Ok(std::mem::replace(
+            &mut self.blocks[i].style,
+            style.map(str::to_owned),
+        ))
     }
 
     /// Inserts `text` at byte `at` of a paragraph.
-    pub fn insert_text(&mut self, _id: BlockId, _at: usize, _text: &str) -> Result<(), DocError> {
-        todo!()
+    pub fn insert_text(&mut self, id: BlockId, at: usize, text: &str) -> Result<(), DocError> {
+        let i = self.index_of(id)?;
+        let para = &mut self.blocks[i].text;
+        if !para.is_char_boundary(at) {
+            return Err(DocError::NotACharBoundary);
+        }
+        para.insert_str(at, text);
+        Ok(())
     }
 
     /// Records a tracked change on a paragraph.
-    pub fn add_revision(&mut self, _id: BlockId, _revision: Revision) -> Result<(), DocError> {
-        todo!()
+    pub fn add_revision(&mut self, id: BlockId, revision: Revision) -> Result<(), DocError> {
+        let i = self.index_of(id)?;
+        self.blocks[i].revisions.push(revision);
+        Ok(())
     }
 
     pub fn block_ids(&self) -> impl Iterator<Item = BlockId> + '_ {

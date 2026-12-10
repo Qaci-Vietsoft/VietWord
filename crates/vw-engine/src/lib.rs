@@ -4,8 +4,13 @@
 //! agent can do whatever a person can (AR-01). Each call carries an [`Origin`]: changes from an
 //! agent are always tracked, under "AI (<agent>)" (WRD-F14.6, AR-05).
 
-use serde_json::Value;
+mod commands;
+mod params;
+
+use serde_json::{Value, json};
 use vw_doc::{DocError, Document};
+
+use crate::commands::Track;
 
 /// Who asked for a change.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +38,12 @@ pub struct Change {
     pub new: Value,
 }
 
+impl Change {
+    fn to_json(&self) -> Value {
+        json!({"target": self.target, "property": self.property, "old": self.old, "new": self.new})
+    }
+}
+
 /// What a batch did.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct BatchOutcome {
@@ -55,14 +66,36 @@ pub enum CmdError {
     InvalidParams(String),
     UnknownCommand(String),
     NotBatchable(String),
+    /// The command exists but can't yet do this (said plainly instead of pretending).
+    Unsupported(String),
+}
+
+impl From<DocError> for CmdError {
+    fn from(e: DocError) -> Self {
+        CmdError::Doc(e)
+    }
 }
 
 impl CmdError {
+    /// Stable error code for agents and logs.
     pub fn code(&self) -> &'static str {
-        todo!()
+        match self {
+            CmdError::Doc(e) => e.code(),
+            CmdError::InvalidParams(_) => "invalid_params",
+            CmdError::UnknownCommand(_) => "unknown_command",
+            CmdError::NotBatchable(_) => "not_batchable",
+            CmdError::Unsupported(_) => "unsupported",
+        }
     }
+
+    /// Message for the user, in Vietnamese.
     pub fn message_vi(&self) -> String {
-        todo!()
+        match self {
+            CmdError::Doc(e) => e.message_vi().to_owned(),
+            CmdError::InvalidParams(m) | CmdError::Unsupported(m) => m.clone(),
+            CmdError::UnknownCommand(c) => format!("Không có lệnh '{c}'."),
+            CmdError::NotBatchable(c) => format!("Lệnh '{c}' không chạy được trong lô lệnh."),
+        }
     }
 }
 
@@ -99,42 +132,135 @@ pub struct CommandInfo {
 #[derive(Debug, Clone)]
 pub struct Session {
     doc: Document,
+    tracking: bool,
+    dirty: bool,
+    undo: Vec<Document>,
+    user_name: String,
 }
 
 impl Session {
     pub fn new(doc: Document) -> Self {
-        Session { doc }
+        Session {
+            doc,
+            tracking: false,
+            dirty: false,
+            undo: Vec::new(),
+            user_name: "Tác giả".into(),
+        }
     }
+
     pub fn doc(&self) -> &Document {
         &self.doc
     }
+
+    /// Whether the person's own edits are recorded as tracked changes.
     pub fn tracking(&self) -> bool {
-        todo!()
+        self.tracking
     }
-    pub fn set_tracking(&mut self, _on: bool) {
-        todo!()
+
+    pub fn set_tracking(&mut self, on: bool) {
+        self.tracking = on;
     }
+
+    /// Whether the document changed since it was opened.
     pub fn is_dirty(&self) -> bool {
-        todo!()
+        self.dirty
     }
+
     pub fn undo_depth(&self) -> usize {
-        todo!()
+        self.undo.len()
     }
+
+    /// Undoes the last step (one command, or one whole batch). False when there is none.
     pub fn undo(&mut self) -> bool {
-        todo!()
+        match self.undo.pop() {
+            Some(previous) => {
+                self.doc = previous;
+                true
+            }
+            None => false,
+        }
     }
+
+    /// Every command, with its parameters and descriptions.
     pub fn commands(&self) -> Vec<CommandInfo> {
-        todo!()
+        commands::all()
     }
-    pub fn run(&mut self, _command: &str, _params: &Value, _origin: &Origin) -> Result<Value, CmdError> {
-        todo!()
+
+    /// Runs one command as one undo step. On error the document is unchanged.
+    pub fn run(
+        &mut self,
+        command: &str,
+        params: &Value,
+        origin: &Origin,
+    ) -> Result<Value, CmdError> {
+        let track = self.track(origin);
+        let before = self.doc.clone();
+        match commands::execute(&mut self.doc, command, params, track.as_ref(), origin) {
+            Ok(changes) => {
+                self.commit(before, &changes);
+                Ok(json!({"changes": changes.iter().map(Change::to_json).collect::<Vec<_>>()}))
+            }
+            Err(e) => {
+                self.doc = before;
+                Err(e)
+            }
+        }
     }
+
+    /// Runs commands as one atomic step: all apply, as one undo step, or none do. With
+    /// `dry_run`, works on a copy and only reports the changes.
     pub fn run_batch(
         &mut self,
-        _calls: &[Call],
-        _origin: &Origin,
-        _dry_run: bool,
+        calls: &[Call],
+        origin: &Origin,
+        dry_run: bool,
     ) -> Result<BatchOutcome, BatchError> {
-        todo!()
+        let track = self.track(origin);
+        let mut work = self.doc.clone();
+        let mut changes = Vec::new();
+        for (index, call) in calls.iter().enumerate() {
+            let done = commands::check_batchable(&call.command).and_then(|()| {
+                commands::execute(
+                    &mut work,
+                    &call.command,
+                    &call.params,
+                    track.as_ref(),
+                    origin,
+                )
+            });
+            match done {
+                Ok(mut c) => changes.append(&mut c),
+                Err(error) => return Err(BatchError { index, error }),
+            }
+        }
+        if !dry_run {
+            let before = std::mem::replace(&mut self.doc, work);
+            self.commit(before, &changes);
+        }
+        Ok(BatchOutcome { changes })
+    }
+
+    fn commit(&mut self, before: Document, changes: &[Change]) {
+        if !changes.is_empty() {
+            self.undo.push(before);
+            self.dirty = true;
+        }
+    }
+
+    /// How changes from `origin` are recorded: always tracked for agents, tracked for the
+    /// person only when they turned tracking on.
+    fn track(&self, origin: &Origin) -> Option<Track> {
+        match origin {
+            Origin::Agent { name, session } => Some(Track {
+                author: format!("AI ({name})"),
+                agent_session: Some(*session),
+            }),
+            Origin::User if self.tracking => Some(Track {
+                author: self.user_name.clone(),
+                agent_session: None,
+            }),
+            Origin::User => None,
+        }
     }
 }

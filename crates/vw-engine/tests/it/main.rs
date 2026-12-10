@@ -38,7 +38,10 @@ fn reference(session: &Session, id: BlockId) -> Value {
 fn agent_changes_are_tracked_even_when_tracking_is_off() {
     let (mut s, ids) = session();
     assert!(!s.tracking());
-    let calls: Vec<Call> = ids[..4].iter().map(|id| set_style(&s, *id, "Heading1")).collect();
+    let calls: Vec<Call> = ids[..4]
+        .iter()
+        .map(|id| set_style(&s, *id, "Heading1"))
+        .collect();
     s.run_batch(&calls, &agent(), false).expect("applies");
 
     for id in &ids[..4] {
@@ -72,7 +75,12 @@ fn the_persons_edits_are_tracked_when_they_turned_tracking_on() {
         &Origin::User,
     )
     .expect("types");
-    let revs = s.doc().paragraph(ids[0]).expect("there").revisions().to_vec();
+    let revs = s
+        .doc()
+        .paragraph(ids[0])
+        .expect("there")
+        .revisions()
+        .to_vec();
     assert_eq!(revs.len(), 1);
     assert!(!revs[0].author.starts_with("AI"));
     assert_eq!(revs[0].agent_session, None);
@@ -113,7 +121,10 @@ fn a_failing_command_leaves_the_document_and_undo_history_unchanged() {
 fn a_dry_run_lists_the_changes_and_changes_nothing() {
     let (mut s, ids) = session();
     let before = s.doc().clone();
-    let calls: Vec<Call> = ids.iter().map(|id| set_style(&s, *id, "Heading1")).collect();
+    let calls: Vec<Call> = ids
+        .iter()
+        .map(|id| set_style(&s, *id, "Heading1"))
+        .collect();
 
     let outcome = s.run_batch(&calls, &agent(), true).expect("dry run");
 
@@ -134,7 +145,10 @@ fn a_dry_run_lists_the_changes_and_changes_nothing() {
 fn one_undo_removes_a_whole_agent_batch() {
     let (mut s, ids) = session();
     let before = s.doc().clone();
-    let calls: Vec<Call> = ids.iter().map(|id| set_style(&s, *id, "Heading1")).collect();
+    let calls: Vec<Call> = ids
+        .iter()
+        .map(|id| set_style(&s, *id, "Heading1"))
+        .collect();
     s.run_batch(&calls, &agent(), false).expect("applies");
     assert!(s.is_dirty());
     assert_ne!(s.doc(), &before);
@@ -172,7 +186,10 @@ fn wrong_types_missing_parameters_and_unknown_commands_are_refused() {
     let cases = [
         ("para.set_style", json!({"target": target, "style": 5})),
         ("para.set_style", json!({"style": "Heading1"})),
-        ("para.set_style", json!({"target": "p:nothex!", "style": "Heading1"})),
+        (
+            "para.set_style",
+            json!({"target": "p:nothex!", "style": "Heading1"}),
+        ),
     ];
     for (command, params) in cases {
         let err = s.run(command, &params, &agent()).expect_err("refused");
@@ -195,7 +212,11 @@ fn every_command_describes_itself_in_vietnamese_and_english() {
     let list = s.commands();
     assert!(list.len() >= 3);
     for c in list {
-        assert!(!c.description_vi.is_empty() && !c.description_en.is_empty(), "{}", c.id);
+        assert!(
+            !c.description_vi.is_empty() && !c.description_en.is_empty(),
+            "{}",
+            c.id
+        );
         assert!(c.params.iter().any(|p| p.required) || c.params.is_empty());
     }
 }
