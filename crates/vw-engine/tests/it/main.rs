@@ -269,7 +269,7 @@ fn the_log_records_failures_and_dry_runs_but_no_document_text() {
         command: "text.insert".into(),
         params: json!({"target": reference(&s, ids[0]), "text": secret}),
     };
-    s.run_batch(&[insert.clone()], &agent(), true)
+    s.run_batch(std::slice::from_ref(&insert), &agent(), true)
         .expect("dry run");
     s.run(&insert.command, &insert.params, &agent())
         .expect("applies");

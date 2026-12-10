@@ -313,6 +313,12 @@ impl Document {
             return Err(DocError::NotACharBoundary);
         }
         para.insert_str(at, text);
+        let len = text.len();
+        let revisions = std::mem::take(&mut self.blocks[i].revisions);
+        self.blocks[i].revisions = revisions
+            .into_iter()
+            .flat_map(|r| shift_for_insert(r, at, len))
+            .collect();
         Ok(())
     }
 
@@ -325,13 +331,44 @@ impl Document {
 
     /// Undoes the tracked changes `pick` selects (latest first) and drops their marks. Text
     /// others typed, even inside an inserted range, stays. Returns how many were undone.
-    pub fn reject_revisions(&mut self, _pick: impl Fn(&Revision) -> bool) -> usize {
-        todo!()
+    pub fn reject_revisions(&mut self, pick: impl Fn(&Revision) -> bool) -> usize {
+        let mut n = 0;
+        for p in &mut self.blocks {
+            while let Some(k) = p.revisions.iter().rposition(&pick) {
+                let r = p.revisions.remove(k);
+                n += 1;
+                match r.kind {
+                    RevisionKind::Style { old } => p.style = old,
+                    RevisionKind::Insert { start, end } => {
+                        let whole = start <= end
+                            && p.text.is_char_boundary(start)
+                            && p.text.is_char_boundary(end);
+                        if !whole {
+                            continue;
+                        }
+                        p.text.replace_range(start..end, "");
+                        for other in &mut p.revisions {
+                            if let RevisionKind::Insert { start: s, end: e } = &mut other.kind {
+                                *s = shift_for_remove(*s, start, end);
+                                *e = shift_for_remove(*e, start, end);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        n
     }
 
     /// Keeps the tracked changes `pick` selects and drops their marks. Returns how many.
-    pub fn accept_revisions(&mut self, _pick: impl Fn(&Revision) -> bool) -> usize {
-        todo!()
+    pub fn accept_revisions(&mut self, pick: impl Fn(&Revision) -> bool) -> usize {
+        let mut n = 0;
+        for p in &mut self.blocks {
+            let before = p.revisions.len();
+            p.revisions.retain(|r| !pick(r));
+            n += before - p.revisions.len();
+        }
+        n
     }
 
     /// Sets a paragraph's character formatting.
@@ -363,5 +400,35 @@ impl Document {
                 return BlockId(n);
             }
         }
+    }
+}
+
+/// A tracked insert after `len` bytes were inserted at `at`. Text typed inside the insert splits
+/// it, so the typed text never belongs to someone else's change.
+fn shift_for_insert(r: Revision, at: usize, len: usize) -> Vec<Revision> {
+    let RevisionKind::Insert { start, end } = r.kind else {
+        return vec![r];
+    };
+    let with = |start, end| Revision {
+        kind: RevisionKind::Insert { start, end },
+        ..r.clone()
+    };
+    if at <= start {
+        vec![with(start + len, end + len)]
+    } else if at >= end {
+        vec![r]
+    } else {
+        vec![with(start, at), with(at + len, end + len)]
+    }
+}
+
+/// A byte position after `start..end` was removed.
+fn shift_for_remove(pos: usize, start: usize, end: usize) -> usize {
+    if pos <= start {
+        pos
+    } else if pos >= end {
+        pos - (end - start)
+    } else {
+        start
     }
 }

@@ -7,6 +7,8 @@
 mod commands;
 mod params;
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use serde_json::{Value, json};
 use vw_doc::{DocError, Document};
 
@@ -151,6 +153,24 @@ pub struct LogEntry {
     pub outcome: String,
 }
 
+impl LogEntry {
+    fn to_json(&self) -> Value {
+        json!({
+            "at_ms": self.at_ms,
+            "agent": self.agent,
+            "session": self.session,
+            "tool": self.tool,
+            "commands": self.commands,
+            "targets": self.targets,
+            "dry_run": self.dry_run,
+            "outcome": self.outcome,
+        })
+    }
+}
+
+/// The log keeps the most recent entries only (design D8).
+pub const AGENT_LOG_CAP: usize = 1_000;
+
 /// An editing session over one document.
 #[derive(Debug, Clone)]
 pub struct Session {
@@ -159,6 +179,7 @@ pub struct Session {
     dirty: bool,
     undo: Vec<Document>,
     user_name: String,
+    log: Vec<LogEntry>,
 }
 
 impl Session {
@@ -169,6 +190,7 @@ impl Session {
             dirty: false,
             undo: Vec::new(),
             user_name: "Tác giả".into(),
+            log: Vec::new(),
         }
     }
 
@@ -207,12 +229,39 @@ impl Session {
 
     /// Agent calls in this session, oldest first. Closing the document drops it.
     pub fn agent_log(&self) -> &[LogEntry] {
-        todo!()
+        &self.log
     }
 
     /// The log as JSON, for export at the person's request.
     pub fn agent_log_json(&self) -> Value {
-        todo!()
+        Value::Array(self.log.iter().map(LogEntry::to_json).collect())
+    }
+
+    /// Records an agent call that does not go through [`Session::run`], such as a read of
+    /// hidden text. Calls from the person are not logged.
+    pub fn log_agent_call(&mut self, origin: &Origin, call: LoggedCall<'_>) {
+        let Origin::Agent { name, session } = origin else {
+            return;
+        };
+        let mut targets: Vec<String> = Vec::new();
+        for t in call.targets {
+            if !targets.contains(t) {
+                targets.push(t.clone());
+            }
+        }
+        if self.log.len() >= AGENT_LOG_CAP {
+            self.log.remove(0);
+        }
+        self.log.push(LogEntry {
+            at_ms: now_ms(),
+            agent: name.clone(),
+            session: *session,
+            tool: call.tool.to_owned(),
+            commands: call.commands.iter().map(|c| (*c).to_owned()).collect(),
+            targets,
+            dry_run: call.dry_run,
+            outcome: call.outcome.to_owned(),
+        });
     }
 
     /// Every command, with its parameters and descriptions.
@@ -229,7 +278,23 @@ impl Session {
     ) -> Result<Value, CmdError> {
         let track = self.track(origin);
         let before = self.doc.clone();
-        match commands::execute(&mut self.doc, command, params, track.as_ref(), origin) {
+        let done = commands::execute(&mut self.doc, command, params, track.as_ref(), origin);
+        let (changes, outcome) = match &done {
+            Ok(changes) => (changes.as_slice(), "ok"),
+            Err(e) => (&[][..], e.code()),
+        };
+        let targets: Vec<String> = changes.iter().map(|c| c.target.clone()).collect();
+        self.log_agent_call(
+            origin,
+            LoggedCall {
+                tool: "word.command.run",
+                commands: &[command],
+                targets: &targets,
+                dry_run: false,
+                outcome,
+            },
+        );
+        match done {
             Ok(changes) => {
                 self.commit(before, &changes);
                 Ok(json!({"changes": changes.iter().map(Change::to_json).collect::<Vec<_>>()}))
@@ -264,14 +329,40 @@ impl Session {
             });
             match done {
                 Ok(mut c) => changes.append(&mut c),
-                Err(error) => return Err(BatchError { index, error }),
+                Err(error) => {
+                    self.log_batch(origin, calls, &[], dry_run, error.code());
+                    return Err(BatchError { index, error });
+                }
             }
         }
+        self.log_batch(origin, calls, &changes, dry_run, "ok");
         if !dry_run {
             let before = std::mem::replace(&mut self.doc, work);
             self.commit(before, &changes);
         }
         Ok(BatchOutcome { changes })
+    }
+
+    fn log_batch(
+        &mut self,
+        origin: &Origin,
+        calls: &[Call],
+        changes: &[Change],
+        dry_run: bool,
+        outcome: &str,
+    ) {
+        let commands: Vec<&str> = calls.iter().map(|c| c.command.as_str()).collect();
+        let targets: Vec<String> = changes.iter().map(|c| c.target.clone()).collect();
+        self.log_agent_call(
+            origin,
+            LoggedCall {
+                tool: "word.batch.apply",
+                commands: &commands,
+                targets: &targets,
+                dry_run,
+                outcome,
+            },
+        );
     }
 
     fn commit(&mut self, before: Document, changes: &[Change]) {
@@ -296,4 +387,23 @@ impl Session {
             Origin::User => None,
         }
     }
+}
+
+/// An agent call to log: ids and names only.
+#[derive(Debug, Clone, Copy)]
+pub struct LoggedCall<'a> {
+    /// The MCP tool, such as `word.blocks.read`.
+    pub tool: &'a str,
+    pub commands: &'a [&'a str],
+    /// Block references the call touched.
+    pub targets: &'a [String],
+    pub dry_run: bool,
+    /// `ok`, or the error code.
+    pub outcome: &'a str,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }

@@ -1,7 +1,7 @@
 //! The command registry. Each command checks its parameters before touching the document,
 //! records a tracked change when asked to, and reports what it changed.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use vw_doc::{Document, Revision, RevisionKind};
 
 use crate::params::{check, target};
@@ -51,6 +51,20 @@ pub(crate) fn all() -> Vec<CommandInfo> {
             params: vec![param("target", ParamKind::Target, true)],
             batchable: true,
         },
+        CommandInfo {
+            id: "agent.session.reject",
+            description_vi: "Bỏ mọi thay đổi của một phiên agent; chữ người dùng gõ xen giữa vẫn giữ. Chỉ người dùng chạy được.",
+            description_en: "Reject every change of one agent session; text the person typed in between stays. The person only.",
+            params: vec![param("session", ParamKind::Integer, true)],
+            batchable: false,
+        },
+        CommandInfo {
+            id: "agent.session.accept",
+            description_vi: "Chấp nhận mọi thay đổi của một phiên agent. Chỉ người dùng chạy được.",
+            description_en: "Accept every change of one agent session. The person only.",
+            params: vec![param("session", ParamKind::Integer, true)],
+            batchable: false,
+        },
     ]
 }
 
@@ -78,6 +92,9 @@ pub(crate) fn execute(
 ) -> Result<Vec<Change>, CmdError> {
     let spec = info(command)?;
     let p = check(params, &spec.params)?;
+    if let "agent.session.reject" | "agent.session.accept" = command {
+        return review_session(doc, command, p, origin);
+    }
     let id = target(p, "target")?;
     let reference = doc.reference(id)?;
     let record = |doc: &mut Document, kind: RevisionKind| -> Result<(), CmdError> {
@@ -152,4 +169,40 @@ pub(crate) fn execute(
         }
         other => Err(CmdError::UnknownCommand(other.to_owned())),
     }
+}
+
+/// Accepts or rejects every tracked change of one agent session, as the person decides
+/// (WRD-F14.8). Reports one change per paragraph whose marks changed.
+fn review_session(
+    doc: &mut Document,
+    command: &str,
+    p: &Map<String, Value>,
+    origin: &Origin,
+) -> Result<Vec<Change>, CmdError> {
+    if matches!(origin, Origin::Agent { .. }) {
+        return Err(CmdError::UserOnly(command.to_owned()));
+    }
+    let session = p.get("session").and_then(Value::as_u64).ok_or_else(|| {
+        CmdError::InvalidParams("Tham số 'session' phải là số nguyên không âm.".into())
+    })?;
+    let before = doc.clone();
+    let pick = |r: &Revision| r.agent_session == Some(session);
+    if command == "agent.session.reject" {
+        doc.reject_revisions(pick);
+    } else {
+        doc.accept_revisions(pick);
+    }
+    let mut changes = Vec::new();
+    for now in doc.paragraphs() {
+        let old = before.paragraph(now.id())?.revisions().len();
+        if old != now.revisions().len() {
+            changes.push(Change {
+                target: doc.reference(now.id())?,
+                property: "tracked_changes".into(),
+                old: json!(old),
+                new: json!(now.revisions().len()),
+            });
+        }
+    }
+    Ok(changes)
 }
