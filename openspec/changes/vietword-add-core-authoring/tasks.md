@@ -12,13 +12,13 @@
 
 ## 2. Soạn và định dạng văn bản (dòng 1)
 
-- [ ] 2.1 Test "Định dạng chữ tiếng Việt có dấu", "Sao chép định dạng" (WRD-F1.1)
+- [ ] 2.1 Test "Định dạng chữ tiếng Việt có dấu", "Sao chép định dạng" (WRD-F1.1) — *một phần: test mức editor cho đậm/nghiêng và sao định dạng; chưa đối chiếu kết quả mở bằng Word*
 - [ ] 2.2 Kiểm tra độ phủ chữ tiếng Việt của phông và cảnh báo (D7); test "Phông không đủ dấu tiếng Việt"
 - [ ] 2.3 Kiểm tra căn đều không gạch nối với đoạn tiếng Việt; test các scenario của WRD-F1.2 (3)
 - [ ] 2.4 Kiểm tra `isLgl` và khởi động lại cấp con; test các scenario của WRD-F1.3 (3)
 - [x] 2.5 `vs-text-vi::fold` kèm ánh xạ offset và proptest (dùng kết quả T-WRD-01 nếu đã xong)
-- [ ] 2.6 Nối bộ so khớp Find vào bản gấp, thêm ô "Phân biệt dấu"; test "Tìm không dấu"
-- [ ] 2.7 Test "Thay thế tất cả rồi hoàn tác", "Chữ dựng sẵn và chữ tổ hợp"
+- [x] 2.6 Nối bộ so khớp Find vào bản gấp, thêm ô "Phân biệt dấu"; test "Tìm không dấu" — *nhánh `feat/app-shell`: `Editor::find_next`, hộp Tìm và thay thế*
+- [ ] 2.7 Test "Thay thế tất cả rồi hoàn tác", "Chữ dựng sẵn và chữ tổ hợp" — *một phần: "Thay thế tất cả rồi hoàn tác" có test; NFC/NFD khi thay thế chưa*
 - [ ] 2.8 Benchmark tìm trong 300 trang; test "Tài liệu dài"
 - [ ] 2.9 Dòng "Số từ (ước lượng theo tách từ)" (sau T-WRD-07); test các scenario của WRD-F5.6 (3)
 

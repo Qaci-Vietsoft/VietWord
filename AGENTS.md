@@ -33,7 +33,7 @@ Bối cảnh sản phẩm và luật viết spec: [openspec/config.yaml](openspe
     | L3 | `vw-engine` |
     | L4 | `vw-agent` |
     | L5 | `vw-mcp`, `vw-cli` |
-    | L6 | `vw-app` (egui, giao diện tạm chờ design system của viện) |
+    | L6 | `vw-app` (eframe/egui, theo design system VietSoft: màu, phông Be Vietnam Pro, icon nét) |
 
 11. Mọi thay đổi tài liệu đi qua lệnh của `vw-engine` (`Session::run`, `Session::run_batch`). Giao diện, phím tắt, CLI, MCP gọi cùng lệnh đó; không panel nào sửa mô hình tài liệu trực tiếp. Agent làm được mọi việc người làm được (AR-01).
 12. Mọi khối có ID ổn định (`vw-doc`). Không dùng chỉ số hay vị trí trên màn hình làm định danh lâu dài (AR-02).

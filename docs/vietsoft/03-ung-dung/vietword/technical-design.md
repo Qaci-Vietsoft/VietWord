@@ -28,13 +28,13 @@ Tầng dưới không phụ thuộc tầng trên. Crate `vw-*` là của VietWor
 | Tầng | Crate | Việc | Trạng thái |
 |---|---|---|---|
 | L0 | `vs-text-vi` | Gấp dấu để tìm (`fold`, `find`), thứ tự chữ cái tiếng Việt (`collate`), 134 chữ cái có dấu | Có |
-| L1 | `vw-doc` | Mô hình tài liệu: đoạn, ID khối, kiểu đoạn, định dạng chữ, thay đổi được theo dõi | Có (chỉ đoạn văn) |
-| L2 | `vw-docx` | Đọc/ghi .docx, giữ `w14:paraId`, giữ nguyên phần chưa hiểu | Có một phần: đoạn, kiểu đoạn, ID; chưa có bảng, định dạng chữ, giữ nguyên phần chưa hiểu |
+| L1 | `vw-doc` | Mô hình tài liệu: đoạn, ID khối, kiểu đoạn, run định dạng chữ, thuộc tính đoạn (căn lề, danh sách, thụt lề, giãn dòng), thay đổi được theo dõi | Có (chỉ đoạn văn) |
+| L2 | `vw-docx` | Đọc/ghi .docx, giữ `w14:paraId`, giữ nguyên phần chưa hiểu | Có một phần: đoạn, kiểu đoạn, ID, định dạng chữ, thuộc tính đoạn, danh sách, `styles.xml`, `numbering.xml`, trang A4 lề NĐ 30; chưa có bảng, ảnh, giữ nguyên phần chưa hiểu |
 | L2 | `vw-layout` | Ngắt dòng, ngắt trang, số trang, hộp bao | Chưa |
 | L3 | `vw-engine` | `Session`, lệnh có schema tham số, lô nguyên tử, chạy thử, hoàn tác, nhật ký agent | Có |
 | L4 | `vw-agent` | Dàn ý, đọc có giới hạn và con trỏ, tìm, lọc chữ ẩn | Có |
 | L5 | `vw-mcp`, `vw-cli` | Máy chủ MCP qua stdio; dòng lệnh | Chưa |
-| L6 | `vw-app` | Giao diện egui tạm, chờ design system của viện | Chưa |
+| L6 | `vw-app` | Cửa sổ eframe/egui theo design system VietSoft: thẻ lệnh, ribbon Tệp/Trang chủ/Xem, trang A4, tìm/thay | Có một phần: Tệp, Trang chủ, Xem; các thẻ khác chưa |
 
 ## 3. Mô hình tài liệu (`vw-doc`)
 
@@ -45,18 +45,26 @@ Tầng dưới không phụ thuộc tầng trên. Crate `vw-*` là của VietWor
 
 ## 4. Lệnh và phiên (`vw-engine`)
 
-- **Lệnh** khai báo id, mô tả tiếng Việt và tiếng Anh, schema tham số, `batchable`. Tham số sai tên được gợi ý ("Có phải 'style'?"). Lệnh hiện có: `para.set_style`, `text.insert`, `para.delete`, `agent.session.reject`, `agent.session.accept`.
+- **Lệnh** khai báo id, mô tả tiếng Việt và tiếng Anh, schema tham số, `batchable`. Tham số sai tên được gợi ý ("Có phải 'style'?"). Lệnh hiện có: `para.set_style`, `text.insert` (kèm `format`), `text.delete`, `text.format`, `para.split`, `para.merge_next`, `para.set_props`, `para.delete`, `agent.session.reject`, `agent.session.accept`. Các lệnh sửa mới chưa ghi được thành thay đổi được theo dõi nên từ chối agent và từ chối người dùng khi đang bật theo dõi.
 - **Nguồn gốc:** `Origin::User` hoặc `Origin::Agent { name, session }`. Thay đổi của agent luôn được theo dõi; của người dùng chỉ khi họ bật theo dõi.
 - **Lô lệnh:** chạy trên bản sao; lỗi ở lệnh nào thì không áp dụng gì và báo chỉ số lệnh; thành công thì là một bước hoàn tác. `dry_run` trả danh sách thay đổi mà tài liệu không đổi.
-- **Hoàn tác:** chụp cả tài liệu trước mỗi bước. Đơn giản và đúng; chi phí với tài liệu 300 trang đo ở task 6.3 của change agent-ready.
+- **Hoàn tác, làm lại:** chụp cả tài liệu trước mỗi bước; `run_grouped` gộp các phím gõ liền nhau thành một bước. Đơn giản và đúng; chi phí với tài liệu 300 trang đo ở task 6.3 của change agent-ready.
 - **Nhật ký agent:** nằm trong `Session` (đóng tài liệu là mất), tối đa 1.000 mục, chỉ có thời gian, tên agent, phiên, công cụ, lệnh, ID đối tượng, kết quả; không có chữ của tài liệu.
+
+## 4a. Giao diện (`vw-app`)
+
+- **Logic tách khỏi giao diện:** `editor.rs` giữ con trỏ, vùng chọn và biến mỗi phím, nút thành lệnh `vw-engine`; có test riêng (`tests/it`). `page.rs` dàn trang và vẽ, không sửa tài liệu trực tiếp.
+- **Dàn trang tạm:** trang A4, lề NĐ 30 (trên 2 cm, dưới 2 cm, trái 3 cm, phải 2 cm), ngắt trang theo dòng, cỡ chữ quy đổi 96 dpi. Chưa phải `vw-layout`: số trang có thể lệch so với Word.
+- **Phông:** Be Vietnam Pro đóng gói (OFL); Times New Roman, Arial, Calibri, Cambria, Tahoma, Verdana, Segoe UI lấy từ máy nếu có. Phông tài liệu không có trên máy thì hiện bằng Times New Roman hoặc Be Vietnam Pro.
+- **Gõ tiếng Việt:** nhận chữ từ bàn phím và từ bộ gõ (IME: chữ đang soạn và chữ chốt). Đã thử gõ có dấu qua SendKeys của Windows; ma trận Unikey/EVKey chưa chạy.
+- **Lệch so với mockup:** dùng thanh tiêu đề của hệ điều hành (chưa làm thanh tiêu đề 40px riêng); ribbon hai hàng thay cho thanh công cụ một hàng để đủ chỗ các nút cơ bản (câu hỏi Q4, Q6 gửi viện).
 
 ## 5. Tiếng Việt
 
 - **Không chuẩn hóa khi mở tệp.** Chữ giữ đúng như trong tài liệu, kể cả dạng tổ hợp (NFD), để tệp lưu lại không đổi khi người dùng chưa sửa.
 - **So sánh trên bản gấp.** Tìm, sắp xếp, chính tả làm trên bản gấp của `vs-text-vi`, rồi ánh xạ vị trí về chữ gốc.
 - **Thứ tự chữ cái:** a < ă < â, d < đ, e < ê, o < ô < ơ, u < ư; thanh điệu xét sau chữ cái.
-- Gõ bằng bộ gõ (Unikey, EVKey, IBus, macOS) kiểm theo ma trận I1–I12 × C1–C17 của yêu cầu chung, khi có `vw-app`.
+- Gõ bằng bộ gõ (Unikey, EVKey, IBus, macOS) kiểm theo ma trận I1–I12 × C1–C17 của yêu cầu chung; `vw-app` đã có, ma trận chưa chạy.
 
 ## 6. Kiểm thử
 
@@ -69,7 +77,7 @@ Tầng dưới không phụ thuộc tầng trên. Crate `vw-*` là của VietWor
 1. `vw-docx`: đã đọc/ghi được đoạn văn, kiểu, `w14:paraId`; còn giữ nguyên XML chưa hiểu, định dạng chữ, bảng; corpus tệp thật (task 1.3, 2.1 change agent-ready).
 2. `vw-mcp`: máy chủ MCP qua stdio với các công cụ ở design D3 của change agent-ready.
 3. `vw-layout`: số trang, tràn lề, để có `word.document.check` (WRD-F14.5).
-4. `vw-app`: giao diện tạm đủ để demo, pane "Hoạt động của agent".
+4. `vw-app`: thẻ Chèn (bảng, ảnh), Bố cục (khổ giấy, lề), Xem lại (theo dõi thay đổi); pane "Hoạt động của agent"; xuất PDF, in.
 5. Các change soạn thảo (`vietword-add-core-authoring`…) theo thứ tự PO chốt sau khi ước lượng lại.
 
 ## 8. Rủi ro còn mở
@@ -78,7 +86,7 @@ Tầng dưới không phụ thuộc tầng trên. Crate `vw-*` là của VietWor
 |---|---|---|
 | R-01 | Tự viết nên ước lượng effort cũ (tính theo "có sẵn upstream") không còn đúng | PIC ước lượng lại theo task, PO chốt lại phạm vi MVP |
 | SPK-WRD-04 | Font thay thế thiếu chữ có dấu; tài liệu dùng Aptos lệch trang | Spike trước khi làm `vw-layout` |
-| SPK-WRD-05 | Unikey gửi Backspace khi đang bật theo dõi thay đổi | QA kiểm khi có `vw-app` |
+| SPK-WRD-05 | Unikey gửi Backspace khi đang bật theo dõi thay đổi | QA kiểm trên `vw-app` (đã có); hiện xóa chữ bị từ chối khi bật theo dõi |
 | SPK-WRD-03 | @mention trong bình luận | QA ghi đặc tả từ Word |
 | WRD-NFR-06 | Lệch số trang so với Word | Corpus + bản tham chiếu do người vận hành Word ghi |
 
@@ -88,3 +96,4 @@ Tầng dưới không phụ thuộc tầng trên. Crate `vw-*` là của VietWor
 |---|---|---|
 | 07/12/2026 | 0.1 | Phân tích mã WordCraft cho hướng fork; nay là [tham-khao-wordcraft.md](tham-khao-wordcraft.md) |
 | 10/12/2026 | 0.2 | Viết lại theo ADR-0013: kiến trúc tự phát triển, các tầng `vs-*`/`vw-*`, trạng thái mã |
+| 10/12/2026 | 0.3 | Định dạng chữ và đoạn trong `vw-doc`/`vw-docx`, lệnh sửa mới, làm lại; mục 4a giao diện `vw-app` |

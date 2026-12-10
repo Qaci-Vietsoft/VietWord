@@ -19,9 +19,24 @@ VietWord do đội VietSoft tự phát triển bằng Rust ([ADR-0013](docs/viet
 | [openspec/](openspec/) | Spec OpenSpec của VietWord và các spec nền tảng nó phụ thuộc. Xem [openspec/README.md](openspec/README.md) |
 | [docs/vietsoft/](docs/vietsoft/) | Tài liệu BA/PO: định hướng, quy trình, kiến trúc, ADR, PRD, kế hoạch |
 
+## Chạy thử
+
+Cần Rust 1.95 trở lên ([rustup.rs](https://rustup.rs)). Trên Windows:
+
+```powershell
+git clone https://github.com/Qaci-Vietsoft/VietWord.git
+cd VietWord
+git switch feat/app-shell
+cargo run --release -p vw-app
+```
+
+Lần đầu biên dịch mất vài phút. Mở sẵn một tệp: `cargo run --release -p vw-app -- "D:\tai-lieu.docx"`. Tệp chạy được nằm ở `target\release\vietword.exe`.
+
+Bản hiện tại có thẻ Tệp (mới, mở, lưu, lưu thành .docx, thoát có hỏi lưu), Trang chủ (hoàn tác, bộ nhớ tạm, sao định dạng, phông, cỡ, đậm, nghiêng, gạch chân, gạch ngang, chỉ số trên/dưới, màu chữ, tô sáng, xóa định dạng, danh sách, thụt lề, căn lề, giãn dòng, kiểu đoạn, tìm, thay thế, chọn tất cả) và Xem (thu phóng). Các thẻ khác đang làm.
+
 ## Quy trình
 
-Spec-driven theo [OpenSpec](https://github.com/Fission-AI/OpenSpec) và **test-driven**:
+Spec-driven theo [OpenSpec](https://github.com/Fission-AI/OpenSpec) và **test-driven** (luật chi tiết trong [AGENTS.md](AGENTS.md)):
 
 1. Mỗi thay đổi là một thư mục trong `openspec/changes/` gồm proposal, design, tasks và delta spec.
 2. Mỗi Scenario trong `spec.md` thành một test, viết trước khi cài đặt (đỏ).

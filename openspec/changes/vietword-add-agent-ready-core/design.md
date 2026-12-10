@@ -160,6 +160,10 @@ Kiểm tra chạy trên ảnh chụp tài liệu, ở luồng nền.
 | `proptest` (chỉ để test) | MIT OR Apache-2.0 | Test thuộc tính |
 | `quick-xml` | MIT | Đọc XML của .docx (`vw-docx`) |
 | `zip` (chỉ bật nén deflate qua `flate2`/`zlib-rs`) | MIT; `flate2` MIT OR Apache-2.0; `zlib-rs` Zlib | Gói .docx (`vw-docx`) |
+| `eframe`/`egui` 0.38 (glow, không bật wgpu) | MIT OR Apache-2.0 | Cửa sổ và vẽ giao diện (`vw-app`); phông mặc định của egui: Ubuntu Font Licence, OFL |
+| `rfd` | MIT | Hộp thoại mở/lưu tệp của hệ điều hành |
+| `arboard` | MIT OR Apache-2.0 | Đọc bộ nhớ tạm cho nút "Dán" |
+| Phông Be Vietnam Pro (tài sản, không phải crate) | SIL OFL 1.1 | Phông giao diện theo design system VietSoft; cần Tech Lead duyệt vì OFL ngoài danh sách ở AGENTS.md |
 
 Khoảng cách Levenshtein tự viết (khoảng 20 dòng) thay vì thêm crate.
 
