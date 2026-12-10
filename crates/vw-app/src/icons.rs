@@ -1,0 +1,355 @@
+//! Line icons drawn with the painter on a 20×20 grid, so they stay sharp at any scale.
+
+use eframe::egui::{Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Shape, Stroke, pos2};
+
+use crate::theme;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Icon {
+    Undo,
+    Redo,
+    Paste,
+    Cut,
+    Copy,
+    FormatPainter,
+    Bold,
+    Italic,
+    Underline,
+    Strike,
+    Superscript,
+    Subscript,
+    FontColor,
+    Highlight,
+    ClearFormat,
+    Grow,
+    Shrink,
+    Bullets,
+    Numbering,
+    IndentLess,
+    IndentMore,
+    AlignLeft,
+    AlignCenter,
+    AlignRight,
+    Justify,
+    LineSpacing,
+    Find,
+    Replace,
+    SelectAll,
+    New,
+    Open,
+    Save,
+    SaveAs,
+    Pdf,
+    Print,
+    Close,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
+    Chevron,
+}
+
+struct Pen<'a> {
+    p: &'a Painter,
+    rect: Rect,
+    stroke: Stroke,
+    color: Color32,
+    flip: bool,
+}
+
+impl Pen<'_> {
+    fn at(&self, x: f32, y: f32) -> Pos2 {
+        let s = self.rect.width() / 20.0;
+        let x = if self.flip { 20.0 - x } else { x };
+        pos2(self.rect.min.x + x * s, self.rect.min.y + y * s)
+    }
+    fn scale(&self) -> f32 {
+        self.rect.width() / 20.0
+    }
+    fn line(&self, pts: &[(f32, f32)]) {
+        let pts: Vec<Pos2> = pts.iter().map(|&(x, y)| self.at(x, y)).collect();
+        self.p.add(Shape::line(pts, self.stroke));
+    }
+    fn closed(&self, pts: &[(f32, f32)]) {
+        let pts: Vec<Pos2> = pts.iter().map(|&(x, y)| self.at(x, y)).collect();
+        self.p.add(Shape::closed_line(pts, self.stroke));
+    }
+    fn filled(&self, pts: &[(f32, f32)], fill: Color32) {
+        let pts: Vec<Pos2> = pts.iter().map(|&(x, y)| self.at(x, y)).collect();
+        self.p.add(Shape::convex_polygon(pts, fill, Stroke::NONE));
+    }
+    fn rect(&self, x0: f32, y0: f32, x1: f32, y1: f32) {
+        self.closed(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
+    }
+    fn bar(&self, x0: f32, y0: f32, x1: f32, y1: f32, fill: Color32) {
+        self.filled(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)], fill);
+    }
+    fn circle(&self, x: f32, y: f32, r: f32) {
+        self.p
+            .circle_stroke(self.at(x, y), r * self.scale(), self.stroke);
+    }
+    fn dot(&self, x: f32, y: f32, r: f32) {
+        self.p
+            .circle_filled(self.at(x, y), r * self.scale(), self.color);
+    }
+    fn text(&self, x: f32, y: f32, size: f32, family: FontFamily, s: &str) {
+        self.p.text(
+            self.at(x, y),
+            Align2::CENTER_CENTER,
+            s,
+            FontId::new(size * self.scale(), family),
+            self.color,
+        );
+    }
+    fn arc(&self, cx: f32, cy: f32, r: f32, from_deg: f32, to_deg: f32) {
+        let steps = 16;
+        let pts: Vec<(f32, f32)> = (0..=steps)
+            .map(|i| {
+                let t = from_deg + (to_deg - from_deg) * i as f32 / steps as f32;
+                let a = t.to_radians();
+                (cx + r * a.cos(), cy + r * a.sin())
+            })
+            .collect();
+        self.line(&pts);
+    }
+    fn lines(&self, rows: &[(f32, f32, f32)]) {
+        for &(y, x0, x1) in rows {
+            self.line(&[(x0, y), (x1, y)]);
+        }
+    }
+}
+
+/// Paints `icon` in `rect` (square). `accent` colours the bar of the colour icons; `bg` is the
+/// button's fill, used to hide what lies behind a front shape.
+pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32, accent: Color32, bg: Color32) {
+    let stroke = Stroke::new((rect.width() / 20.0 * 1.6).max(1.0), color);
+    let pen = Pen {
+        p,
+        rect,
+        stroke,
+        color,
+        flip: matches!(icon, Icon::Redo),
+    };
+    let ui = || FontFamily::Name(theme::UI_FONT.into());
+    match icon {
+        Icon::Undo | Icon::Redo => {
+            pen.arc(11.0, 11.5, 5.5, 180.0, 405.0);
+            pen.line(&[(3.0, 8.5), (5.5, 11.8), (8.3, 8.8)]);
+        }
+        Icon::Paste => {
+            pen.closed(&[(4.5, 4.0), (15.5, 4.0), (15.5, 18.0), (4.5, 18.0)]);
+            pen.bar(7.5, 2.5, 12.5, 6.0, bg);
+            pen.rect(7.5, 2.5, 12.5, 6.0);
+        }
+        Icon::Cut => {
+            pen.circle(6.0, 15.0, 2.5);
+            pen.circle(14.0, 15.0, 2.5);
+            pen.line(&[(7.5, 13.0), (14.0, 2.5)]);
+            pen.line(&[(12.5, 13.0), (6.0, 2.5)]);
+        }
+        Icon::Copy => {
+            pen.rect(3.5, 3.5, 12.5, 12.5);
+            pen.bar(7.5, 7.5, 16.5, 16.5, bg);
+            pen.rect(7.5, 7.5, 16.5, 16.5);
+        }
+        Icon::FormatPainter => {
+            pen.rect(3.0, 3.0, 14.0, 8.0);
+            pen.line(&[
+                (14.0, 5.5),
+                (17.0, 5.5),
+                (17.0, 11.0),
+                (10.0, 11.0),
+                (10.0, 18.0),
+            ]);
+        }
+        Icon::Bold => pen.text(10.0, 10.0, 15.0, theme::bold_ui(), "B"),
+        Icon::Italic => pen.text(10.0, 10.0, 15.0, theme::italic_ui(), "I"),
+        Icon::Underline => {
+            pen.text(10.0, 9.0, 14.0, ui(), "U");
+            pen.line(&[(5.0, 17.0), (15.0, 17.0)]);
+        }
+        Icon::Strike => {
+            pen.text(10.0, 10.0, 14.0, ui(), "S");
+            pen.line(&[(4.0, 10.5), (16.0, 10.5)]);
+        }
+        Icon::Superscript => {
+            pen.text(8.0, 11.5, 14.0, ui(), "x");
+            pen.text(15.0, 5.5, 9.0, ui(), "2");
+        }
+        Icon::Subscript => {
+            pen.text(8.0, 9.5, 14.0, ui(), "x");
+            pen.text(15.0, 15.0, 9.0, ui(), "2");
+        }
+        Icon::FontColor => {
+            pen.text(10.0, 8.0, 14.0, ui(), "A");
+            pen.bar(3.0, 15.0, 17.0, 18.5, accent);
+        }
+        Icon::Highlight => {
+            pen.closed(&[(6.0, 11.5), (12.5, 3.5), (16.0, 6.5), (9.5, 14.0)]);
+            pen.line(&[(6.0, 11.5), (5.0, 13.5), (7.5, 14.5), (9.5, 14.0)]);
+            pen.bar(3.0, 16.0, 17.0, 18.8, accent);
+        }
+        Icon::ClearFormat => {
+            pen.text(8.0, 9.0, 14.0, ui(), "A");
+            pen.line(&[(12.0, 12.0), (17.0, 17.0)]);
+            pen.line(&[(17.0, 12.0), (12.0, 17.0)]);
+        }
+        Icon::Grow => {
+            pen.text(8.0, 11.0, 15.0, ui(), "A");
+            pen.line(&[(13.5, 7.0), (15.5, 4.5), (17.5, 7.0)]);
+        }
+        Icon::Shrink => {
+            pen.text(8.0, 11.5, 11.0, ui(), "A");
+            pen.line(&[(13.5, 4.5), (15.5, 7.0), (17.5, 4.5)]);
+        }
+        Icon::Bullets => {
+            for y in [5.0, 10.0, 15.0] {
+                pen.dot(4.0, y, 1.4);
+                pen.line(&[(8.0, y), (17.0, y)]);
+            }
+        }
+        Icon::Numbering => {
+            for (y, n) in [(5.0, "1"), (10.0, "2"), (15.0, "3")] {
+                pen.text(4.0, y, 6.5, theme::bold_ui(), n);
+                pen.line(&[(8.0, y), (17.0, y)]);
+            }
+        }
+        Icon::IndentLess | Icon::IndentMore => {
+            pen.lines(&[
+                (4.0, 3.0, 17.0),
+                (8.0, 9.0, 17.0),
+                (12.0, 9.0, 17.0),
+                (16.0, 3.0, 17.0),
+            ]);
+            if icon == Icon::IndentMore {
+                pen.filled(&[(3.0, 7.5), (6.5, 10.0), (3.0, 12.5)], color);
+            } else {
+                pen.filled(&[(6.5, 7.5), (3.0, 10.0), (6.5, 12.5)], color);
+            }
+        }
+        Icon::AlignLeft => pen.lines(&[
+            (4.0, 3.0, 17.0),
+            (8.0, 3.0, 12.0),
+            (12.0, 3.0, 17.0),
+            (16.0, 3.0, 12.0),
+        ]),
+        Icon::AlignCenter => pen.lines(&[
+            (4.0, 3.0, 17.0),
+            (8.0, 6.0, 14.0),
+            (12.0, 3.0, 17.0),
+            (16.0, 6.0, 14.0),
+        ]),
+        Icon::AlignRight => pen.lines(&[
+            (4.0, 3.0, 17.0),
+            (8.0, 8.0, 17.0),
+            (12.0, 3.0, 17.0),
+            (16.0, 8.0, 17.0),
+        ]),
+        Icon::Justify => pen.lines(&[
+            (4.0, 3.0, 17.0),
+            (8.0, 3.0, 17.0),
+            (12.0, 3.0, 17.0),
+            (16.0, 3.0, 17.0),
+        ]),
+        Icon::LineSpacing => {
+            pen.lines(&[(5.0, 9.0, 17.0), (10.0, 9.0, 17.0), (15.0, 9.0, 17.0)]);
+            pen.line(&[(4.0, 3.0), (4.0, 17.0)]);
+            pen.line(&[(2.0, 5.5), (4.0, 3.0), (6.0, 5.5)]);
+            pen.line(&[(2.0, 14.5), (4.0, 17.0), (6.0, 14.5)]);
+        }
+        Icon::Find | Icon::ZoomIn | Icon::ZoomOut | Icon::ZoomReset => {
+            pen.circle(8.5, 8.5, 5.5);
+            pen.line(&[(12.5, 12.5), (17.0, 17.0)]);
+            match icon {
+                Icon::ZoomIn => {
+                    pen.line(&[(6.0, 8.5), (11.0, 8.5)]);
+                    pen.line(&[(8.5, 6.0), (8.5, 11.0)]);
+                }
+                Icon::ZoomOut => pen.line(&[(6.0, 8.5), (11.0, 8.5)]),
+                Icon::ZoomReset => pen.text(8.5, 8.5, 6.0, theme::bold_ui(), "1:1"),
+                _ => {}
+            }
+        }
+        Icon::Replace => {
+            pen.line(&[(3.0, 7.0), (15.5, 7.0)]);
+            pen.line(&[(12.5, 4.0), (15.5, 7.0), (12.5, 10.0)]);
+            pen.line(&[(17.0, 13.5), (4.5, 13.5)]);
+            pen.line(&[(7.5, 10.5), (4.5, 13.5), (7.5, 16.5)]);
+        }
+        Icon::SelectAll => {
+            for (a, b) in [
+                ((3.0, 3.0), (7.0, 3.0)),
+                ((9.0, 3.0), (11.0, 3.0)),
+                ((13.0, 3.0), (17.0, 3.0)),
+                ((3.0, 17.0), (7.0, 17.0)),
+                ((9.0, 17.0), (11.0, 17.0)),
+                ((13.0, 17.0), (17.0, 17.0)),
+                ((3.0, 3.0), (3.0, 7.0)),
+                ((3.0, 9.0), (3.0, 11.0)),
+                ((3.0, 13.0), (3.0, 17.0)),
+                ((17.0, 3.0), (17.0, 7.0)),
+                ((17.0, 9.0), (17.0, 11.0)),
+                ((17.0, 13.0), (17.0, 17.0)),
+            ] {
+                pen.line(&[a, b]);
+            }
+            pen.lines(&[(8.0, 6.5, 13.5), (12.0, 6.5, 13.5)]);
+        }
+        Icon::New | Icon::Pdf => {
+            pen.closed(&[
+                (4.5, 2.0),
+                (12.0, 2.0),
+                (16.0, 6.0),
+                (16.0, 18.0),
+                (4.5, 18.0),
+            ]);
+            pen.line(&[(12.0, 2.0), (12.0, 6.0), (16.0, 6.0)]);
+            if icon == Icon::Pdf {
+                pen.text(10.2, 12.5, 5.5, theme::bold_ui(), "PDF");
+            }
+        }
+        Icon::Open => {
+            pen.closed(&[
+                (2.0, 5.0),
+                (7.5, 5.0),
+                (9.5, 7.0),
+                (18.0, 7.0),
+                (18.0, 16.0),
+                (2.0, 16.0),
+            ]);
+            pen.line(&[(2.0, 10.0), (18.0, 10.0)]);
+        }
+        Icon::Save | Icon::SaveAs => {
+            pen.closed(&[
+                (3.0, 3.0),
+                (14.5, 3.0),
+                (17.0, 5.5),
+                (17.0, 17.0),
+                (3.0, 17.0),
+            ]);
+            pen.rect(6.0, 3.0, 13.0, 7.5);
+            pen.rect(6.0, 11.0, 14.0, 17.0);
+            if icon == Icon::SaveAs {
+                pen.bar(12.0, 10.0, 19.5, 19.5, bg);
+                pen.line(&[
+                    (12.5, 18.5),
+                    (13.0, 16.0),
+                    (17.5, 11.5),
+                    (19.0, 13.0),
+                    (14.5, 17.5),
+                    (12.5, 18.5),
+                ]);
+            }
+        }
+        Icon::Print => {
+            pen.rect(6.0, 2.5, 14.0, 7.5);
+            pen.rect(2.5, 7.5, 17.5, 14.0);
+            pen.bar(6.0, 11.5, 14.0, 17.5, bg);
+            pen.rect(6.0, 11.5, 14.0, 17.5);
+        }
+        Icon::Close => {
+            pen.line(&[(5.0, 5.0), (15.0, 15.0)]);
+            pen.line(&[(15.0, 5.0), (5.0, 15.0)]);
+        }
+        Icon::Chevron => pen.line(&[(6.0, 8.0), (10.0, 12.0), (14.0, 8.0)]),
+    }
+}
