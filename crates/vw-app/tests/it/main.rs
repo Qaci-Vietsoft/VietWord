@@ -340,3 +340,15 @@ fn word_count_counts_vietnamese_words() {
     let s = session(&["Đại học  FPT", "Hà Nội", ""]);
     assert_eq!(word_count(s.doc()), 5);
 }
+
+// Double-click selects the word under the caret, diacritics included; triple-click the paragraph.
+#[test]
+fn select_word_and_paragraph() {
+    let s = session(&["Trường Đại học Bách khoa"]);
+    let mut e = Editor::new(s.doc());
+    e.move_to(s.doc(), at(&s, 0, "Trường Đ".len()), false);
+    e.select_word(s.doc());
+    assert_eq!(e.selected_text(s.doc()), "Đại");
+    e.select_paragraph(s.doc());
+    assert_eq!(e.selected_text(s.doc()), "Trường Đại học Bách khoa");
+}

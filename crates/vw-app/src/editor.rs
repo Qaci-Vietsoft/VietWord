@@ -342,8 +342,48 @@ impl Editor {
         self.pending.clear();
     }
 
+    /// Selects the word around the caret (double-click).
+    pub fn select_word(&mut self, doc: &Document) {
+        let head = Self::clamp(doc, self.sel.head);
+        let Ok(p) = doc.paragraph(head.para) else {
+            return;
+        };
+        let text = p.text();
+        let mut a = head.offset;
+        while text
+            .get(..a)
+            .and_then(|t| t.chars().next_back())
+            .is_some_and(is_word)
+        {
+            a = prev_boundary(text, a);
+        }
+        let mut b = head.offset;
+        while text
+            .get(b..)
+            .and_then(|t| t.chars().next())
+            .is_some_and(is_word)
+        {
+            b = next_boundary(text, b);
+        }
+        self.sel = Selection {
+            anchor: Pos { offset: a, ..head },
+            head: Pos { offset: b, ..head },
+        };
+        self.pending.clear();
+    }
+
+    /// Selects the paragraph the caret is in (triple-click).
+    pub fn select_paragraph(&mut self, doc: &Document) {
+        let head = Self::clamp(doc, self.sel.head);
+        self.sel = Selection {
+            anchor: Self::step(doc, head, Move::ParaStart),
+            head: Self::step(doc, head, Move::ParaEnd),
+        };
+        self.pending.clear();
+    }
+
     /// Paragraphs the selection touches, in order, each with the byte range selected in it.
-    fn spans(&self, doc: &Document) -> Vec<(BlockId, Range<usize>)> {
+    pub fn spans(&self, doc: &Document) -> Vec<(BlockId, Range<usize>)> {
         let (start, end) = self.sel.ordered(doc);
         let (Ok(i0), Ok(i1)) = (doc.index_of(start.para), doc.index_of(end.para)) else {
             return Vec::new();
