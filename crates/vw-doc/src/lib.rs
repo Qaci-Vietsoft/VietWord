@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 use std::fmt;
+use std::ops::Range;
 
 /// Ids stay below this bound: the range Word accepts for paragraph ids (`w14:paraId`).
 const ID_LIMIT: u32 = 0x8000_0000;
@@ -107,8 +108,16 @@ pub enum RevisionKind {
     Insert { start: usize, end: usize },
 }
 
-/// Character formatting of a whole paragraph. (Runs with their own formatting come later;
-/// this is what hidden-text detection and the agent views need now.)
+/// Raised or lowered text.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum VertAlign {
+    #[default]
+    Baseline,
+    Super,
+    Sub,
+}
+
+/// Character formatting. `None` means "as the paragraph style says".
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TextFormat {
     /// Hidden text (Word's "vanish").
@@ -119,6 +128,50 @@ pub struct TextFormat {
     pub color: Option<[u8; 3]>,
     /// Background shading, RGB; None for none (the page, white).
     pub shading: Option<[u8; 3]>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub underline: Option<bool>,
+    pub strike: Option<bool>,
+    pub vert: Option<VertAlign>,
+    /// Font family name; None for the style's font.
+    pub font: Option<String>,
+    /// Highlight colour behind the text, RGB.
+    pub highlight: Option<[u8; 3]>,
+}
+
+/// A stretch of a paragraph's text with one format; `len` is in bytes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Run {
+    pub len: usize,
+    pub format: TextFormat,
+}
+
+/// Horizontal alignment of a paragraph.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Align {
+    #[default]
+    Left,
+    Center,
+    Right,
+    Justify,
+}
+
+/// A paragraph in a bulleted or numbered list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListKind {
+    Bullet,
+    Number,
+}
+
+/// Paragraph properties.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ParaProps {
+    pub align: Align,
+    pub list: Option<ListKind>,
+    /// Indent level, 0 for none; each level is 1.27 cm.
+    pub indent: u8,
+    /// Line spacing as a multiple of single; None for the style's.
+    pub line_spacing: Option<f32>,
 }
 
 /// A paragraph: its text, paragraph style, formatting and tracked changes.
@@ -129,9 +182,27 @@ pub struct Paragraph {
     style: Option<String>,
     format: TextFormat,
     revisions: Vec<Revision>,
+    /// Cover `text` exactly, in order; empty when the text is.
+    runs: Vec<Run>,
+    props: ParaProps,
 }
 
 impl Paragraph {
+    pub fn runs(&self) -> &[Run] {
+        &self.runs
+    }
+    pub fn props(&self) -> &ParaProps {
+        &self.props
+    }
+    /// Byte ranges of the text with their formats.
+    pub fn spans(&self) -> Vec<(Range<usize>, &TextFormat)> {
+        todo!()
+    }
+    /// The format text typed at byte `at` gets: the character before's, else the first
+    /// character's, else the paragraph's.
+    pub fn format_at(&self, _at: usize) -> TextFormat {
+        todo!()
+    }
     pub fn id(&self) -> BlockId {
         self.id
     }
@@ -207,6 +278,8 @@ impl Document {
             style: style.map(str::to_owned),
             format: TextFormat::default(),
             revisions: Vec::new(),
+            runs: initial_runs(text),
+            props: ParaProps::default(),
         });
         Placed {
             id,
@@ -226,6 +299,8 @@ impl Document {
                 style: style.map(str::to_owned),
                 format: TextFormat::default(),
                 revisions: Vec::new(),
+                runs: initial_runs(text),
+                props: ParaProps::default(),
             },
         );
         id
@@ -269,6 +344,8 @@ impl Document {
                 style,
                 format,
                 revisions: Vec::new(),
+                runs: Vec::new(),
+                props: ParaProps::default(),
             },
         );
         Ok(new)
@@ -320,6 +397,54 @@ impl Document {
             .flat_map(|r| shift_for_insert(r, at, len))
             .collect();
         Ok(())
+    }
+
+    /// Inserts `text` at byte `at` with its own format.
+    pub fn insert_text_with(
+        &mut self,
+        _id: BlockId,
+        _at: usize,
+        _text: &str,
+        _format: TextFormat,
+    ) -> Result<(), DocError> {
+        todo!()
+    }
+
+    /// Deletes bytes `start..end` of a paragraph. Tracked inserts after it move back.
+    pub fn delete_text(
+        &mut self,
+        _id: BlockId,
+        _start: usize,
+        _end: usize,
+    ) -> Result<(), DocError> {
+        todo!()
+    }
+
+    /// Changes the format of bytes `start..end`; on an empty range of an empty paragraph,
+    /// the format text typed there will get.
+    pub fn format_text(
+        &mut self,
+        _id: BlockId,
+        _start: usize,
+        _end: usize,
+        _change: impl Fn(&mut TextFormat),
+    ) -> Result<(), DocError> {
+        todo!()
+    }
+
+    /// Sets paragraph properties; returns the previous ones.
+    pub fn set_props(&mut self, _id: BlockId, _props: ParaProps) -> Result<ParaProps, DocError> {
+        todo!()
+    }
+
+    /// Appends text with a format at the end of a paragraph (building one from a file).
+    pub fn append_run(
+        &mut self,
+        _id: BlockId,
+        _text: &str,
+        _format: TextFormat,
+    ) -> Result<(), DocError> {
+        todo!()
     }
 
     /// Records a tracked change on a paragraph.
@@ -430,5 +555,17 @@ fn shift_for_remove(pos: usize, start: usize, end: usize) -> usize {
         pos - (end - start)
     } else {
         start
+    }
+}
+
+/// One default-format run for `text`, none when it is empty.
+fn initial_runs(text: &str) -> Vec<Run> {
+    if text.is_empty() {
+        Vec::new()
+    } else {
+        vec![Run {
+            len: text.len(),
+            format: TextFormat::default(),
+        }]
     }
 }
