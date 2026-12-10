@@ -12,3 +12,13 @@ workspace = true
 [[bin]]
 name = "vietword"
 path = "src/main.rs"
+
+[dependencies]
+vw-doc = { workspace = true }
+vw-engine = { workspace = true }
+vw-docx = { workspace = true }
+vs-text-vi = { workspace = true }
+eframe = { workspace = true }
+rfd = { workspace = true }
+arboard = { workspace = true }
+serde_json = { workspace = true }
