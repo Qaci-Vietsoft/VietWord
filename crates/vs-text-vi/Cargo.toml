@@ -1,0 +1,16 @@
+[package]
+name = "vs-text-vi"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "VietSoft: Vietnamese text handling shared by the VietSoft apps: diacritic-insensitive folding with offset mapping, Vietnamese collation, the Vietnamese letters"
+
+[lints]
+workspace = true
+
+[dependencies]
+unicode-normalization = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+# License: chưa quyết định (câu hỏi Q4, ADR-0013 §3.8). Không phát hành crate.
+publish = false
+
+[workspace.dependencies]
+vs-text-vi = { path = "crates/vs-text-vi" }
+vw-doc = { path = "crates/vw-doc" }
+vw-engine = { path = "crates/vw-engine" }
+vw-agent = { path = "crates/vw-agent" }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+unicode-normalization = "0.1.26"
+proptest = "1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+wildcard_imports = "deny"
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
