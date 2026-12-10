@@ -1,0 +1,18 @@
+[package]
+name = "vw-agent"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "VietWord agent views (L4): outline, bounded reads with cursors, diacritic-insensitive search, hidden text kept out of what agents read"
+
+[lints]
+workspace = true
+
+[dependencies]
+vw-doc = { workspace = true }
+vs-text-vi = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

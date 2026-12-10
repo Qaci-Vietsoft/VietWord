@@ -12,25 +12,25 @@
 ## 2. ID ổn định (WRD-F14.1)
 
 - [ ] 2.1 `vw-doc`: cấp ID khi tạo khối; `vw-docx`: đọc, ghi `w14:paraId` cho đoạn và hàng bảng, xử lý trùng (`id_remapped`)
-- [ ] 2.2 Giữ ID khi tách và gộp đoạn; proptest: chuỗi sửa ngẫu nhiên không làm hai đoạn trùng ID
+- [x] 2.2 Giữ ID khi tách và gộp đoạn; proptest: chuỗi sửa ngẫu nhiên không làm hai đoạn trùng ID
 - [ ] 2.3 ID cho hình, chú thích cuối trang, bình luận theo bảng D3
 - [ ] 2.4 Tham số `target` nhận ID trong lệnh của lô; lỗi `stale_id`
-- [ ] 2.5 Test "Chèn đoạn phía trước không làm đổi ID", "ID đã bị xóa"
+- [x] 2.5 Test "Chèn đoạn phía trước không làm đổi ID", "ID đã bị xóa"
 - [ ] 2.6 Test "ID giữ qua lưu và mở lại bằng Microsoft Word" theo đặc tả QA ghi ở 1.4
 
 ## 3. Đọc gọn và tìm (WRD-F14.2, WRD-F14.3)
 
-- [ ] 3.1 `outline`: tiêu đề, cấp, số chương, trang bắt đầu
-- [ ] 3.2 `read`: định dạng D4, ngân sách ký tự, con trỏ, `stale_cursor`
-- [ ] 3.3 Test các scenario của WRD-F14.2 (3)
-- [ ] 3.4 `search` dùng `vs-text-vi::fold`, đoạn trích, phân trang kết quả
-- [ ] 3.5 Test các scenario của WRD-F14.3 (2)
+- [ ] 3.1 `outline`: tiêu đề, cấp, số chương, trang bắt đầu — *một phần: tiêu đề, cấp, ID xong; số chương, trang bắt đầu chờ `vw-layout`*
+- [x] 3.2 `read`: định dạng D4, ngân sách ký tự, con trỏ, `stale_cursor`
+- [x] 3.3 Test các scenario của WRD-F14.2 (3)
+- [x] 3.4 `search` dùng `vs-text-vi::fold`, đoạn trích, phân trang kết quả
+- [x] 3.5 Test các scenario của WRD-F14.3 (2)
 
 ## 4. Tự mô tả (WRD-F14.4)
 
 - [ ] 4.1 `descriptions/vi.toml`, `descriptions/en.toml` cho 6 công cụ mới và 40 lệnh dùng nhiều nhất
 - [ ] 4.2 Viết `docs/agent-guide.vi.md`, `docs/agent-guide.en.md`; nhúng thành tài nguyên MCP
-- [ ] 4.3 Lỗi `invalid_params` kèm gợi ý tên gần đúng
+- [x] 4.3 Lỗi `invalid_params` kèm gợi ý tên gần đúng
 - [ ] 4.4 Test các scenario của WRD-F14.4 (2)
 
 ## 5. Kiểm tra dạng dữ liệu (WRD-F14.5)
@@ -43,19 +43,19 @@
 
 ## 6. Đề xuất, lô nguyên tử, nội dung không tin cậy (WRD-F14.6, WRD-F14.7)
 
-- [ ] 6.1 `origin = Agent` trong `vw-engine::Session::run`; ghi thay đổi được theo dõi bắt buộc, không đổi trạng thái theo dõi của người dùng
-- [ ] 6.2 Lô nguyên tử: snapshot, khôi phục khi lỗi, một bước hoàn tác; `not_batchable`
+- [x] 6.1 `origin = Agent` trong `vw-engine::Session::run`; ghi thay đổi được theo dõi bắt buộc, không đổi trạng thái theo dõi của người dùng
+- [x] 6.2 Lô nguyên tử: snapshot, khôi phục khi lỗi, một bước hoàn tác; `not_batchable`
 - [ ] 6.3 Chạy thử trên bản sao, so khối theo ID; đo chi phí bản sao 300 trang
-- [ ] 6.4 Test các scenario của WRD-F14.6 (3)
-- [ ] 6.5 Phát hiện chữ ẩn (ẩn, tương phản < 1,5:1, cỡ < 2pt); `hidden_blocks`; `annotations`
-- [ ] 6.6 Test các scenario của WRD-F14.7 (2); thêm 10 tài liệu injection vào bộ tài liệu chung của AIP-T1
+- [x] 6.4 Test các scenario của WRD-F14.6 (3)
+- [ ] 6.5 Phát hiện chữ ẩn (ẩn, tương phản < 1,5:1, cỡ < 2pt); `hidden_blocks`; `annotations` — *một phần: phát hiện chữ ẩn và `hidden_blocks` xong; `annotations` chưa*
+- [ ] 6.6 Test các scenario của WRD-F14.7 (2); thêm 10 tài liệu injection vào bộ tài liệu chung của AIP-T1 — *một phần: scenario 1 (chữ ẩn) có test; scenario 2 và bộ tài liệu chưa*
 
 ## 7. Nhật ký, giao diện tạm, MCP
 
-- [ ] 7.1 Nhật ký trong bộ nhớ, `word.agent.log`
+- [ ] 7.1 Nhật ký trong bộ nhớ, `word.agent.log` — *một phần: nhật ký trong `Session` xong; công cụ `word.agent.log` chờ `vw-mcp`*
 - [ ] 7.2 Pane "Hoạt động của agent" bằng egui có sẵn (tạm, chờ design system của viện)
-- [ ] 7.3 "Hoàn tác/Chấp nhận mọi thay đổi của phiên agent"
-- [ ] 7.4 Test các scenario của WRD-F14.8 (2)
+- [ ] 7.3 "Hoàn tác/Chấp nhận mọi thay đổi của phiên agent" — *một phần: lệnh `agent.session.reject`/`accept` xong; nút trên pane đi cùng 7.2*
+- [ ] 7.4 Test các scenario của WRD-F14.8 (2) — *một phần: test ở mức engine xong; phần "mở bảng" chờ pane 7.2*
 - [ ] 7.5 `vw-mcp`: máy chủ MCP qua stdio, gốc đọc/ghi bắt buộc, đăng ký các công cụ ở design D3; test hợp đồng JSON cho từng công cụ
 
 ## 8. Đo, hiệu năng, tài liệu
