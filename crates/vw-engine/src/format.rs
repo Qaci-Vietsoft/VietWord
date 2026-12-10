@@ -10,7 +10,7 @@ const NAMES: &str = "bold, italic, underline, strike, size, font, color, highlig
 
 /// A change to a [`TextFormat`].
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct FormatPatch {
+pub struct FormatPatch {
     bold: Option<Option<bool>>,
     italic: Option<Option<bool>>,
     underline: Option<Option<bool>>,
@@ -53,7 +53,7 @@ pub(crate) fn parse_color(s: &str) -> Option<[u8; 3]> {
 }
 
 impl FormatPatch {
-    pub(crate) fn parse(v: &Value) -> Result<Self, CmdError> {
+    pub fn parse(v: &Value) -> Result<Self, CmdError> {
         let Some(obj) = v.as_object() else {
             return Err(invalid(
                 "Tham số 'format' phải là một đối tượng JSON.".into(),
@@ -110,7 +110,7 @@ impl FormatPatch {
         })
     }
 
-    pub(crate) fn apply(&self, f: &mut TextFormat) {
+    pub fn apply(&self, f: &mut TextFormat) {
         fn set<T: Clone>(slot: &mut Option<T>, change: &Option<Option<T>>) {
             if let Some(v) = change {
                 *slot = v.clone();

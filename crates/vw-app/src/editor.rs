@@ -1,9 +1,22 @@
-//! Caret, selection, and the engine commands each key or button sends.
+//! Caret, selection, and the engine commands each key or button sends. No UI here: the page
+//! view turns keys and clicks into these calls, and these turn them into engine commands, so
+//! every edit goes through [`Session`] like an agent's would.
 
-use serde_json::Value;
+use std::ops::Range;
+
+use serde_json::{Map, Value, json};
 use vs_text_vi::Marks;
-use vw_doc::{BlockId, Document, ListKind, TextFormat};
-use vw_engine::{CmdError, Session};
+use vw_doc::{Align, BlockId, Document, ListKind, Paragraph, TextFormat, VertAlign};
+use vw_docx::{BUILTIN_STYLES, BuiltinStyle, DEFAULT_FONT, DEFAULT_SIZE_PT};
+use vw_engine::{Call, CmdError, FormatPatch, Origin, Session};
+
+/// Sizes the size box offers and the grow and shrink buttons step through, in points.
+pub const FONT_SIZES: [f32; 17] = [
+    8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 28.0, 32.0, 36.0, 48.0,
+    72.0,
+];
+
+const USER: Origin = Origin::User;
 
 /// A caret position: a paragraph and a byte offset in its text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,105 +33,915 @@ pub struct Selection {
 }
 
 impl Selection {
+    pub fn caret(p: Pos) -> Self {
+        Selection { anchor: p, head: p }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.anchor == self.head
     }
+
+    /// Start and end in reading order.
+    pub fn ordered(&self, doc: &Document) -> (Pos, Pos) {
+        let key = |p: Pos| (doc.index_of(p.para).unwrap_or(usize::MAX), p.offset);
+        if key(self.anchor) <= key(self.head) {
+            (self.anchor, self.head)
+        } else {
+            (self.head, self.anchor)
+        }
+    }
 }
 
-/// A caret move that needs no layout.
+/// A caret move that needs no layout. Line moves (up, down, row start and end) belong to the
+/// page view, which knows where lines wrap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Move {
     Left,
     Right,
     WordLeft,
     WordRight,
+    ParaStart,
+    ParaEnd,
+    DocStart,
+    DocEnd,
 }
 
-/// The format a selection shows, styles applied.
+/// Character format with the paragraph style filled in: what the toolbar shows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Effective {
+    pub font: String,
     pub size_pt: f32,
     pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strike: bool,
+    pub vert: VertAlign,
+    pub color: Option<[u8; 3]>,
+    pub highlight: Option<[u8; 3]>,
 }
 
+/// The built-in style a paragraph style id names; `None` is the body style.
+pub fn style_of(id: Option<&str>) -> Option<&'static BuiltinStyle> {
+    let id = id.unwrap_or("Normal");
+    BUILTIN_STYLES.iter().find(|s| s.id == id)
+}
+
+/// A run's format with what the paragraph style gives for anything it leaves unset.
+pub fn effective_format(style: Option<&str>, f: &TextFormat) -> Effective {
+    let st = style_of(style);
+    Effective {
+        font: f.font.clone().unwrap_or_else(|| DEFAULT_FONT.to_owned()),
+        size_pt: f
+            .size_pt
+            .unwrap_or_else(|| st.map_or(DEFAULT_SIZE_PT, |s| s.size_pt)),
+        bold: f.bold.unwrap_or_else(|| st.is_some_and(|s| s.bold)),
+        italic: f.italic.unwrap_or_else(|| st.is_some_and(|s| s.italic)),
+        underline: f.underline.unwrap_or(false),
+        strike: f.strike.unwrap_or(false),
+        vert: f.vert.unwrap_or_default(),
+        color: f.color,
+        highlight: f.highlight,
+    }
+}
+
+/// Every key of a format as an engine format patch, unset keys as `null`.
+pub fn format_patch(f: &TextFormat) -> Map<String, Value> {
+    let vert = f.vert.map(|v| match v {
+        VertAlign::Baseline => "baseline",
+        VertAlign::Super => "super",
+        VertAlign::Sub => "sub",
+    });
+    let mut m = Map::new();
+    m.insert("bold".into(), json!(f.bold));
+    m.insert("italic".into(), json!(f.italic));
+    m.insert("underline".into(), json!(f.underline));
+    m.insert("strike".into(), json!(f.strike));
+    m.insert("size".into(), json!(f.size_pt));
+    m.insert("font".into(), json!(f.font));
+    m.insert("color".into(), json!(f.color.map(hex)));
+    m.insert("highlight".into(), json!(f.highlight.map(hex)));
+    m.insert("vert".into(), json!(vert));
+    m
+}
+
+/// `#RRGGBB` for a colour.
+pub fn hex(c: [u8; 3]) -> String {
+    format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
+}
+
+/// Words in the document: runs of characters between spaces.
+pub fn word_count(doc: &Document) -> usize {
+    doc.paragraphs()
+        .map(|p| p.text().split_whitespace().count())
+        .sum()
+}
+
+/// A new document with one empty paragraph and ids seeded from the clock.
+pub fn blank_document() -> Document {
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64);
+    let mut doc = Document::with_seed(seed);
+    doc.push_paragraph("", None);
+    doc
+}
+
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || ('\u{0300}'..='\u{036F}').contains(&c)
+}
+
+fn prev_boundary(text: &str, off: usize) -> usize {
+    text.get(..off)
+        .and_then(|t| t.char_indices().next_back())
+        .map_or(0, |(i, _)| i)
+}
+
+fn next_boundary(text: &str, off: usize) -> usize {
+    text.get(off..)
+        .and_then(|t| t.chars().next())
+        .map_or(off, |c| off + c.len_utf8())
+}
+
+fn word_left(text: &str, mut off: usize) -> usize {
+    let before = |o: usize| text.get(..o).and_then(|t| t.chars().next_back());
+    while before(off).is_some_and(|c| !is_word(c)) {
+        off = prev_boundary(text, off);
+    }
+    while before(off).is_some_and(is_word) {
+        off = prev_boundary(text, off);
+    }
+    off
+}
+
+fn word_right(text: &str, mut off: usize) -> usize {
+    let after = |o: usize| text.get(o..).and_then(|t| t.chars().next());
+    while after(off).is_some_and(is_word) {
+        off = next_boundary(text, off);
+    }
+    while after(off).is_some_and(|c| !is_word(c)) {
+        off = next_boundary(text, off);
+    }
+    off
+}
+
+fn floor_boundary(text: &str, off: usize) -> usize {
+    let mut off = off.min(text.len());
+    while !text.is_char_boundary(off) {
+        off -= 1;
+    }
+    off
+}
+
+fn reference(doc: &Document, id: BlockId) -> Result<String, CmdError> {
+    Ok(doc.reference(id)?)
+}
+
+fn para(doc: &Document, id: BlockId) -> Result<&Paragraph, CmdError> {
+    Ok(doc.paragraph(id)?)
+}
+
+/// The id of the paragraph a `para.split` created, from its result.
+fn created(result: &Value) -> Result<BlockId, CmdError> {
+    let r = result["changes"][0]["target"].as_str().unwrap_or_default();
+    Ok(BlockId::parse_reference(r)?)
+}
+
+fn batch(s: &mut Session, calls: Vec<Call>) -> Result<(), CmdError> {
+    if calls.is_empty() {
+        return Ok(());
+    }
+    s.run_batch(&calls, &USER, false)
+        .map(|_| ())
+        .map_err(|e| e.error)
+}
+
+fn call(command: &str, params: Value) -> Call {
+    Call {
+        command: command.to_owned(),
+        params,
+    }
+}
+
+/// An id that exists nowhere, for an editor over an empty document: every edit then fails
+/// cleanly with a stale-id error instead of panicking.
+fn placeholder_id() -> BlockId {
+    Document::with_seed(1).push_paragraph("", None)
+}
+
+/// The caret and selection over one document, and what edits do to them.
+#[derive(Debug, Clone)]
 pub struct Editor {
     pub sel: Selection,
+    /// Format for the next typed text, set by a format button with nothing selected.
+    pending: Map<String, Value>,
+    /// The kind of the last edit burst (typing, erasing) and where it left the caret, so the
+    /// next key joins the same undo step only when it continues it.
+    burst: Option<(&'static str, Pos)>,
+    seq: u64,
 }
 
 impl Editor {
     pub fn new(doc: &Document) -> Self {
-        let p = Pos {
-            para: doc.block_ids().next().unwrap_or(
-                BlockId::parse_reference("p:00000001").unwrap_or_else(|_| unreachable!()),
-            ),
-            offset: 0,
-        };
+        let para = doc.block_ids().next().unwrap_or_else(placeholder_id);
         Editor {
-            sel: Selection { anchor: p, head: p },
+            sel: Selection::caret(Pos { para, offset: 0 }),
+            pending: Map::new(),
+            burst: None,
+            seq: 0,
         }
     }
-    pub fn step(_doc: &Document, pos: Pos, _m: Move) -> Pos {
-        pos
-    }
-    pub fn fix(&mut self, _doc: &Document) {}
-    pub fn move_to(&mut self, _doc: &Document, _pos: Pos, _extend: bool) {}
-    pub fn select_all(&mut self, _doc: &Document) {}
-    pub fn selected_text(&self, _doc: &Document) -> String {
-        String::new()
-    }
-    pub fn type_text(&mut self, _s: &mut Session, _t: &str) -> Result<(), CmdError> {
-        Ok(())
-    }
-    pub fn backspace(&mut self, _s: &mut Session, _w: bool) -> Result<(), CmdError> {
-        Ok(())
-    }
-    pub fn delete(&mut self, _s: &mut Session, _w: bool) -> Result<(), CmdError> {
-        Ok(())
-    }
-    pub fn enter(&mut self, _s: &mut Session) -> Result<(), CmdError> {
-        Ok(())
-    }
-    pub fn toggle(&mut self, _s: &mut Session, _k: &str) -> Result<(), CmdError> {
-        Ok(())
-    }
-    pub fn toggle_list(&mut self, _s: &mut Session, _k: ListKind) -> Result<(), CmdError> {
-        Ok(())
-    }
-    pub fn change_indent(&mut self, _s: &mut Session, _d: i8) -> Result<(), CmdError> {
-        Ok(())
-    }
-    pub fn current_format(&self, _doc: &Document) -> TextFormat {
-        TextFormat::default()
-    }
-    pub fn effective(&self, _doc: &Document) -> Effective {
-        Effective {
-            size_pt: 0.0,
-            bold: false,
+
+    /// Where a move takes the caret from `pos`.
+    pub fn step(doc: &Document, pos: Pos, m: Move) -> Pos {
+        let Ok(p) = doc.paragraph(pos.para) else {
+            return pos;
+        };
+        let text = p.text();
+        let index = doc.index_of(pos.para).unwrap_or(0);
+        let neighbour = |i: Option<usize>| i.and_then(|i| doc.paragraphs().nth(i));
+        match m {
+            Move::Left | Move::WordLeft if pos.offset == 0 => neighbour(index.checked_sub(1))
+                .map_or(pos, |q| Pos {
+                    para: q.id(),
+                    offset: q.text().len(),
+                }),
+            Move::Right | Move::WordRight if pos.offset >= text.len() => {
+                neighbour(index.checked_add(1)).map_or(pos, |q| Pos {
+                    para: q.id(),
+                    offset: 0,
+                })
+            }
+            Move::Left => Pos {
+                offset: prev_boundary(text, pos.offset),
+                ..pos
+            },
+            Move::Right => Pos {
+                offset: next_boundary(text, pos.offset),
+                ..pos
+            },
+            Move::WordLeft => Pos {
+                offset: word_left(text, pos.offset),
+                ..pos
+            },
+            Move::WordRight => Pos {
+                offset: word_right(text, pos.offset),
+                ..pos
+            },
+            Move::ParaStart => Pos { offset: 0, ..pos },
+            Move::ParaEnd => Pos {
+                offset: text.len(),
+                ..pos
+            },
+            Move::DocStart => doc.paragraphs().next().map_or(pos, |q| Pos {
+                para: q.id(),
+                offset: 0,
+            }),
+            Move::DocEnd => doc.paragraphs().last().map_or(pos, |q| Pos {
+                para: q.id(),
+                offset: q.text().len(),
+            }),
         }
     }
-    pub fn find_next(&mut self, _doc: &Document, _n: &str, _m: Marks) -> bool {
+
+    fn clamp(doc: &Document, pos: Pos) -> Pos {
+        match doc.paragraph(pos.para) {
+            Ok(p) => Pos {
+                offset: floor_boundary(p.text(), pos.offset),
+                ..pos
+            },
+            Err(_) => doc.paragraphs().next().map_or(pos, |q| Pos {
+                para: q.id(),
+                offset: 0,
+            }),
+        }
+    }
+
+    /// Pulls the selection back inside the document after it changed under it (undo, open).
+    pub fn fix(&mut self, doc: &Document) {
+        self.sel.anchor = Self::clamp(doc, self.sel.anchor);
+        self.sel.head = Self::clamp(doc, self.sel.head);
+    }
+
+    /// Moves the caret; with `extend`, the selection grows from its anchor.
+    pub fn move_to(&mut self, doc: &Document, pos: Pos, extend: bool) {
+        let pos = Self::clamp(doc, pos);
+        self.sel.head = pos;
+        if !extend {
+            self.sel.anchor = pos;
+        }
+        self.pending.clear();
+    }
+
+    pub fn select_all(&mut self, doc: &Document) {
+        let first = Self::step(doc, self.sel.head, Move::DocStart);
+        let last = Self::step(doc, self.sel.head, Move::DocEnd);
+        self.sel = Selection {
+            anchor: first,
+            head: last,
+        };
+        self.pending.clear();
+    }
+
+    /// Paragraphs the selection touches, in order, each with the byte range selected in it.
+    fn spans(&self, doc: &Document) -> Vec<(BlockId, Range<usize>)> {
+        let (start, end) = self.sel.ordered(doc);
+        let (Ok(i0), Ok(i1)) = (doc.index_of(start.para), doc.index_of(end.para)) else {
+            return Vec::new();
+        };
+        doc.paragraphs()
+            .enumerate()
+            .skip(i0)
+            .take(i1.saturating_sub(i0) + 1)
+            .map(|(i, p)| {
+                let a = if i == i0 { start.offset } else { 0 };
+                let b = if i == i1 { end.offset } else { p.text().len() };
+                (p.id(), a..b.max(a))
+            })
+            .collect()
+    }
+
+    pub fn selected_text(&self, doc: &Document) -> String {
+        self.spans(doc)
+            .iter()
+            .filter_map(|(id, r)| doc.paragraph(*id).ok()?.text().get(r.clone()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn new_group(&mut self) -> String {
+        self.seq += 1;
+        self.burst = None;
+        format!("act-{}", self.seq)
+    }
+
+    /// The undo group for one more key of a burst: the same as the last key's when the caret is
+    /// where that key left it.
+    fn burst_group(&mut self, kind: &'static str) -> String {
+        if self.burst != Some((kind, self.sel.head)) {
+            self.seq += 1;
+        }
+        format!("{kind}-{}", self.seq)
+    }
+
+    fn run(s: &mut Session, command: &str, params: Value, group: &str) -> Result<Value, CmdError> {
+        s.run_grouped(command, &params, &USER, group)
+    }
+
+    /// Deletes the selection as part of `group`; the caret ends where it started.
+    fn delete_selection_in(&mut self, s: &mut Session, group: &str) -> Result<(), CmdError> {
+        if self.sel.is_empty() {
+            return Ok(());
+        }
+        let (start, end) = self.sel.ordered(s.doc());
+        let spans = self.spans(s.doc());
+        let first = start.para;
+        for (id, r) in [spans.first(), spans.last().filter(|_| spans.len() > 1)]
+            .into_iter()
+            .flatten()
+        {
+            if !r.is_empty() {
+                let target = reference(s.doc(), *id)?;
+                Self::run(
+                    s,
+                    "text.delete",
+                    json!({"target": target, "start": r.start, "end": r.end}),
+                    group,
+                )?;
+            }
+        }
+        if start.para != end.para {
+            for (id, _) in spans.iter().skip(1).take(spans.len().saturating_sub(2)) {
+                let target = reference(s.doc(), *id)?;
+                Self::run(s, "para.delete", json!({"target": target}), group)?;
+            }
+            let target = reference(s.doc(), first)?;
+            Self::run(s, "para.merge_next", json!({"target": target}), group)?;
+        }
+        self.sel = Selection::caret(start);
+        Ok(())
+    }
+
+    fn insert_in(&mut self, s: &mut Session, text: &str, group: &str) -> Result<(), CmdError> {
+        if text.is_empty() {
+            return Ok(());
+        }
+        let head = self.sel.head;
+        let mut params = json!({
+            "target": reference(s.doc(), head.para)?,
+            "at": head.offset,
+            "text": text,
+        });
+        if !self.pending.is_empty() {
+            params["format"] = Value::Object(std::mem::take(&mut self.pending));
+        }
+        Self::run(s, "text.insert", params, group)?;
+        self.sel = Selection::caret(Pos {
+            offset: head.offset + text.len(),
+            ..head
+        });
+        Ok(())
+    }
+
+    fn split_in(&mut self, s: &mut Session, group: &str) -> Result<(), CmdError> {
+        let head = self.sel.head;
+        let target = reference(s.doc(), head.para)?;
+        let done = Self::run(
+            s,
+            "para.split",
+            json!({"target": target, "at": head.offset}),
+            group,
+        )?;
+        self.sel = Selection::caret(Pos {
+            para: created(&done)?,
+            offset: 0,
+        });
+        Ok(())
+    }
+
+    /// Types or pastes text at the caret, replacing the selection. Line breaks start new
+    /// paragraphs. Letters typed one after another make one undo step; anything else is one
+    /// step of its own.
+    pub fn type_text(&mut self, s: &mut Session, text: &str) -> Result<(), CmdError> {
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        if text.is_empty() {
+            return Ok(());
+        }
+        self.fix(s.doc());
+        let simple = self.sel.is_empty() && !text.contains('\n');
+        let group = if simple {
+            self.burst_group("typing")
+        } else {
+            self.new_group()
+        };
+        self.delete_selection_in(s, &group)?;
+        let mut lines = text.split('\n');
+        self.insert_in(s, lines.next().unwrap_or_default(), &group)?;
+        for line in lines {
+            self.split_in(s, &group)?;
+            self.insert_in(s, line, &group)?;
+        }
+        self.burst = simple.then_some(("typing", self.sel.head));
+        Ok(())
+    }
+
+    /// Deletes the selection (Cut, or Delete with a selection). One undo step.
+    pub fn delete_selection(&mut self, s: &mut Session) -> Result<(), CmdError> {
+        self.fix(s.doc());
+        let group = self.new_group();
+        self.delete_selection_in(s, &group)
+    }
+
+    /// Backspace: the selection, else the character (or word) before the caret, else joins
+    /// this paragraph to the one before. At the start of a list item it ends the list first.
+    pub fn backspace(&mut self, s: &mut Session, word: bool) -> Result<(), CmdError> {
+        self.fix(s.doc());
+        if !self.sel.is_empty() {
+            return self.delete_selection(s);
+        }
+        let head = self.sel.head;
+        let p = para(s.doc(), head.para)?;
+        if head.offset > 0 {
+            let start = if word {
+                word_left(p.text(), head.offset)
+            } else {
+                prev_boundary(p.text(), head.offset)
+            };
+            let group = self.burst_group("erase");
+            let target = reference(s.doc(), head.para)?;
+            Self::run(
+                s,
+                "text.delete",
+                json!({"target": target, "start": start, "end": head.offset}),
+                &group,
+            )?;
+            self.sel = Selection::caret(Pos {
+                offset: start,
+                ..head
+            });
+            self.burst = Some(("erase", self.sel.head));
+            return Ok(());
+        }
+        if p.props().list.is_some() {
+            let target = reference(s.doc(), head.para)?;
+            s.run(
+                "para.set_props",
+                &json!({"target": target, "list": null}),
+                &USER,
+            )?;
+            self.burst = None;
+            return Ok(());
+        }
+        let prev = Self::step(s.doc(), head, Move::Left);
+        if prev == head {
+            return Ok(());
+        }
+        let group = self.new_group();
+        let target = reference(s.doc(), prev.para)?;
+        Self::run(s, "para.merge_next", json!({"target": target}), &group)?;
+        self.sel = Selection::caret(prev);
+        Ok(())
+    }
+
+    /// Delete: the selection, else the character (or word) after the caret, else pulls the next
+    /// paragraph up.
+    pub fn delete(&mut self, s: &mut Session, word: bool) -> Result<(), CmdError> {
+        self.fix(s.doc());
+        if !self.sel.is_empty() {
+            return self.delete_selection(s);
+        }
+        let head = self.sel.head;
+        let p = para(s.doc(), head.para)?;
+        let target = reference(s.doc(), head.para)?;
+        if head.offset < p.text().len() {
+            let end = if word {
+                word_right(p.text(), head.offset)
+            } else {
+                next_boundary(p.text(), head.offset)
+            };
+            let group = self.burst_group("erase");
+            Self::run(
+                s,
+                "text.delete",
+                json!({"target": target, "start": head.offset, "end": end}),
+                &group,
+            )?;
+            self.burst = Some(("erase", head));
+            return Ok(());
+        }
+        if Self::step(s.doc(), head, Move::Right) == head {
+            return Ok(());
+        }
+        let group = self.new_group();
+        Self::run(s, "para.merge_next", json!({"target": target}), &group)?;
+        Ok(())
+    }
+
+    /// Enter: splits the paragraph at the caret. On an empty list item it ends the list; at
+    /// the end of a heading the new paragraph is body text.
+    pub fn enter(&mut self, s: &mut Session) -> Result<(), CmdError> {
+        self.fix(s.doc());
+        let group = self.new_group();
+        self.delete_selection_in(s, &group)?;
+        let head = self.sel.head;
+        let p = para(s.doc(), head.para)?;
+        if p.text().is_empty() && p.props().list.is_some() {
+            let target = reference(s.doc(), head.para)?;
+            Self::run(
+                s,
+                "para.set_props",
+                json!({"target": target, "list": null}),
+                &group,
+            )?;
+            return Ok(());
+        }
+        let heading_end =
+            head.offset == p.text().len() && p.style().is_some_and(|st| st != "Normal");
+        let pending = std::mem::take(&mut self.pending);
+        self.split_in(s, &group)?;
+        self.pending = pending;
+        if heading_end {
+            let target = reference(s.doc(), self.sel.head.para)?;
+            Self::run(
+                s,
+                "para.set_style",
+                json!({"target": target, "style": null}),
+                &group,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// The format of the first selected character, or of text typed at the caret.
+    pub fn current_format(&self, doc: &Document) -> TextFormat {
+        let (start, _) = self.sel.ordered(doc);
+        let Ok(p) = doc.paragraph(start.para) else {
+            return TextFormat::default();
+        };
+        let mut f = if self.sel.is_empty() {
+            p.format_at(start.offset)
+        } else {
+            p.format_at(next_boundary(p.text(), start.offset))
+        };
+        if !self.pending.is_empty()
+            && let Ok(patch) = FormatPatch::parse(&Value::Object(self.pending.clone()))
+        {
+            patch.apply(&mut f);
+        }
+        f
+    }
+
+    /// [`Editor::current_format`] with the paragraph style filled in.
+    pub fn effective(&self, doc: &Document) -> Effective {
+        let (start, _) = self.sel.ordered(doc);
+        let style = doc
+            .paragraph(start.para)
+            .ok()
+            .and_then(|p| p.style().map(str::to_owned));
+        effective_format(style.as_deref(), &self.current_format(doc))
+    }
+
+    /// Applies a format patch to the selection as one undo step; with nothing selected, keeps
+    /// it for the next typed text.
+    pub fn format(&mut self, s: &mut Session, patch: Map<String, Value>) -> Result<(), CmdError> {
+        self.format_with(s, patch, false)
+    }
+
+    fn format_with(
+        &mut self,
+        s: &mut Session,
+        patch: Map<String, Value>,
+        clear: bool,
+    ) -> Result<(), CmdError> {
+        self.fix(s.doc());
+        self.burst = None;
+        if self.sel.is_empty() {
+            if clear {
+                self.pending = format_patch(&TextFormat::default());
+            }
+            self.pending.extend(patch);
+            return Ok(());
+        }
+        let mut calls = Vec::new();
+        for (id, r) in self.spans(s.doc()) {
+            let empty_para = para(s.doc(), id)?.text().is_empty();
+            if r.is_empty() && !empty_para {
+                continue;
+            }
+            calls.push(call(
+                "text.format",
+                json!({
+                    "target": reference(s.doc(), id)?,
+                    "start": r.start,
+                    "end": r.end,
+                    "format": Value::Object(patch.clone()),
+                    "clear": clear,
+                }),
+            ));
+        }
+        batch(s, calls)
+    }
+
+    /// Turns bold, italic, underline or strike on or off, by what the selection shows now.
+    pub fn toggle(&mut self, s: &mut Session, key: &str) -> Result<(), CmdError> {
+        let e = self.effective(s.doc());
+        let on = match key {
+            "bold" => e.bold,
+            "italic" => e.italic,
+            "underline" => e.underline,
+            "strike" => e.strike,
+            other => {
+                return Err(CmdError::InvalidParams(format!(
+                    "Không có kiểu chữ '{other}'."
+                )));
+            }
+        };
+        let mut patch = Map::new();
+        patch.insert(key.to_owned(), json!(!on));
+        self.format(s, patch)
+    }
+
+    /// Superscript or subscript, or back to the baseline when it is on already.
+    pub fn toggle_vert(&mut self, s: &mut Session, v: VertAlign) -> Result<(), CmdError> {
+        let now = self.effective(s.doc()).vert;
+        let name = match (now == v, v) {
+            (true, _) | (false, VertAlign::Baseline) => "baseline",
+            (false, VertAlign::Super) => "super",
+            (false, VertAlign::Sub) => "sub",
+        };
+        self.format(s, one("vert", json!(name)))
+    }
+
+    pub fn set_font(&mut self, s: &mut Session, font: &str) -> Result<(), CmdError> {
+        self.format(s, one("font", json!(font)))
+    }
+
+    pub fn set_size(&mut self, s: &mut Session, size: f32) -> Result<(), CmdError> {
+        self.format(s, one("size", json!(size.clamp(1.0, 1638.0))))
+    }
+
+    /// Text colour; `None` is automatic.
+    pub fn set_color(&mut self, s: &mut Session, c: Option<[u8; 3]>) -> Result<(), CmdError> {
+        self.format(s, one("color", json!(c.map(hex))))
+    }
+
+    pub fn set_highlight(&mut self, s: &mut Session, c: Option<[u8; 3]>) -> Result<(), CmdError> {
+        self.format(s, one("highlight", json!(c.map(hex))))
+    }
+
+    /// Grow or shrink the font to the next size in [`FONT_SIZES`].
+    pub fn grow_font(&mut self, s: &mut Session, up: bool) -> Result<(), CmdError> {
+        let now = self.effective(s.doc()).size_pt;
+        let next = if up {
+            FONT_SIZES
+                .iter()
+                .copied()
+                .find(|&z| z > now)
+                .unwrap_or(now + 10.0)
+        } else {
+            FONT_SIZES
+                .iter()
+                .rev()
+                .copied()
+                .find(|&z| z < now)
+                .unwrap_or((now - 1.0).max(1.0))
+        };
+        self.set_size(s, next)
+    }
+
+    /// Removes character formatting, back to what the paragraph style says.
+    pub fn clear_format(&mut self, s: &mut Session) -> Result<(), CmdError> {
+        self.format_with(s, Map::new(), true)
+    }
+
+    /// Format painter: the selection takes exactly the copied format.
+    pub fn paint_format(&mut self, s: &mut Session, f: &TextFormat) -> Result<(), CmdError> {
+        self.format_with(s, format_patch(f), true)
+    }
+
+    fn selected_paragraphs(&self, doc: &Document) -> Vec<BlockId> {
+        self.spans(doc).into_iter().map(|(id, _)| id).collect()
+    }
+
+    /// Paragraph properties of the paragraph the caret is in.
+    pub fn current_props(&self, doc: &Document) -> vw_doc::ParaProps {
+        doc.paragraph(self.sel.head.para)
+            .map(|p| p.props().clone())
+            .unwrap_or_default()
+    }
+
+    /// Style id of the paragraph the caret is in; `None` is the body style.
+    pub fn current_style(&self, doc: &Document) -> Option<String> {
+        doc.paragraph(self.sel.head.para)
+            .ok()
+            .and_then(|p| p.style().map(str::to_owned))
+    }
+
+    /// Runs one paragraph command, with params from `params(paragraph)`, on every selected
+    /// paragraph, as one undo step.
+    fn each_paragraph(
+        &mut self,
+        s: &mut Session,
+        command: &str,
+        params: impl Fn(&Paragraph) -> Value,
+    ) -> Result<(), CmdError> {
+        self.fix(s.doc());
+        self.burst = None;
+        let mut calls = Vec::new();
+        for id in self.selected_paragraphs(s.doc()) {
+            let p = para(s.doc(), id)?;
+            let mut v = params(p);
+            v["target"] = json!(reference(s.doc(), id)?);
+            calls.push(call(command, v));
+        }
+        batch(s, calls)
+    }
+
+    pub fn set_align(&mut self, s: &mut Session, align: Align) -> Result<(), CmdError> {
+        let name = match align {
+            Align::Left => "left",
+            Align::Center => "center",
+            Align::Right => "right",
+            Align::Justify => "justify",
+        };
+        self.each_paragraph(s, "para.set_props", |_| json!({"align": name}))
+    }
+
+    pub fn set_line_spacing(&mut self, s: &mut Session, spacing: f32) -> Result<(), CmdError> {
+        self.each_paragraph(
+            s,
+            "para.set_props",
+            |_| json!({"line_spacing": spacing.clamp(0.5, 5.0)}),
+        )
+    }
+
+    /// Bullets or numbering on every selected paragraph, or off when all have it already.
+    pub fn toggle_list(&mut self, s: &mut Session, kind: ListKind) -> Result<(), CmdError> {
+        let doc = s.doc();
+        let all_on = self.selected_paragraphs(doc).iter().all(|id| {
+            doc.paragraph(*id)
+                .is_ok_and(|p| p.props().list == Some(kind))
+        });
+        let value = match (all_on, kind) {
+            (true, _) => Value::Null,
+            (false, ListKind::Bullet) => json!("bullet"),
+            (false, ListKind::Number) => json!("number"),
+        };
+        self.each_paragraph(s, "para.set_props", |_| json!({"list": value.clone()}))
+    }
+
+    /// Indents every selected paragraph one step in (`delta` > 0) or out.
+    pub fn change_indent(&mut self, s: &mut Session, delta: i8) -> Result<(), CmdError> {
+        self.each_paragraph(s, "para.set_props", |p| {
+            let indent = (i16::from(p.props().indent) + i16::from(delta)).clamp(0, 8);
+            json!({"indent": indent})
+        })
+    }
+
+    /// Paragraph style for every selected paragraph; `None` is the body style.
+    pub fn set_style(&mut self, s: &mut Session, style: Option<&str>) -> Result<(), CmdError> {
+        let style = style.filter(|st| *st != "Normal");
+        self.each_paragraph(s, "para.set_style", |_| json!({"style": style}))
+    }
+
+    /// Selects the next match after the selection, wrapping round the document. Diacritics
+    /// count only with [`Marks::Keep`].
+    pub fn find_next(&mut self, doc: &Document, needle: &str, marks: Marks) -> bool {
+        if needle.is_empty() {
+            return false;
+        }
+        let (_, from) = self.sel.ordered(doc);
+        let paras: Vec<&Paragraph> = doc.paragraphs().collect();
+        let n = paras.len();
+        let i0 = doc.index_of(from.para).unwrap_or(0);
+        for k in 0..=n {
+            let i = (i0 + k) % n.max(1);
+            let Some(p) = paras.get(i) else { break };
+            let hit = vs_text_vi::find(p.text(), needle, marks)
+                .into_iter()
+                .find(|r| match k {
+                    0 => r.start >= from.offset,
+                    _ if k == n => r.start < from.offset,
+                    _ => true,
+                });
+            if let Some(r) = hit {
+                self.sel = Selection {
+                    anchor: Pos {
+                        para: p.id(),
+                        offset: r.start,
+                    },
+                    head: Pos {
+                        para: p.id(),
+                        offset: r.end,
+                    },
+                };
+                self.pending.clear();
+                return true;
+            }
+        }
         false
     }
+
+    /// Replaces the selection when it is a match, then finds the next one. Returns whether a
+    /// match was replaced or found.
+    pub fn replace(
+        &mut self,
+        s: &mut Session,
+        needle: &str,
+        with: &str,
+        marks: Marks,
+    ) -> Result<bool, CmdError> {
+        let selected = self.selected_text(s.doc());
+        let is_match = !self.sel.is_empty()
+            && vs_text_vi::find(&selected, needle, marks)
+                .first()
+                .is_some_and(|r| r.start == 0 && r.end == selected.len());
+        if is_match {
+            let group = self.new_group();
+            self.delete_selection_in(s, &group)?;
+            self.insert_in(s, with, &group)?;
+            s.break_group();
+        }
+        Ok(self.find_next(s.doc(), needle, marks) || is_match)
+    }
+
+    /// Replaces every match, as one undo step. Returns how many.
     pub fn replace_all(
         &mut self,
-        _s: &mut Session,
-        _n: &str,
-        _r: &str,
-        _m: Marks,
+        s: &mut Session,
+        needle: &str,
+        with: &str,
+        marks: Marks,
     ) -> Result<usize, CmdError> {
-        Ok(0)
-    }
-    pub fn paint_format(&mut self, _s: &mut Session, _f: &TextFormat) -> Result<(), CmdError> {
-        Ok(())
-    }
-    pub fn grow_font(&mut self, _s: &mut Session, _up: bool) -> Result<(), CmdError> {
-        Ok(())
+        if needle.is_empty() {
+            return Ok(0);
+        }
+        let mut calls = Vec::new();
+        let mut count = 0;
+        for p in s.doc().paragraphs() {
+            let target = reference(s.doc(), p.id())?;
+            for r in vs_text_vi::find(p.text(), needle, marks).into_iter().rev() {
+                count += 1;
+                calls.push(call(
+                    "text.delete",
+                    json!({"target": target, "start": r.start, "end": r.end}),
+                ));
+                if !with.is_empty() {
+                    calls.push(call(
+                        "text.insert",
+                        json!({"target": target, "at": r.start, "text": with}),
+                    ));
+                }
+            }
+        }
+        batch(s, calls)?;
+        self.burst = None;
+        self.fix(s.doc());
+        Ok(count)
     }
 }
 
-pub fn word_count(_doc: &Document) -> usize {
-    0
+fn one(key: &str, value: Value) -> Map<String, Value> {
+    let mut m = Map::new();
+    m.insert(key.to_owned(), value);
+    m
 }
-
-#[allow(dead_code)]
-fn unused(_: Value) {}

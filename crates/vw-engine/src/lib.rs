@@ -6,6 +6,7 @@
 
 mod commands;
 mod format;
+pub use format::FormatPatch;
 mod params;
 
 use std::time::{SystemTime, UNIX_EPOCH};
