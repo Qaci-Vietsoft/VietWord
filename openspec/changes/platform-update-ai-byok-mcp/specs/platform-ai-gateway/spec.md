@@ -1,0 +1,101 @@
+## MODIFIED Requirements
+
+### Requirement: Chính sách tổ chức và định tuyến mô hình (PLT-NFR-50, PLT-NFR-54)
+AI SHALL tắt mặc định và chỉ chạy khi người dùng kết nối một nguồn mô hình: khóa API của mình (BYOK), mô hình trên máy, hoặc AI Gateway của tổ chức; chính sách do quản trị đặt (tắt AI, chỉ mô hình trên máy, chỉ một danh sách nhà cung cấp) SHALL thắng lựa chọn của người dùng; khi AI tắt hoặc lỗi, tính năng không dùng AI SHALL vẫn chạy; qua Gateway, ký tự đầu tiên SHALL tới trong ≤ 2 giây (p95).
+
+#### Scenario: Tổ chức tắt AI
+- **GIVEN** quản trị tổ chức tắt AI cho kỳ thi bằng chính sách trên máy
+- **WHEN** người dùng mở VietWord
+- **THEN** các nút AI bị ẩn hoặc vô hiệu kèm giải thích "Tổ chức đã tắt AI", mọi tính năng soạn thảo khác hoạt động
+- **AND** người dùng không bật lại được AI trong Cài đặt
+
+#### Scenario: Chỉ cho mô hình trên máy
+- **GIVEN** chính sách tổ chức là "chỉ mô hình trên máy" và người dùng đã nhập khóa API của một nhà cung cấp nước ngoài
+- **WHEN** người dùng yêu cầu tóm tắt tài liệu
+- **THEN** yêu cầu chỉ gửi tới mô hình trên máy, không gửi tới nhà cung cấp kia
+- **AND** nhật ký AI ghi tên mô hình đã dùng
+
+#### Scenario: Chưa kết nối mô hình nào
+- **GIVEN** người dùng mới cài VietCell, chưa cấu hình AI
+- **WHEN** người dùng bấm nút trợ lý AI
+- **THEN** ứng dụng mở hướng dẫn kết nối với ba lựa chọn: khóa API, mô hình trên máy, agent qua MCP
+- **AND** không có dữ liệu nào được gửi đi
+
+#### Scenario: Mô hình nước ngoài chưa được phép
+- **GIVEN** tổ chức dùng AI Gateway và chưa bật mô hình nước ngoài
+- **WHEN** ứng dụng yêu cầu một tính năng AI qua Gateway
+- **THEN** Gateway chỉ định tuyến tới mô hình trong nước, nhật ký ghi tên mô hình đã dùng
+
+#### Scenario: Hết hạn mức
+- **GIVEN** người dùng dùng AI qua Gateway của tổ chức
+- **WHEN** người dùng dùng hết hạn mức AI của gói
+- **THEN** hệ thống thông báo rõ thời điểm hạn mức được làm mới và không chặn các thao tác khác
+
+## ADDED Requirements
+
+### Requirement: Kết nối nhà cung cấp bằng khóa của người dùng (AI-F01, AI-F02)
+Người dùng SHALL kết nối được nhà cung cấp theo hai chuẩn giao tiếp: Anthropic Messages API và chuẩn tương thích OpenAI Chat Completions (gồm địa chỉ tự nhập); ứng dụng SHALL có nút "Kiểm tra kết nối"; khóa SHALL được lưu trong Windows Credential Manager hoặc macOS Keychain, chỉ hiển thị 4 ký tự cuối, không ghi vào tệp cài đặt, tài liệu, nhật ký và không đồng bộ lên cloud; ứng dụng SHALL không có nút "Đăng nhập bằng Claude.ai" hay dùng thông tin gói Claude Free/Pro/Max của người dùng.
+
+#### Scenario: Nhập khóa Claude
+- **WHEN** người dùng chọn "Anthropic (Claude)", dán khóa API và bấm "Kiểm tra kết nối"
+- **THEN** ứng dụng hiện "Kết nối thành công" kèm danh sách mô hình dùng được
+- **AND** ô khóa chỉ hiện 4 ký tự cuối
+
+#### Scenario: Khóa sai
+- **WHEN** người dùng dán khóa đã bị thu hồi và bấm "Kiểm tra kết nối"
+- **THEN** ứng dụng hiện "Khóa không hợp lệ hoặc đã bị thu hồi" bằng tiếng Việt, không lưu khóa
+
+#### Scenario: Khóa không lộ ra tệp
+- **GIVEN** người dùng đã lưu khóa
+- **WHEN** QA tìm chuỗi khóa trong thư mục cài đặt, thư mục cấu hình, nhật ký và crash report
+- **THEN** không tìm thấy chuỗi khóa
+
+### Requirement: Mô hình chạy trên máy (AI-F01, AI-F03)
+Ứng dụng SHALL tự dò Ollama tại `http://localhost:11434` và LM Studio tại `http://127.0.0.1:1234/v1` khi người dùng chọn "Mô hình trên máy", không cần khóa; mỗi tác vụ AI SHALL khai báo năng lực tối thiểu (gọi công cụ, độ dài ngữ cảnh, đọc ảnh) và tác vụ vượt năng lực mô hình đang chọn SHALL bị làm mờ kèm lý do.
+
+#### Scenario: Ollama đang chạy
+- **GIVEN** máy đang chạy Ollama có mô hình `qwen2.5:7b`
+- **WHEN** người dùng chọn "Mô hình trên máy"
+- **THEN** ứng dụng liệt kê `qwen2.5:7b` mà người dùng không phải gõ địa chỉ
+- **AND** khi rút dây mạng, tác vụ "Viết lại đoạn này" vẫn chạy
+
+#### Scenario: Mô hình không đọc được ảnh
+- **GIVEN** mô hình đang chọn không hỗ trợ đầu vào ảnh
+- **WHEN** người dùng mở menu AI trên một hình trong VietSlide
+- **THEN** mục "Gợi ý alt text" bị làm mờ, chú thích "Mô hình đang chọn không đọc được ảnh"
+
+#### Scenario: Chưa cài phần mềm chạy mô hình
+- **GIVEN** máy không chạy Ollama hay LM Studio
+- **WHEN** người dùng chọn "Mô hình trên máy"
+- **THEN** ứng dụng hiện "Không tìm thấy mô hình trên máy" kèm liên kết hướng dẫn cài, không treo
+
+### Requirement: Đồng ý, ước tính chi phí và nhật ký trên máy (AI-F04, AI-F05, AI-F13)
+Lần đầu gửi dữ liệu tới một nhà cung cấp ngoài máy, ứng dụng SHALL hỏi đồng ý và nêu rõ dữ liệu đi đâu, xử lý ở nước nào, gói đang dùng có cho nhà cung cấp dùng dữ liệu để huấn luyện không; trước mỗi yêu cầu tới nhà cung cấp tính tiền, ứng dụng SHALL hiện ước tính số token và tiền, và SHALL dừng khi chạm trần chi phí theo ngày người dùng đã đặt; người dùng SHALL xem và xóa được nhật ký AI trên máy (đã gửi gì, cho ai, lúc nào, bao nhiêu token), nhật ký SHALL không được gửi đi.
+
+#### Scenario: Lần đầu gửi ra ngoài máy
+- **WHEN** người dùng lần đầu dùng tóm tắt với nhà cung cấp ngoài máy
+- **THEN** hộp thoại nêu tên nhà cung cấp, quốc gia xử lý và chính sách huấn luyện của gói
+- **AND** chọn "Không đồng ý" thì không có dữ liệu nào được gửi
+
+#### Scenario: Chạm trần chi phí
+- **GIVEN** trần chi phí ngày là 20.000 ₫ và người dùng đã dùng 19.500 ₫
+- **WHEN** người dùng gửi yêu cầu ước tính 2.000 ₫
+- **THEN** ứng dụng không gửi và hiện "Vượt trần chi phí hôm nay", cho phép nâng trần hoặc dùng mô hình trên máy
+
+#### Scenario: Xóa nhật ký
+- **WHEN** người dùng chọn "Xóa nhật ký AI"
+- **THEN** nhật ký trên máy trống và không còn bản sao trong thư mục tạm
+
+### Requirement: Che dữ liệu cá nhân trên máy (AI-F06)
+Khi gửi tới nhà cung cấp ngoài máy, ứng dụng SHALL mặc định thay CCCD, SĐT, email, MST và số tài khoản bằng placeholder ngay trên máy trước khi gửi, kể cả dạng có dấu cách, dấu chấm hoặc tiền tố +84, và SHALL khôi phục ở kết quả hiển thị; với mô hình trên máy, việc che SHALL là tùy chọn.
+
+#### Scenario: Danh sách lớp
+- **GIVEN** bảng có cột "SĐT" với giá trị "0912.345.678" và "+84 912 345 679"
+- **WHEN** người dùng yêu cầu AI tóm tắt bảng bằng nhà cung cấp ngoài máy
+- **THEN** dữ liệu gửi đi không chứa "0912345678" hay "912345679"
+- **AND** kết quả hiển thị cho người dùng có số điện thoại thật nếu mô hình nhắc tới
+
+#### Scenario: Mô hình trên máy
+- **GIVEN** người dùng dùng mô hình trên máy và tắt tùy chọn che
+- **WHEN** gửi cùng bảng đó
+- **THEN** dữ liệu không bị thay và không có cảnh báo

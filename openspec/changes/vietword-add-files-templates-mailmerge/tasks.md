@@ -1,0 +1,50 @@
+# Tasks: vietword-add-files-templates-mailmerge
+
+> **Theo [ADR-0013](../../../docs/vietsoft/02-nen-tang-chung/adr/ADR-0013-vietword-tu-phat-trien-tham-khao-wordcraft.md) (10/12/2026): VietWord tự phát triển, không fork WordCraft.** Mọi chỗ ghi "upstream đã có", đường dẫn `crates/...` của WordCraft, "PR upstream" hay "vá vào upstream" trong tài liệu này đọc là *bản tham khảo đã làm thế này*: đội học cách làm rồi tự cài đặt trong crate `vw-*`/`vs-*`, không chép mã, không gửi PR upstream. Ước lượng effort dựa trên "có sẵn upstream" cần PIC làm lại.
+
+> Mỗi task nhỏ hơn 1 ngày công. PIC: LamTHH. Đánh dấu `[x]` khi xong, kèm link pull request. Số trong ngoặc là số scenario của requirement.
+
+## 1. Chuẩn bị
+
+- [ ] 1.1 Chạy thử trộn thư upstream với CSV Windows-1258 và .xlsx tiếng Việt, trả lời FT-Q1
+- [ ] 1.2 Kiểm tra upstream có tự đọc nguồn `mailMergeSource` khi mở tệp không, trả lời FT-Q2 (T-WRD-24)
+- [ ] 1.3 Lập bảng năng lực của .odt, .rtf, .html, .md, .txt (D3)
+
+## 2. Trộn thư (dòng 8)
+
+- [ ] 2.1 Nhận diện bảng mã CSV (D1.1); test "CSV lưu bằng Windows-1258"
+- [ ] 2.2 Hộp thoại ánh xạ trường không khớp (D1.2); test "Thiếu cột trong nguồn dữ liệu"
+- [ ] 2.3 Chặn tự kết nối nguồn ngoài (D1.3); test "Nguồn dữ liệu trỏ tới ổ mạng" (ghi lưu lượng mạng và truy cập tệp trong test)
+- [ ] 2.4 Test "Giấy mời từ danh sách Excel" và benchmark 200 bản ghi
+- [ ] 2.5 `vs-text-vi::numwords` có tùy chọn miền Bắc/miền Nam và 50 test vector do kế toán duyệt
+- [ ] 2.6 Cột dẫn xuất `<cột>_BangChu` và khai báo trong `customXml` (D2)
+- [ ] 2.7 Test "Giấy báo học phí", "Ô trống", "Cách đọc miền Nam"
+- [ ] 2.8 Nhờ QA chạy "Mở mẫu trộn bằng Word" và ghi kết quả
+
+## 3. Nhập, xuất file (dòng 10)
+
+- [ ] 3.1 Lưu tệp .doc thành .docx cùng tên; test "Mở tệp .doc cũ"
+- [ ] 3.2 Cảnh báo nội dung sẽ mất theo bảng năng lực; test "Lưu sang Markdown làm mất bình luận"
+- [ ] 3.3 Nhận diện bảng mã văn bản thuần; test "Tệp văn bản UTF-8 không BOM" và thêm ca UTF-16
+- [ ] 3.4 Khai báo loại tệp trong bộ cài Windows và `Info.plist` macOS (D4)
+- [ ] 3.5 Test "Bấm đúp tệp có tên tiếng Việt" trên Windows 11 và macOS, kiểm tra tên NFD
+- [ ] 3.6 Nối `PdfA2b` vào `wordcraft-pdf`, hộp thoại xuất và CLI (T-WRD-23)
+- [ ] 3.7 Kiểm tra mã hóa và phông cấm nhúng trước khi xuất; test "Chọn đồng thời mật khẩu và PDF/A", "Phông cấm nhúng"
+- [ ] 3.8 Bước veraPDF trong CI; test "Công văn xuất PDF/A"
+- [ ] 3.9 Thêm 10 tệp .doc, .odt, .rtf tiếng Việt vào bộ fuzz và corpus (WRD-SEC-04)
+
+## 4. Thư viện mẫu (dòng 11)
+
+- [ ] 4.1 BA soạn 7 mẫu tối thiểu; mỗi mẫu có 2 người dùng thật góp ý
+- [ ] 4.2 Màn hình Tệp › Mới có nhóm, ảnh xem trước, tìm không dấu (D6)
+- [ ] 4.3 Test "Tạo đơn xin nghỉ học"
+- [ ] 4.4 Lưu thành mẫu và mục "Mẫu của tôi"; test "Lưu mẫu riêng"
+- [ ] 4.5 Test "Không có mạng"
+- [ ] 4.6 Nhờ QA mở tài liệu tạo từ 7 mẫu bằng Word, ghi khác biệt bố cục
+
+## 5. IME, hiệu năng, tài liệu
+
+- [ ] 5.1 Chạy ma trận IME cho ô tìm kiếm mẫu, hộp thoại lọc bản ghi và chỗ cần điền trong mẫu
+- [ ] 5.2 Benchmark trong CI: trộn 200 bản ghi, mở .doc 50 trang, xuất PDF/A 50 trang
+- [ ] 5.3 Cập nhật hướng dẫn người dùng tiếng Việt: trộn thư có số tiền bằng chữ, lưu sang định dạng khác, xuất PDF/A, tạo và lưu mẫu
+- [ ] 5.4 Chạy `openspec validate vietword-add-files-templates-mailmerge --strict`; nhờ BA archive sau Cổng 3

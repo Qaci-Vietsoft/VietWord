@@ -1,0 +1,58 @@
+# Tasks: vietword-add-ai-plugin
+
+> **Theo [ADR-0013](../../../docs/vietsoft/02-nen-tang-chung/adr/ADR-0013-vietword-tu-phat-trien-tham-khao-wordcraft.md) (10/12/2026): VietWord tự phát triển, không fork WordCraft.** Mọi chỗ ghi "upstream đã có", đường dẫn `crates/...` của WordCraft, "PR upstream" hay "vá vào upstream" trong tài liệu này đọc là *bản tham khảo đã làm thế này*: đội học cách làm rồi tự cài đặt trong crate `vw-*`/`vs-*`, không chép mã, không gửi PR upstream. Ước lượng effort dựa trên "có sẵn upstream" cần PIC làm lại.
+
+> Mỗi task nhỏ hơn 1 ngày công. PIC: LamTHH; [NT] là việc phối hợp với nhóm nền tảng AI (KhoaHLD). Đánh dấu `[x]` khi xong, kèm link pull request.
+
+## 1. Chuẩn bị
+
+- [ ] 1.1 Đọc `docs/mcp.md` và mã `craft-mcp-server`, trả lời AIP-Q3 (xác nhận lệnh nhạy cảm, kiểm tra `Origin`/`Host`)
+- [ ] 1.2 [NT] Thống nhất API của `vs-ai-client` mà VietWord dùng: khai báo tác vụ, stream kết quả, lỗi vượt ngữ cảnh
+- [ ] 1.3 BA mở change nền tảng sửa `platform-ai-gateway` theo ADR-0012 (AIP-Q1)
+
+## 2. Bảng trợ lý và viết lại
+
+- [ ] 2.1 Khai báo tác vụ VietWord (viết lại 4 văn phong, tóm tắt, tạo dàn ý) cùng năng lực tối thiểu
+- [ ] 2.2 Gắn bảng trợ lý chung của `vs-ui` vào VietWord; lệnh nhanh khi bôi đen
+- [ ] 2.3 Test "Chưa kết nối mô hình" (ghi lưu lượng mạng), "Mô hình trên máy khi không có mạng"
+- [ ] 2.4 [NT] Test "Lần đầu gửi ra ngoài máy", "Che dữ liệu cá nhân trước khi gửi" trên VietWord
+- [ ] 2.5 Ghi thay đổi với tác giả "AI (<tên mô hình>)" khi theo dõi thay đổi bật (D4)
+- [ ] 2.6 Test "Viết lại văn phong học thuật", "Tổ chức tắt AI", "Theo dõi thay đổi đang bật"
+
+## 3. Tóm tắt và dàn ý
+
+- [ ] 3.1 Gom ngữ cảnh theo tác vụ (D2), bọc nội dung là dữ liệu không tin cậy
+- [ ] 3.2 Phát hiện chữ ẩn (D3), cảnh báo kèm nút chuyển tới vị trí; đo báo nhầm trên corpus
+- [ ] 3.3 Test "Chữ ẩn chứa chỉ dẫn"
+- [ ] 3.4 Chèn dàn ý bằng kiểu Tiêu đề 1–3, có nhãn AI; test "Dàn ý báo cáo đồ án"
+- [ ] 3.5 Báo vượt giới hạn ngữ cảnh, đề xuất tóm tắt theo chương; test "Tài liệu vượt giới hạn của mô hình"
+
+## 4. Cổng MCP
+
+- [ ] 4.1 Gom máy chủ MCP vào mục "VietSoft"; Việt hóa mô tả lệnh (AR-08)
+- [ ] 4.2 Công tắc "Cho phép AI điều khiển VietSoft", danh sách thư mục cho phép, bảng agent đang kết nối
+- [ ] 4.3 Danh sách lệnh nhạy cảm và hộp thoại xác nhận của VietWord (D5); test "Tài liệu chứa chỉ dẫn đòi chia sẻ"
+- [ ] 4.4 Test "Tệp ngoài thư mục cho phép", "Cổng tắt mặc định và chỉ nhận kết nối trên máy"
+- [ ] 4.5 Chạy SPK-AI-03 làm test "Agent định dạng báo cáo theo mẫu FPT" (thay đổi được theo dõi, một lần Hoàn tác cho một lô)
+- [ ] 4.6 Giới hạn số lệnh mỗi lô và số lô mỗi phút (AIP-T7)
+
+## 5. Gói tác vụ mẫu (Beta)
+
+- [ ] 5.1 Định dạng gói `pack.toml` + `.md`, trình cài đặt kiểm tra trước khi giải nén (D6)
+- [ ] 5.2 Test "Cài gói của khoa", gồm sửa câu lệnh trước khi gửi
+- [ ] 5.3 Test "Gói chứa mã", thêm ca gói có `..`, đường dẫn tuyệt đối, gói > 1 MB (AIP-T6)
+- [ ] 5.4 BA soạn gói mẫu đầu tiên ("viết lời cảm ơn khóa luận", "chuyển giọng sang văn bản hành chính")
+
+## 6. Bảo mật (theo threat-model.md)
+
+- [ ] 6.1 Bộ 20 tài liệu chứa chỉ dẫn ẩn chạy trong CI: không lệnh nhạy cảm nào được thực hiện khi chưa xác nhận (AIP-T1)
+- [ ] 6.2 Test gọi cổng MCP từ trang web (có `Origin`), từ máy khác trong LAN, không có mã truy cập (AIP-T2)
+- [ ] 6.3 Tìm chuỗi khóa API trong thư mục cài đặt, nhật ký, crash report sau khi nhập khóa (AIP-T3)
+- [ ] 6.4 Test agent cố chèn trường `INCLUDEPICTURE` trỏ ra mạng bị từ chối (AIP-T5)
+
+## 7. IME, hiệu năng, tài liệu
+
+- [ ] 7.1 Chạy ma trận IME cho ô nhập của bảng trợ lý và ô sửa câu lệnh tác vụ
+- [ ] 7.2 Benchmark: mở bảng trợ lý, gom ngữ cảnh 80 trang, quét chữ ẩn 80 trang; đo độ trễ gõ khi đang stream (PLT-NFR-02)
+- [ ] 7.3 Cập nhật hướng dẫn người dùng tiếng Việt: kết nối mô hình, dùng bảng trợ lý, bật cổng MCP an toàn, cài gói tác vụ
+- [ ] 7.4 Chạy `openspec validate vietword-add-ai-plugin --strict`; nhờ BA archive sau Cổng 3 và sau khi change nền tảng `platform-ai-gateway` đã archive

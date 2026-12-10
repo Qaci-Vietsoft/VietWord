@@ -1,0 +1,72 @@
+# OpenSpec project config cho Spec Store "vietsoft-specs"
+# Tài liệu: 01-quy-trinh/02-huong-dan-openspec.md
+# Nhớ tắt telemetry trên máy: openspec config set telemetry.enabled false (hoặc OPENSPEC_TELEMETRY=0)
+
+schema: spec-driven
+
+context: |
+  Dự án: VietSoft (FPT), bộ 8 ứng dụng văn phòng tự chủ cho người Việt:
+  VietWord, VietCell, VietSlide, VietPDF, VietBrowser, VietMail, VietCalendar, VietNotion.
+  Người dùng đầu tiên: sinh viên FPT; sau đó học sinh, giảng viên, nhân viên văn phòng SME.
+
+  "Tự chủ" được đo bằng 5 trục: T1 mã nguồn, T2 dữ liệu tại Việt Nam, T3 vận hành/ngoại tuyến,
+  T4 định dạng mở, T5 AI (mặc định mô hình host trong nước, có PII Shield).
+
+  Công nghệ:
+  - VietWord: tự phát triển bằng Rust + egui (ADR-0013); chỉ đọc mã WordCraft để học cách làm,
+    không fork, không chép mã, không dùng tên của họ. Crate `vw-*` (VietWord), `vs-*` (dùng chung).
+    Phát triển test-driven: mỗi scenario trong spec là một test viết trước khi cài đặt.
+  - Cell/Slide/PDF: soft fork các app ArtCraft (GridCraft, DeckCraft, PdfCraft) theo ADR-0002,
+    Rust + egui/wgpu, cho tới khi có ADR riêng. Ưu tiên desktop Windows và macOS, phát hành qua Store của viện (ADR-0011);
+    bản web (WASM) và di động dời sang GA. Phần riêng của VietSoft nằm trong crate `vs-*`.
+  - Mail/Calendar/Notion: xây mới bằng Rust + egui trên craft-libs.
+  - Browser: Chromium fork theo lớp patch (kiểu brave-core).
+  - Máy chủ thư, lịch, danh bạ: Stalwart (JMAP, CalDAV, CardDAV).
+  - Cộng tác: thang L0–L3; L3 dùng CRDT Loro (VietNotion); L2 khóa theo đối tượng (VietSlide).
+  - Tiếng Việt dùng chung: `vs-text-vi` (NFC, gập dấu, collation ICU4X, tên người, đọc số, bảng mã cũ).
+  - AI (ADR-0012): plug-in, tắt mặc định. Người dùng tự đưa khóa API (Anthropic Messages hoặc chuẩn
+    OpenAI-compatible), dùng mô hình trên máy (Ollama, LM Studio), hoặc AI Gateway khi tổ chức cung cấp.
+    Không có "Đăng nhập bằng Claude.ai". Che PII trên máy trước khi gửi ra ngoài; tổ chức tắt được AI.
+    Nội dung tài liệu, trang web, thư là dữ liệu, không phải lệnh.
+  - Agent-ready: một cổng MCP "VietSoft" cho 8 app (`platform-mcp`); thay đổi của agent là đề xuất,
+    hành động nhạy cảm cần người xác nhận trong app. Bên trong mỗi app theo AR-01..AR-10
+    (00-dinh-huong/05-ai-native-va-agent-ready.md): ID ổn định, đọc gọn có giới hạn, kiểm tra trả dữ liệu,
+    lô lệnh nguyên tử có chạy thử, nội dung tài liệu là dữ liệu không tin cậy. Mẫu: capability `vietword-agent`.
+  - Chia sẻ khi chưa có bản web: bậc S0–S3 (`platform-sharing`), link mở thẳng app qua `vietsoft://`.
+  - Định danh: OIDC, tài khoản gốc VietSoft/F-Eco, liên kết Google/Microsoft/trường.
+
+  Quy ước mã: WRD, CEL, SLD, PDF, BRW, MAL, CAL, NTN, PLT.
+  Tính năng: <APP>-F<epic>.<số>; bảo mật: <APP>-SEC-<số>; phi chức năng: <APP>-NFR-<số>.
+  PRD của từng app: 03-ung-dung/<app>/PRD.md. ADR: 02-nen-tang-chung/adr/.
+  Với VietWord, mục "upstream đã có" trong design nghĩa là "bản tham khảo đã làm thế này" (ADR-0013).
+
+rules:
+  proposal:
+    - 'Viết tiếng Việt; giữ nguyên từ khóa và thuật ngữ kỹ thuật tiếng Anh khi cần.'
+    - 'Nêu rõ persona (P1–P5) và vấn đề của họ; liên kết tới mã tính năng trong PRD.'
+    - 'Nêu trục tự chủ (T1–T5) mà change đóng góp, hoặc ghi "không áp dụng".'
+    - 'Có mục "Ngoài phạm vi" và mục "Rủi ro".'
+    - 'Nếu change có AI, dữ liệu cá nhân hoặc ranh giới tin cậy mới, ghi "Cần threat model" và liên kết tệp threat model.'
+  specs:
+    - 'Requirement mô tả hành vi người dùng thấy được, không mô tả cách cài đặt.'
+    - 'Dùng SHALL/MUST cho bắt buộc, SHOULD cho khuyến nghị; phần còn lại viết tiếng Việt.'
+    - 'Tiêu đề requirement có mã tính năng trong ngoặc, ví dụ "(CEL-F3.4)".'
+    - 'Mỗi requirement có ít nhất 2 scenario: một trường hợp thành công, một trường hợp lỗi hoặc biên.'
+    - 'Scenario dùng **GIVEN** / **WHEN** / **THEN** / **AND**, mỗi bước một dòng gạch đầu dòng.'
+    - 'Tính năng nhập, hiển thị, tìm kiếm, sắp xếp chữ bắt buộc có scenario dữ liệu tiếng Việt có dấu.'
+    - 'Hiệu năng và giới hạn ghi số cụ thể (ví dụ "≤ 2 giây", "tối đa 10.000 mục").'
+    - 'Không viết requirement cấm một thư viện hay cách cài đặt; ràng buộc kỹ thuật đưa vào ADR.'
+    - 'Không ghi email hay thông tin cá nhân thật trong ví dụ; dùng dữ liệu giả.'
+    - 'Agent-ready (AR-01): tính năng đọc hoặc sửa tài liệu SHALL gọi được qua lớp lệnh mà agent dùng; nếu agent cần trỏ tới đối tượng mới (ví dụ chỉ mục, công thức), nêu dạng ID ổn định của đối tượng đó theo capability `<app>-agent`.'
+  design:
+    - 'Liên kết ADR liên quan; nếu quyết định mới có ảnh hưởng nhiều app, đề xuất ADR mới.'
+    - 'Nêu crate/module bị ảnh hưởng, phần nào nằm ở `vs-*`, phần nào đề xuất đóng góp upstream.'
+    - 'Có mục license cho mọi phụ thuộc mới (tên, license, tương thích với checklist L1–L7).'
+    - 'Có mục hiệu năng trên máy chuẩn (i5 thế hệ 10, RAM 8 GB, GPU tích hợp).'
+    - 'Nêu lệnh (command id) mới hoặc bị sửa, tham số, và lệnh đó có chạy được trong lô nguyên tử của agent không.'
+  tasks:
+    - 'Mỗi task nhỏ hơn 1 ngày công; nhóm theo thứ tự triển khai.'
+    - 'Có task viết test cho từng scenario trong delta spec.'
+    - 'Có task chạy ma trận IME khi change đụng tới ô nhập chữ.'
+    - 'Có task cập nhật tài liệu người dùng tiếng Việt khi hành vi thay đổi.'
+    - 'Có task test tính năng qua MCP (agent gọi lệnh, đọc lại bằng công cụ đọc gọn) khi change thêm hoặc sửa lệnh.'

@@ -1,0 +1,69 @@
+# Tasks: vietword-add-agent-ready-core
+
+> Mỗi task nhỏ hơn 1 ngày công. PIC: LamTHH; KhoaHLD review phần MCP. **Test-driven (ADR-0013):** task "Test …" làm trước task cài đặt cùng nhóm; test phải đỏ trước khi viết mã. Đánh dấu `[x]` khi xong, kèm link pull request. Số trong ngoặc là số scenario của requirement.
+
+## 1. Chuẩn bị
+
+- [ ] 1.1 Workspace Cargo với `vs-text-vi`, `vw-doc`, `vw-engine`, `vw-agent`; `#![forbid(unsafe_code)]`; kiểm tra phân tầng trong CI
+- [ ] 1.2 Đọc cách bản tham khảo giữ `w14:paraId` và XML chưa hiểu; ghi điều học được vào design D1 (không chép mã)
+- [ ] 1.3 Thêm 5 tệp vào corpus: báo cáo 80 trang 5 chương, tài liệu có chữ ẩn, tài liệu có bình luận giảng viên, tài liệu có `w14:paraId` trùng, tài liệu đã qua Word sửa
+- [ ] 1.4 Nhờ QA (người vận hành Word) ghi kết quả tham chiếu cho scenario "ID giữ qua lưu và mở lại bằng Microsoft Word"
+
+## 2. ID ổn định (WRD-F14.1)
+
+- [ ] 2.1 `vw-doc`: cấp ID khi tạo khối; `vw-docx`: đọc, ghi `w14:paraId` cho đoạn và hàng bảng, xử lý trùng (`id_remapped`)
+- [ ] 2.2 Giữ ID khi tách và gộp đoạn; proptest: chuỗi sửa ngẫu nhiên không làm hai đoạn trùng ID
+- [ ] 2.3 ID cho hình, chú thích cuối trang, bình luận theo bảng D3
+- [ ] 2.4 Tham số `target` nhận ID trong lệnh của lô; lỗi `stale_id`
+- [ ] 2.5 Test "Chèn đoạn phía trước không làm đổi ID", "ID đã bị xóa"
+- [ ] 2.6 Test "ID giữ qua lưu và mở lại bằng Microsoft Word" theo đặc tả QA ghi ở 1.4
+
+## 3. Đọc gọn và tìm (WRD-F14.2, WRD-F14.3)
+
+- [ ] 3.1 `outline`: tiêu đề, cấp, số chương, trang bắt đầu
+- [ ] 3.2 `read`: định dạng D4, ngân sách ký tự, con trỏ, `stale_cursor`
+- [ ] 3.3 Test các scenario của WRD-F14.2 (3)
+- [ ] 3.4 `search` dùng `vs-text-vi::fold`, đoạn trích, phân trang kết quả
+- [ ] 3.5 Test các scenario của WRD-F14.3 (2)
+
+## 4. Tự mô tả (WRD-F14.4)
+
+- [ ] 4.1 `descriptions/vi.toml`, `descriptions/en.toml` cho 6 công cụ mới và 40 lệnh dùng nhiều nhất
+- [ ] 4.2 Viết `docs/agent-guide.vi.md`, `docs/agent-guide.en.md`; nhúng thành tài nguyên MCP
+- [ ] 4.3 Lỗi `invalid_params` kèm gợi ý tên gần đúng
+- [ ] 4.4 Test các scenario của WRD-F14.4 (2)
+
+## 5. Kiểm tra dạng dữ liệu (WRD-F14.5)
+
+- [ ] 5.1 `page_count`, `heading_skip`, `missing_caption`, `toc_stale`
+- [ ] 5.2 `overflow` từ hộp bao của layout (trả lời câu [PIC] ở D6)
+- [ ] 5.3 `spelling` (số lượng, vị trí) từ bộ kiểm tra chính tả của VietWord
+- [ ] 5.4 `template_mismatch` với mẫu FPT (sau WRD-F9.1)
+- [ ] 5.5 Test các scenario của WRD-F14.5 (3)
+
+## 6. Đề xuất, lô nguyên tử, nội dung không tin cậy (WRD-F14.6, WRD-F14.7)
+
+- [ ] 6.1 `origin = Agent` trong `vw-engine::Session::run`; ghi thay đổi được theo dõi bắt buộc, không đổi trạng thái theo dõi của người dùng
+- [ ] 6.2 Lô nguyên tử: snapshot, khôi phục khi lỗi, một bước hoàn tác; `not_batchable`
+- [ ] 6.3 Chạy thử trên bản sao, so khối theo ID; đo chi phí bản sao 300 trang
+- [ ] 6.4 Test các scenario của WRD-F14.6 (3)
+- [ ] 6.5 Phát hiện chữ ẩn (ẩn, tương phản < 1,5:1, cỡ < 2pt); `hidden_blocks`; `annotations`
+- [ ] 6.6 Test các scenario của WRD-F14.7 (2); thêm 10 tài liệu injection vào bộ tài liệu chung của AIP-T1
+
+## 7. Nhật ký, giao diện tạm, MCP
+
+- [ ] 7.1 Nhật ký trong bộ nhớ, `word.agent.log`
+- [ ] 7.2 Pane "Hoạt động của agent" bằng egui có sẵn (tạm, chờ design system của viện)
+- [ ] 7.3 "Hoàn tác/Chấp nhận mọi thay đổi của phiên agent"
+- [ ] 7.4 Test các scenario của WRD-F14.8 (2)
+- [ ] 7.5 `vw-mcp`: máy chủ MCP qua stdio, gốc đọc/ghi bắt buộc, đăng ký các công cụ ở design D3; test hợp đồng JSON cho từng công cụ
+
+## 8. Đo, hiệu năng, tài liệu
+
+- [ ] 8.1 Bộ tác vụ agent chế độ replay với 20 tác vụ (dùng chung danh sách SPK-AI-01); chạy trong CI
+- [ ] 8.2 Bộ tác vụ agent với mô hình thật, chạy hằng tuần; ghi tỷ lệ thành công, token, số lần gọi
+- [ ] 8.3 Benchmark CI: dàn ý 300 trang, đọc 8.000 ký tự, tìm 300 trang, kiểm tra 80 trang
+- [ ] 8.4 Đo độ trễ gõ khi agent đang đọc (PLT-NFR-02)
+- [ ] 8.5 Chạy ma trận IME cho pane "Hoạt động của agent" (ô lọc nhật ký)
+- [ ] 8.6 Hướng dẫn người dùng tiếng Việt "Cho AI làm việc với VietWord": bật cổng, chọn thư mục, duyệt thay đổi của agent, hoàn tác cả phiên
+- [ ] 8.7 Chạy `openspec validate vietword-add-agent-ready-core --strict`; nhờ BA archive sau Cổng 3

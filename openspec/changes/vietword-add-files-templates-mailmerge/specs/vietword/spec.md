@@ -1,0 +1,122 @@
+## ADDED Requirements
+
+### Requirement: Trộn thư từ danh sách (WRD-F8.1)
+Hệ thống SHALL trộn thư từ nguồn CSV, .xlsx, .xls, .ods hoặc danh sách gõ tay, cho chèn trường trộn, lọc bản ghi, xem trước từng bản và xuất ra tài liệu mới, phong bì hoặc nhãn; trộn 200 bản ghi SHALL xong trong ≤ 60 giây trên máy chuẩn; khi mở tài liệu có nguồn dữ liệu bên ngoài, hệ thống SHALL hỏi trước khi kết nối và hiển thị đường dẫn đầy đủ (WRD-SEC-08).
+
+#### Scenario: Giấy mời từ danh sách Excel
+- **GIVEN** tệp .xlsx có 200 dòng với các cột HoTen, DonVi, ChucVu (dữ liệu giả, ví dụ "Trần Thị Hằng", "Phòng Đào tạo")
+- **WHEN** người dùng chèn trường HoTen, DonVi, ChucVu vào mẫu giấy mời và chọn trộn ra tài liệu mới
+- **THEN** tài liệu mới có 200 giấy mời, mỗi giấy một trang, họ tên và đơn vị hiển thị đủ dấu
+- **AND** thời gian trộn ≤ 60 giây trên máy chuẩn
+
+#### Scenario: CSV lưu bằng Windows-1258
+- **GIVEN** tệp CSV lưu bằng bảng mã Windows-1258 chứa "Trần Thị Hằng"
+- **WHEN** người dùng chọn tệp đó làm nguồn dữ liệu
+- **THEN** hộp thoại nhập đề xuất bảng mã Windows-1258
+- **AND** ô xem trước hiển thị "Trần Thị Hằng"
+
+#### Scenario: Nguồn dữ liệu trỏ tới ổ mạng
+- **GIVEN** tệp .docx trộn thư có nguồn dữ liệu `\\maychu\chung\danhsach.xlsx`
+- **WHEN** người dùng mở tệp
+- **THEN** hệ thống không thực hiện kết nối nào tới `\\maychu`
+- **AND** thanh thông báo hiển thị đường dẫn đầy đủ và hỏi "Kết nối nguồn dữ liệu này?"
+
+#### Scenario: Thiếu cột trong nguồn dữ liệu
+- **GIVEN** mẫu giấy mời dùng trường ChucVu
+- **WHEN** người dùng chọn nguồn dữ liệu mới không có cột ChucVu
+- **THEN** hệ thống liệt kê trường ChucVu là trường không khớp
+- **AND** cho người dùng ánh xạ trường đó sang một cột khác hoặc để trống trước khi trộn
+
+### Requirement: Mở và lưu các định dạng khác (WRD-F10.5)
+Hệ thống SHALL mở tệp .doc, .odt, .rtf, .html, .md, .txt, SHALL lưu được sang .odt, .rtf, .html, .md, .txt, và SHALL đăng ký với Windows và macOS là ứng dụng mở được các loại tệp này cùng .docx; trước khi lưu sang định dạng không chứa được một số nội dung, hệ thống SHALL nêu rõ nội dung sẽ mất; tệp văn bản thuần SHALL được đọc đúng tiếng Việt với UTF-8 (có hoặc không BOM) và UTF-16.
+
+#### Scenario: Mở tệp .doc cũ
+- **GIVEN** tệp .doc tạo bằng Word 2003, chứa bảng và chữ tiếng Việt Unicode
+- **WHEN** người dùng mở tệp, sửa một đoạn và chọn Lưu
+- **THEN** nội dung và bảng hiển thị đầy đủ, chữ có dấu đúng
+- **AND** vì VietWord không ghi định dạng .doc, hệ thống đề xuất lưu thành .docx cùng tên và giữ nguyên tệp .doc gốc
+
+#### Scenario: Lưu sang Markdown làm mất bình luận
+- **GIVEN** tài liệu có 3 bình luận và một số thay đổi được theo dõi
+- **WHEN** người dùng chọn lưu thành .md
+- **THEN** hộp thoại liệt kê "Bình luận (3)" và "Thay đổi được theo dõi" là nội dung sẽ không được lưu
+- **AND** tài liệu đang mở trong VietWord vẫn giữ nguyên bình luận và thay đổi được theo dõi
+
+#### Scenario: Tệp văn bản UTF-8 không BOM
+- **GIVEN** tệp .txt mã hóa UTF-8 không có BOM chứa "Hướng dẫn sử dụng phần mềm"
+- **WHEN** người dùng mở tệp
+- **THEN** tài liệu hiển thị đúng "Hướng dẫn sử dụng phần mềm", không có ký tự lạ
+
+#### Scenario: Bấm đúp tệp có tên tiếng Việt
+- **GIVEN** người dùng đã chọn VietWord làm ứng dụng mặc định cho .docx
+- **WHEN** người dùng bấm đúp tệp "Báo cáo nhóm 3.docx" trong File Explorer trên Windows hoặc Finder trên macOS
+- **THEN** tệp mở trong VietWord
+- **AND** tiêu đề cửa sổ và danh sách tệp gần đây hiển thị đúng "Báo cáo nhóm 3.docx"
+
+### Requirement: Xuất PDF/A để lưu trữ (WRD-F10.4)
+Hệ thống SHALL có tùy chọn xuất PDF/A-2b; tệp xuất SHALL đạt kiểm tra PDF/A-2b của một công cụ kiểm định độc lập, nhúng mọi phông đã dùng và giữ chữ tiếng Việt chọn và tìm được; khi tài liệu hoặc tùy chọn xuất không tương thích với PDF/A (mã hóa tệp, phông cấm nhúng), hệ thống SHALL báo trước khi xuất và nêu cách xử lý.
+
+#### Scenario: Công văn xuất PDF/A
+- **GIVEN** công văn tiếng Việt 3 trang
+- **WHEN** người dùng xuất PDF với tùy chọn PDF/A-2b
+- **THEN** công cụ kiểm định veraPDF báo tệp hợp lệ PDF/A-2b
+- **AND** tìm "Cộng hòa xã hội chủ nghĩa" trong một trình đọc PDF khác ra kết quả
+
+#### Scenario: Chọn đồng thời mật khẩu và PDF/A
+- **GIVEN** hộp thoại xuất PDF đang bật tùy chọn đặt mật khẩu mở tệp
+- **WHEN** người dùng chọn thêm PDF/A-2b
+- **THEN** hệ thống báo PDF/A không cho phép mã hóa và yêu cầu chọn một trong hai
+
+#### Scenario: Phông cấm nhúng
+- **GIVEN** tài liệu dùng một phông mà giấy phép phông cấm nhúng vào tệp
+- **WHEN** người dùng xuất PDF/A-2b
+- **THEN** hệ thống nêu tên phông đó và đề xuất thay bằng phông khác trước khi xuất
+- **AND** không tạo ra tệp PDF/A thiếu phông
+
+### Requirement: Thư viện mẫu văn bản thông dụng (WRD-F9.3)
+Màn hình Tệp › Mới SHALL có thư viện mẫu tiếng Việt chia theo nhóm (Học tập, Hành chính, Đơn từ, Thư, Việc làm), tối thiểu gồm báo cáo môn học, đơn xin nghỉ học, đơn xin việc, thư xin việc, sơ yếu lý lịch, thư cảm ơn, biên bản họp, có ô tìm kiếm không phân biệt dấu và dùng được khi không có mạng; người dùng SHALL lưu tài liệu của mình thành mẫu (.dotx) và thấy mẫu đó ở mục "Mẫu của tôi".
+
+#### Scenario: Tạo đơn xin nghỉ học
+- **GIVEN** người dùng ở màn hình Tệp › Mới
+- **WHEN** người dùng gõ "don nghi hoc" vào ô tìm kiếm
+- **THEN** mẫu "Đơn xin nghỉ học" xuất hiện trong kết quả
+- **WHEN** người dùng chọn mẫu đó
+- **THEN** tài liệu mới có quốc hiệu, tiêu ngữ và các chỗ cần điền (họ tên, lớp, lý do, thời gian nghỉ) được đánh dấu
+- **AND** tệp mẫu gốc không bị thay đổi
+
+#### Scenario: Lưu mẫu riêng
+- **GIVEN** người dùng đã định dạng xong "Biên bản họp nhóm"
+- **WHEN** người dùng chọn Lưu thành mẫu
+- **THEN** mẫu xuất hiện ở mục "Mẫu của tôi"
+- **AND** tài liệu tạo từ mẫu này được lưu thành tệp .docx mới, không ghi đè lên mẫu
+
+#### Scenario: Không có mạng
+- **GIVEN** máy không có kết nối mạng
+- **WHEN** người dùng mở Tệp › Mới và chọn mẫu "Thư xin việc"
+- **THEN** tài liệu mới được tạo bình thường từ mẫu đóng gói cùng ứng dụng
+
+## MODIFIED Requirements
+
+### Requirement: Trường đọc số thành chữ trong trộn thư (WRD-F8.2)
+Hệ thống SHALL cho phép định dạng một trường trộn thư dạng số thành chữ tiếng Việt, dùng chung quy tắc đọc số của `platform-vietnamese-text`, SHALL cho chọn cách đọc miền Bắc (linh, nghìn) hoặc miền Nam (lẻ, ngàn), và tài liệu trộn thư dùng trường này SHALL mở và trộn được bằng Microsoft Word mà không báo lỗi trường.
+
+#### Scenario: Giấy báo học phí
+- **GIVEN** nguồn dữ liệu có cột SoTien với giá trị 12500000
+- **WHEN** người dùng trộn thư với trường SoTien định dạng "bằng chữ, đơn vị đồng"
+- **THEN** văn bản kết quả có "Mười hai triệu năm trăm nghìn đồng"
+
+#### Scenario: Ô trống
+- **GIVEN** một dòng dữ liệu có SoTien trống
+- **WHEN** trộn thư
+- **THEN** trường hiển thị trống và báo cáo trộn thư liệt kê dòng đó
+
+#### Scenario: Cách đọc miền Nam
+- **GIVEN** nguồn dữ liệu có SoTien với giá trị 105000 và người dùng chọn cách đọc miền Nam
+- **WHEN** trộn thư với trường SoTien định dạng "bằng chữ, đơn vị đồng"
+- **THEN** văn bản kết quả có "Một trăm lẻ năm ngàn đồng"
+
+#### Scenario: Mở mẫu trộn bằng Word
+- **GIVEN** mẫu giấy báo học phí có trường số tiền bằng chữ, tạo bằng VietWord
+- **WHEN** mẫu được mở bằng Microsoft Word và người dùng trộn thư trong Word
+- **THEN** Word không hiện thông báo lỗi trường nào
+- **AND** trường số tiền bằng chữ để trống trong kết quả của Word, các trường khác trộn bình thường
