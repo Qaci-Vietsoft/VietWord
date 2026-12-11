@@ -6,7 +6,7 @@ use vw_doc::{TextFormat, VertAlign};
 
 use crate::CmdError;
 
-const NAMES: &str = "bold, italic, underline, strike, size, font, color, highlight, vert";
+const NAMES: &str = "bold, italic, underline, strike, size, font, color, highlight, vert, link";
 
 /// A change to a [`TextFormat`].
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -20,6 +20,7 @@ pub struct FormatPatch {
     color: Option<Option<[u8; 3]>>,
     highlight: Option<Option<[u8; 3]>>,
     vert: Option<Option<VertAlign>>,
+    link: Option<Option<String>>,
 }
 
 fn invalid(msg: String) -> CmdError {
@@ -43,6 +44,17 @@ fn field<T>(
 }
 
 /// Parses `#RRGGBB`.
+/// A link address the app may open: a web page or an e-mail address, nothing that runs.
+pub(crate) fn valid_link(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    let scheme = ["http://", "https://", "mailto:"]
+        .iter()
+        .find(|p| lower.starts_with(*p));
+    scheme.is_some_and(|p| s.len() > p.len())
+        && s.len() <= 2048
+        && !s.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
 pub(crate) fn parse_color(s: &str) -> Option<[u8; 3]> {
     let hex = s.strip_prefix('#')?;
     if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -107,6 +119,12 @@ impl FormatPatch {
                 },
                 "\"baseline\", \"super\", \"sub\"",
             )?,
+            link: field(
+                obj,
+                "link",
+                |v| v.as_str().filter(|s| valid_link(s)).map(str::to_owned),
+                "địa chỉ bắt đầu bằng http://, https:// hoặc mailto:",
+            )?,
         })
     }
 
@@ -125,5 +143,6 @@ impl FormatPatch {
         set(&mut f.color, &self.color);
         set(&mut f.highlight, &self.highlight);
         set(&mut f.vert, &self.vert);
+        set(&mut f.link, &self.link);
     }
 }

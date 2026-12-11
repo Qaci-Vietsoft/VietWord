@@ -186,6 +186,8 @@ fn tables_grow_and_shrink_by_commands_on_a_cell() {
     assert_eq!(the_table(&s).cols(), 4);
     assert_eq!(s.doc().cell_of(cell).map(|(_, r, c)| (r, c)), Some((0, 1)));
     run(&mut s, "table.delete_col", json!({"target": c}));
+    // That column held the cell; carry on from one that is still there.
+    let c = r(&s, the_table(&s).rows()[0][0].paragraphs()[0].id());
     run(&mut s, "table.delete_row", json!({"target": c}));
     assert_eq!((the_table(&s).rows().len(), the_table(&s).cols()), (2, 3));
     run(&mut s, "table.delete", json!({"target": tref}));
@@ -419,7 +421,7 @@ fn with_tracking_on_deleting_marks_the_text_and_review_decides() {
     run(
         &mut s,
         "text.format",
-        json!({"target": a, "start": 0, "end": 3, "format": {"bold": true}}),
+        json!({"target": a, "start": 0, "end": "Kết".len(), "format": {"bold": true}}),
     );
     run(&mut s, "review.accept", json!({"target": a}));
     assert_eq!(texts(&s), ["Kết quả tốt.", "Đoạn hai bị xóa."]);

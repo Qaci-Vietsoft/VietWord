@@ -217,7 +217,21 @@ fn every_command_describes_itself_in_vietnamese_and_english() {
             "{}",
             c.id
         );
-        assert!(c.params.iter().any(|p| p.required) || c.params.is_empty());
+        // Settings commands (page.setup, review.accept…) take only optional parameters; what
+        // matters to an agent is that each parameter is named once and typed.
+        let mut names: Vec<&str> = c.params.iter().map(|p| p.name).collect();
+        names.sort_unstable();
+        let n = names.len();
+        names.dedup();
+        assert_eq!(names.len(), n, "{}: a parameter named twice", c.id);
+        assert!(c.params.iter().all(|p| !p.name.is_empty()), "{}", c.id);
+        if c.params.iter().any(|p| p.name == "target") && !c.id.starts_with("review.") {
+            assert!(
+                c.params.iter().any(|p| p.name == "target" && p.required),
+                "{}: an edit names its target",
+                c.id
+            );
+        }
     }
 }
 

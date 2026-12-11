@@ -2,7 +2,7 @@
 //! records a tracked change when asked to, and reports what it changed.
 
 use serde_json::{Map, Value, json};
-use vw_doc::{Align, Document, ListKind, ParaProps, Revision, RevisionKind, TextFormat};
+use vw_doc::{Align, BlockId, Document, ListKind, ParaProps, Revision, RevisionKind, TextFormat};
 
 use crate::format::FormatPatch;
 
@@ -15,7 +15,7 @@ pub(crate) struct Track {
     pub agent_session: Option<u64>,
 }
 
-const fn param(name: &'static str, kind: ParamKind, required: bool) -> ParamSpec {
+pub(crate) const fn param(name: &'static str, kind: ParamKind, required: bool) -> ParamSpec {
     ParamSpec {
         name,
         kind,
@@ -24,6 +24,12 @@ const fn param(name: &'static str, kind: ParamKind, required: bool) -> ParamSpec
 }
 
 pub(crate) fn all() -> Vec<CommandInfo> {
+    let mut all = core();
+    all.extend(crate::tabs::infos());
+    all
+}
+
+fn core() -> Vec<CommandInfo> {
     vec![
         CommandInfo {
             id: "para.set_style",
@@ -49,8 +55,8 @@ pub(crate) fn all() -> Vec<CommandInfo> {
         },
         CommandInfo {
             id: "text.delete",
-            description_vi: "Xóa chữ trong đoạn, từ byte `start` tới `end`.",
-            description_en: "Delete text in a paragraph from byte `start` to `end`.",
+            description_vi: "Xóa chữ trong đoạn, từ byte `start` tới `end`. Khi theo dõi thay đổi, chữ được đánh dấu xóa và giữ lại tới khi duyệt.",
+            description_en: "Delete text in a paragraph from byte `start` to `end`. While tracking, the text is marked deleted and stays until reviewed.",
             params: vec![
                 param("target", ParamKind::Target, true),
                 param("start", ParamKind::Integer, true),
@@ -60,8 +66,8 @@ pub(crate) fn all() -> Vec<CommandInfo> {
         },
         CommandInfo {
             id: "text.format",
-            description_vi: "Định dạng chữ từ byte `start` tới `end`: bold, italic, underline, strike, size, font, color, highlight, vert; null là bỏ. `clear` xóa mọi định dạng trước.",
-            description_en: "Format text from byte `start` to `end`: bold, italic, underline, strike, size, font, color, highlight, vert; null removes one. `clear` removes all first.",
+            description_vi: "Định dạng chữ từ byte `start` tới `end`: bold, italic, underline, strike, size, font, color, highlight, vert, link; null là bỏ. `clear` xóa mọi định dạng trước.",
+            description_en: "Format text from byte `start` to `end`: bold, italic, underline, strike, size, font, color, highlight, vert, link; null removes one. `clear` removes all first.",
             params: vec![
                 param("target", ParamKind::Target, true),
                 param("start", ParamKind::Integer, true),
@@ -90,21 +96,24 @@ pub(crate) fn all() -> Vec<CommandInfo> {
         },
         CommandInfo {
             id: "para.set_props",
-            description_vi: "Đặt thuộc tính đoạn: align (left, center, right, justify), list (bullet, number, null), indent (0–8), line_spacing (0,5–5).",
-            description_en: "Set paragraph properties: align (left, center, right, justify), list (bullet, number, null), indent (0–8), line_spacing (0.5–5).",
+            description_vi: "Đặt thuộc tính đoạn: align (left, center, right, justify), list (bullet, number, null), indent (0–8), line_spacing (0,5–5), page_break_before, space_before và space_after (0–1584 pt).",
+            description_en: "Set paragraph properties: align (left, center, right, justify), list (bullet, number, null), indent (0–8), line_spacing (0.5–5), page_break_before, space_before and space_after (0–1584 pt).",
             params: vec![
                 param("target", ParamKind::Target, true),
                 param("align", ParamKind::String, false),
                 param("list", ParamKind::OptionalString, false),
                 param("indent", ParamKind::Integer, false),
                 param("line_spacing", ParamKind::Number, false),
+                param("page_break_before", ParamKind::Bool, false),
+                param("space_before", ParamKind::Number, false),
+                param("space_after", ParamKind::Number, false),
             ],
             batchable: true,
         },
         CommandInfo {
             id: "para.delete",
-            description_vi: "Xóa một đoạn. Agent chưa dùng được vì chưa ghi được thành thay đổi được theo dõi.",
-            description_en: "Delete a paragraph. Not yet available to agents: it can't be recorded as a tracked change yet.",
+            description_vi: "Xóa một đoạn; khi theo dõi thay đổi, chữ của đoạn được đánh dấu xóa. Agent chưa dùng được.",
+            description_en: "Delete a paragraph; while tracking, its text is marked deleted. Not yet available to agents.",
             params: vec![param("target", ParamKind::Target, true)],
             batchable: true,
         },
@@ -146,11 +155,15 @@ pub(crate) fn execute(
     params: &Value,
     track: Option<&Track>,
     origin: &Origin,
+    user: &str,
 ) -> Result<Vec<Change>, CmdError> {
     let spec = info(command)?;
     let p = check(params, &spec.params)?;
     if let "agent.session.reject" | "agent.session.accept" = command {
         return review_session(doc, command, p, origin);
+    }
+    if let Some(done) = crate::tabs::execute(doc, command, p, track, origin, user) {
+        return done;
     }
     let id = target(p, "target")?;
     let reference = doc.reference(id)?;
@@ -218,10 +231,10 @@ pub(crate) fn execute(
                         .into(),
                 ));
             }
-            if track.is_some() {
-                return Err(CmdError::Unsupported(
-                    "Chưa xóa đoạn được khi đang theo dõi thay đổi.".into(),
-                ));
+            if let Some(t) = track {
+                let old = doc.paragraph(id)?.text().to_owned();
+                tracked_delete(doc, id, 0, old.len(), t)?;
+                return text_change(doc, reference, old);
             }
             doc.remove(id)?;
             Ok(vec![Change {
@@ -232,14 +245,16 @@ pub(crate) fn execute(
             }])
         }
         "text.delete" => {
-            untracked_only(command, origin, track)?;
             let (start, end) = (index(p, "start")?, index(p, "end")?);
             let old = doc.paragraph(id)?.text().to_owned();
-            doc.delete_text(id, start, end)?;
+            match track {
+                Some(t) => tracked_delete(doc, id, start, end, t)?,
+                None => doc.delete_text(id, start, end)?,
+            }
             Ok(text_change(doc, reference, old)?)
         }
         "text.format" => {
-            untracked_only(command, origin, track)?;
+            refuse_agents(command, origin)?;
             let (start, end) = (index(p, "start")?, index(p, "end")?);
             let patch = match p.get("format") {
                 Some(f) => FormatPatch::parse(f)?,
@@ -260,7 +275,7 @@ pub(crate) fn execute(
             }])
         }
         "para.split" => {
-            untracked_only(command, origin, track)?;
+            refuse_agents(command, origin)?;
             let new = doc.split_paragraph(id, index(p, "at")?)?;
             Ok(vec![Change {
                 target: doc.reference(new)?,
@@ -270,13 +285,13 @@ pub(crate) fn execute(
             }])
         }
         "para.merge_next" => {
-            untracked_only(command, origin, track)?;
+            refuse_agents(command, origin)?;
             let old = doc.paragraph(id)?.text().to_owned();
             doc.merge_with_next(id)?;
             Ok(text_change(doc, reference, old)?)
         }
         "para.set_props" => {
-            untracked_only(command, origin, track)?;
+            refuse_agents(command, origin)?;
             let mut props = doc.paragraph(id)?.props().clone();
             apply_props(&mut props, p)?;
             let old = doc.set_props(id, props.clone())?;
@@ -294,23 +309,80 @@ pub(crate) fn execute(
     }
 }
 
-/// Refuses an edit that cannot be recorded as a tracked change yet: to agents always, to the
-/// person while tracking is on.
-fn untracked_only(command: &str, origin: &Origin, track: Option<&Track>) -> Result<(), CmdError> {
+/// Refuses agents an edit that cannot be recorded as a tracked change yet (AR-05). The person
+/// may run it while tracking: it applies directly, like formatting does today.
+pub(crate) fn refuse_agents(command: &str, origin: &Origin) -> Result<(), CmdError> {
     if matches!(origin, Origin::Agent { .. }) {
         return Err(CmdError::Unsupported(format!(
             "Agent chưa dùng được lệnh '{command}': thay đổi này chưa ghi được thành thay đổi được theo dõi."
         )));
     }
-    if track.is_some() {
-        return Err(CmdError::Unsupported(format!(
-            "Chưa chạy được lệnh '{command}' khi đang theo dõi thay đổi."
-        )));
+    Ok(())
+}
+
+/// Deletes bytes `start..end` as a tracked change: text the same author inserted under
+/// tracking goes at once; the rest is marked deleted and stays until reviewed.
+fn tracked_delete(
+    doc: &mut Document,
+    id: BlockId,
+    start: usize,
+    end: usize,
+    t: &Track,
+) -> Result<(), CmdError> {
+    let p = doc.paragraph(id)?;
+    let text = p.text();
+    if start > end
+        || end > text.len()
+        || !text.is_char_boundary(start)
+        || !text.is_char_boundary(end)
+    {
+        return Err(vw_doc::DocError::NotACharBoundary.into());
+    }
+    let mine = |r: &Revision| r.author == t.author && r.agent_session == t.agent_session;
+    let own: Vec<(usize, usize)> = p
+        .revisions()
+        .iter()
+        .filter(|r| mine(r))
+        .filter_map(|r| match r.kind {
+            RevisionKind::Insert { start, end } => Some((start, end)),
+            _ => None,
+        })
+        .collect();
+    let marked: Vec<(usize, usize)> = p
+        .revisions()
+        .iter()
+        .filter_map(|r| match r.kind {
+            RevisionKind::Delete { start, end } => Some((start, end)),
+            _ => None,
+        })
+        .collect();
+    let mut points = vec![start, end];
+    for &(a, b) in own.iter().chain(&marked) {
+        points.extend([a, b].into_iter().filter(|x| start < *x && *x < end));
+    }
+    points.sort_unstable();
+    points.dedup();
+    // Right to left, so the positions still to handle do not move.
+    for w in points.windows(2).rev() {
+        let (a, b) = (w[0], w[1]);
+        let inside = |ranges: &[(usize, usize)]| ranges.iter().any(|&(s, e)| s <= a && b <= e);
+        if inside(&own) {
+            doc.delete_text(id, a, b)?;
+        } else if !inside(&marked) {
+            doc.add_revision(
+                id,
+                Revision {
+                    kind: RevisionKind::Delete { start: a, end: b },
+                    author: t.author.clone(),
+                    agent_session: t.agent_session,
+                },
+            )?;
+        }
     }
     Ok(())
 }
 
-fn index(p: &Map<String, Value>, name: &str) -> Result<usize, CmdError> {
+pub(crate) fn index(p: &Map<String, Value>, name: &str) -> Result<usize, CmdError> {
     p.get(name)
         .and_then(Value::as_u64)
         .and_then(|n| usize::try_from(n).ok())
@@ -362,6 +434,20 @@ fn apply_props(props: &mut ParaProps, p: &Map<String, Value>) -> Result<(), CmdE
         }
         props.line_spacing = Some(s as f32);
     }
+    if let Some(b) = p.get("page_break_before").and_then(Value::as_bool) {
+        props.page_break_before = b;
+    }
+    for (name, slot) in [
+        ("space_before", &mut props.space_before),
+        ("space_after", &mut props.space_after),
+    ] {
+        if let Some(s) = p.get(name).and_then(Value::as_f64) {
+            if !(0.0..=1584.0).contains(&s) {
+                return Err(bad(&format!("Tham số '{name}' phải từ 0 đến 1584 pt.")));
+            }
+            *slot = Some(s as f32);
+        }
+    }
     Ok(())
 }
 
@@ -376,7 +462,11 @@ fn props_json(p: &ParaProps) -> Value {
         ListKind::Bullet => "bullet",
         ListKind::Number => "number",
     });
-    json!({"align": align, "list": list, "indent": p.indent, "line_spacing": p.line_spacing})
+    json!({
+        "align": align, "list": list, "indent": p.indent, "line_spacing": p.line_spacing,
+        "page_break_before": p.page_break_before,
+        "space_before": p.space_before, "space_after": p.space_after,
+    })
 }
 
 /// Accepts or rejects every tracked change of one agent session, as the person decides
@@ -400,17 +490,5 @@ fn review_session(
     } else {
         doc.accept_revisions(pick);
     }
-    let mut changes = Vec::new();
-    for now in doc.paragraphs() {
-        let old = before.paragraph(now.id())?.revisions().len();
-        if old != now.revisions().len() {
-            changes.push(Change {
-                target: doc.reference(now.id())?,
-                property: "tracked_changes".into(),
-                old: json!(old),
-                new: json!(now.revisions().len()),
-            });
-        }
-    }
-    Ok(changes)
+    crate::tabs::revision_changes(&before, doc)
 }

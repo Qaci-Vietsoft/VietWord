@@ -1048,8 +1048,18 @@ impl Document {
     /// Undoes the tracked changes `pick` selects (latest first) and drops their marks. Text
     /// others typed, even inside an inserted range, stays. Returns how many were undone.
     pub fn reject_revisions(&mut self, pick: impl Fn(&Revision) -> bool) -> usize {
+        let ids = self.all_ids();
+        self.reject_revisions_in(&ids, pick)
+    }
+
+    /// [`Document::reject_revisions`] for some paragraphs only.
+    pub fn reject_revisions_in(
+        &mut self,
+        ids: &[BlockId],
+        pick: impl Fn(&Revision) -> bool,
+    ) -> usize {
         let mut n = 0;
-        for id in self.all_ids() {
+        for &id in ids {
             while let Ok(p) = self.para_mut(id) {
                 let Some(k) = p.revisions.iter().rposition(&pick) else {
                     break;
@@ -1078,8 +1088,18 @@ impl Document {
     /// Keeps the tracked changes `pick` selects and drops their marks; an accepted deletion
     /// removes its text. Returns how many.
     pub fn accept_revisions(&mut self, pick: impl Fn(&Revision) -> bool) -> usize {
+        let ids = self.all_ids();
+        self.accept_revisions_in(&ids, pick)
+    }
+
+    /// [`Document::accept_revisions`] for some paragraphs only.
+    pub fn accept_revisions_in(
+        &mut self,
+        ids: &[BlockId],
+        pick: impl Fn(&Revision) -> bool,
+    ) -> usize {
         let mut n = 0;
-        for id in self.all_ids() {
+        for &id in ids {
             while let Ok(p) = self.para_mut(id) {
                 let Some(k) = p.revisions.iter().rposition(&pick) else {
                     break;

@@ -10,6 +10,8 @@ mod commands;
 mod format;
 pub use format::FormatPatch;
 mod params;
+mod tabs;
+pub use tabs::TOC_TITLE_STYLE;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -220,6 +222,18 @@ impl Session {
         self.tracking = on;
     }
 
+    /// The name the person's tracked changes and comments carry.
+    pub fn user_name(&self) -> &str {
+        &self.user_name
+    }
+
+    pub fn set_user_name(&mut self, name: &str) {
+        let name = name.trim();
+        if !name.is_empty() {
+            self.user_name = name.to_owned();
+        }
+    }
+
     /// Whether the document changed since it was opened.
     pub fn is_dirty(&self) -> bool {
         self.dirty
@@ -348,7 +362,14 @@ impl Session {
     ) -> Result<Value, CmdError> {
         let track = self.track(origin);
         let before = self.doc.clone();
-        let done = commands::execute(&mut self.doc, command, params, track.as_ref(), origin);
+        let done = commands::execute(
+            &mut self.doc,
+            command,
+            params,
+            track.as_ref(),
+            origin,
+            &self.user_name,
+        );
         let (changes, outcome) = match &done {
             Ok(changes) => (changes.as_slice(), "ok"),
             Err(e) => (&[][..], e.code()),
@@ -395,6 +416,7 @@ impl Session {
                     &call.params,
                     track.as_ref(),
                     origin,
+                    &self.user_name,
                 )
             });
             match done {
