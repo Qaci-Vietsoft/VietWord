@@ -530,12 +530,12 @@ fn paragraph_props_are_a_command_with_checked_values() {
 }
 
 // These edits cannot be recorded as tracked changes yet, so agents may not make them (AR-05).
+// Deleting text can (a tracked deletion, tabs::an_agents_deletion_is_tracked_and_keeps_the_text).
 #[test]
 fn edits_that_cannot_be_tracked_are_refused_to_agents() {
     let (mut s, id) = one_para("Văn bản");
     let r = reference(&s, id);
     for (command, params) in [
-        ("text.delete", json!({"target": r, "start": 0, "end": 1})),
         (
             "text.format",
             json!({"target": r, "start": 0, "end": 1, "format": {"bold": true}}),
@@ -606,3 +606,5 @@ fn saving_clears_the_dirty_mark_until_the_next_edit() {
         "undo after a save changes the file's content again"
     );
 }
+
+mod tabs;

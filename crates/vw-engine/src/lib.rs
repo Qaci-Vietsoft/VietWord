@@ -4,6 +4,8 @@
 //! agent can do whatever a person can (AR-01). Each call carries an [`Origin`]: changes from an
 //! agent are always tracked, under "AI (<agent>)" (WRD-F14.6, AR-05).
 
+mod base64;
+pub use base64::{decode_base64, encode_base64};
 mod commands;
 mod format;
 pub use format::FormatPatch;
