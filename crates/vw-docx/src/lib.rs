@@ -2,12 +2,14 @@
 //!
 //! Paragraph ids come from `w14:paraId`, so an id an agent saw survives a save and reopen
 //! (WRD-F14.1). A taken or out-of-range id gets a new one and is reported in
-//! [`Loaded::remapped`]. Paragraphs, their style and properties (alignment, lists, indent, line
-//! spacing) and character formatting are read and written. Anything else is not kept yet: that
-//! comes with the pass-through work (task 2.1).
+//! [`Loaded::remapped`]. Read and written: paragraphs with their style and properties
+//! (alignment, lists, indent, spacing, page breaks), character formatting and links, tables,
+//! inline PNG and JPEG images, page size and margins, header and footer with page numbers,
+//! tracked insertions and deletions, comments, footnotes, the table of contents and captions.
+//! Anything else is not kept yet: that comes with the pass-through work (task 2.1).
 //!
-//! Elements are matched by the prefixes Word writes (`w:`, `w14:`). Paragraphs inside tables
-//! are read as body paragraphs until tables are modelled.
+//! Elements are matched by the prefixes Word writes (`w:`, `w14:`, `r:`, `wp:`, `a:`). A table
+//! inside a table cell is read as paragraphs of that cell.
 
 mod read;
 mod write;
@@ -22,6 +24,7 @@ pub use write::{BUILTIN_STYLES, BuiltinStyle, DEFAULT_FONT, DEFAULT_SIZE_PT};
 /// The main part of a .docx.
 const DOCUMENT: &str = "word/document.xml";
 const NUMBERING: &str = "word/numbering.xml";
+const DOCUMENT_RELS: &str = "word/_rels/document.xml.rels";
 /// No part is read past this size (a zip bomb would otherwise fill memory).
 const MAX_PART_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -67,11 +70,66 @@ impl DocxError {
 pub fn read(bytes: &[u8]) -> Result<Loaded, DocxError> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| DocxError::NotDocx)?;
     let document = part(&mut zip, DOCUMENT)?.ok_or(DocxError::NotDocx)?;
-    let lists = match part(&mut zip, NUMBERING)? {
-        Some(xml) => read::numbering(&xml)?,
-        None => Default::default(),
+    let mut parts = read::Parts::default();
+    if let Some(xml) = part(&mut zip, NUMBERING)? {
+        parts.lists = read::numbering(&xml)?;
+    }
+    let rels = match part(&mut zip, DOCUMENT_RELS)? {
+        Some(xml) => read::rels(&xml)?,
+        None => Vec::new(),
     };
-    read::document(&document, &lists)
+    for r in rels {
+        let name = resolve(&r.target);
+        match r.kind.as_str() {
+            "hyperlink" => {
+                parts.links.insert(r.id, r.target);
+            }
+            "image" => {
+                if let Some(bytes) = part_bytes(&mut zip, &name)? {
+                    parts.media.insert(r.id, bytes);
+                }
+            }
+            "header" | "footer" => {
+                if let Some(xml) = part(&mut zip, &name)? {
+                    parts.headers.insert(r.id, read::header(&xml)?);
+                }
+            }
+            "footnotes" => {
+                if let Some(xml) = part(&mut zip, &name)? {
+                    parts.notes = read::annotations(&xml, "w:footnote")?
+                        .into_iter()
+                        .map(|(id, (_, text))| (id, text))
+                        .collect();
+                }
+            }
+            "comments" => {
+                if let Some(xml) = part(&mut zip, &name)? {
+                    parts.comments = read::annotations(&xml, "w:comment")?;
+                }
+            }
+            _ => {}
+        }
+    }
+    read::document(&document, &parts)
+}
+
+/// The part a relationship of the main part points at, as a name in the package.
+fn resolve(target: &str) -> String {
+    let joined = match target.strip_prefix('/') {
+        Some(abs) => abs.to_owned(),
+        None => format!("word/{target}"),
+    };
+    let mut out: Vec<&str> = Vec::new();
+    for seg in joined.split('/') {
+        match seg {
+            ".." => {
+                out.pop();
+            }
+            "." | "" => {}
+            s => out.push(s),
+        }
+    }
+    out.join("/")
 }
 
 /// What the writer cannot work out from the document alone.
@@ -89,12 +147,14 @@ pub fn write(doc: &Document) -> Result<Vec<u8>, DocxError> {
 
 /// [`write`], with page numbers for the table of contents.
 pub fn write_with(doc: &Document, options: &WriteOptions) -> Result<Vec<u8>, DocxError> {
-    let _ = options;
-    write::package(doc)
+    write::package(doc, options)
 }
 
-/// A part's text, or None when the package has no such part.
-fn part(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Option<String>, DocxError> {
+/// A part's bytes, or None when the package has no such part.
+fn part_bytes(
+    zip: &mut zip::ZipArchive<Cursor<&[u8]>>,
+    name: &str,
+) -> Result<Option<Vec<u8>>, DocxError> {
     let Ok(file) = zip.by_name(name) else {
         return Ok(None);
     };
@@ -105,7 +165,15 @@ fn part(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Option<S
     if raw.len() as u64 > MAX_PART_BYTES {
         return Err(DocxError::BadXml("phần nội dung quá lớn".into()));
     }
-    String::from_utf8(raw)
-        .map(Some)
-        .map_err(|_| DocxError::BadXml("không phải UTF-8".into()))
+    Ok(Some(raw))
+}
+
+/// A part's text, or None when the package has no such part.
+fn part(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Option<String>, DocxError> {
+    match part_bytes(zip, name)? {
+        Some(raw) => String::from_utf8(raw)
+            .map(Some)
+            .map_err(|_| DocxError::BadXml("không phải UTF-8".into())),
+        None => Ok(None),
+    }
 }
