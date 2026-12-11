@@ -985,3 +985,62 @@ fn one(key: &str, value: Value) -> Map<String, Value> {
     m.insert(key.to_owned(), value);
     m
 }
+
+/// Counts for the word count dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct WordStats {
+    pub words: usize,
+    pub chars: usize,
+    pub chars_no_spaces: usize,
+    pub paragraphs: usize,
+}
+
+pub fn word_stats(_doc: &Document) -> WordStats {
+    WordStats::default()
+}
+
+fn todo() -> CmdError {
+    CmdError::Unsupported("Chưa có.".into())
+}
+
+impl Editor {
+    pub fn page_break(&mut self, _s: &mut Session) -> Result<(), CmdError> {
+        Err(todo())
+    }
+    pub fn insert_table(&mut self, _s: &mut Session, _r: usize, _c: usize) -> Result<(), CmdError> {
+        Err(todo())
+    }
+    pub fn next_cell(&mut self, _s: &mut Session, _back: bool) -> Result<(), CmdError> {
+        Err(todo())
+    }
+    pub fn accept_all(&mut self, _s: &mut Session) -> Result<(), CmdError> {
+        Err(todo())
+    }
+    pub fn insert_image(&mut self, _s: &mut Session, _b: &[u8]) -> Result<(), CmdError> {
+        Err(todo())
+    }
+    pub fn set_link(&mut self, _s: &mut Session, _u: &str, _t: &str) -> Result<(), CmdError> {
+        Err(todo())
+    }
+    pub fn link_at(&self, _d: &Document) -> Option<String> {
+        None
+    }
+    pub fn insert_note(&mut self, _s: &mut Session, _t: &str) -> Result<(), CmdError> {
+        Err(todo())
+    }
+    pub fn add_comment(&mut self, _s: &mut Session, _t: &str) -> Result<(), CmdError> {
+        Err(todo())
+    }
+    pub fn comment_at(&self, _d: &Document) -> Option<u32> {
+        None
+    }
+    pub fn delete_comment(&mut self, _s: &mut Session) -> Result<(), CmdError> {
+        Err(todo())
+    }
+    pub fn insert_toc(&mut self, _s: &mut Session) -> Result<(), CmdError> {
+        Err(todo())
+    }
+    pub fn insert_caption(&mut self, _s: &mut Session, _l: &str, _t: &str) -> Result<(), CmdError> {
+        Err(todo())
+    }
+}
