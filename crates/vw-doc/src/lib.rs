@@ -1035,8 +1035,23 @@ impl Document {
     }
 
     /// Records a tracked change on a paragraph.
+    /// An insert that touches an insert by the same author and session grows it instead, so
+    /// letters typed one by one make one change.
     pub fn add_revision(&mut self, id: BlockId, revision: Revision) -> Result<(), DocError> {
-        self.para_mut(id)?.revisions.push(revision);
+        let p = self.para_mut(id)?;
+        if let RevisionKind::Insert { start, end } = revision.kind {
+            let joined = p.revisions.iter_mut().find(|r| {
+                r.author == revision.author
+                    && r.agent_session == revision.agent_session
+                    && matches!(r.kind, RevisionKind::Insert { start: s, end: e } if e == start || s == end)
+            });
+            if let Some(RevisionKind::Insert { start: s, end: e }) = joined.map(|r| &mut r.kind) {
+                *s = (*s).min(start);
+                *e = (*e).max(end);
+                return Ok(());
+            }
+        }
+        p.revisions.push(revision);
         Ok(())
     }
 
