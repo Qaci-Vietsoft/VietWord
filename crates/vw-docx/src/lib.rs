@@ -12,6 +12,7 @@
 mod read;
 mod write;
 
+use std::collections::HashMap;
 use std::io::{Cursor, Read};
 
 use vw_doc::{BlockId, Document};
@@ -73,8 +74,22 @@ pub fn read(bytes: &[u8]) -> Result<Loaded, DocxError> {
     read::document(&document, &lists)
 }
 
+/// What the writer cannot work out from the document alone.
+#[derive(Debug, Clone, Default)]
+pub struct WriteOptions {
+    /// The page each heading starts on, as laid out on screen: written into the table of
+    /// contents so it reads right before Word updates its fields.
+    pub heading_pages: HashMap<BlockId, u32>,
+}
+
 /// Writes a .docx file Word can open.
 pub fn write(doc: &Document) -> Result<Vec<u8>, DocxError> {
+    write_with(doc, &WriteOptions::default())
+}
+
+/// [`write`], with page numbers for the table of contents.
+pub fn write_with(doc: &Document, options: &WriteOptions) -> Result<Vec<u8>, DocxError> {
+    let _ = options;
     write::package(doc)
 }
 

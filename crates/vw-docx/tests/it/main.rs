@@ -343,3 +343,4 @@ fn the_written_package_has_styles_and_numbering_word_needs() {
     let types = part("[Content_Types].xml");
     assert!(types.contains("/word/styles.xml") && types.contains("/word/numbering.xml"));
 }
+mod objects;
