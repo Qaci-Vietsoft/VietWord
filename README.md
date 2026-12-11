@@ -26,13 +26,24 @@ Cần Rust 1.95 trở lên ([rustup.rs](https://rustup.rs)). Trên Windows:
 ```powershell
 git clone https://github.com/Qaci-Vietsoft/VietWord.git
 cd VietWord
-git switch feat/app-shell
 cargo run --release -p vw-app
 ```
 
 Lần đầu biên dịch mất vài phút. Mở sẵn một tệp: `cargo run --release -p vw-app -- "D:\tai-lieu.docx"`. Tệp chạy được nằm ở `target\release\vietword.exe`.
 
-Bản hiện tại có thẻ Tệp (mới, mở, lưu, lưu thành .docx, thoát có hỏi lưu), Trang chủ (hoàn tác, bộ nhớ tạm, sao định dạng, phông, cỡ, đậm, nghiêng, gạch chân, gạch ngang, chỉ số trên/dưới, màu chữ, tô sáng, xóa định dạng, danh sách, thụt lề, căn lề, giãn dòng, kiểu đoạn, tìm, thay thế, chọn tất cả) và Xem (thu phóng). Các thẻ khác đang làm.
+Các thẻ của bản hiện tại:
+
+| Thẻ | Làm được |
+|---|---|
+| Tệp | Mới, mở, lưu, lưu thành .docx, thoát có hỏi lưu |
+| Trang chủ | Hoàn tác, bộ nhớ tạm, sao định dạng, phông, cỡ, đậm, nghiêng, gạch chân, gạch ngang, chỉ số trên/dưới, màu chữ, tô sáng, xóa định dạng, danh sách, thụt lề, căn lề, giãn dòng, kiểu đoạn, tìm, thay thế, chọn tất cả |
+| Chèn | Ngắt trang (Ctrl+Enter), bảng (lưới chọn hoặc hộp thoại; Tab sang ô sau), ảnh PNG/JPEG và đổi bề rộng, liên kết (Ctrl+K, Ctrl+bấm để mở), ký hiệu, ngày giờ, đầu trang, chân trang, số trang |
+| Bố cục | Lề (mẫu NĐ 30, Thường, Hẹp, Rộng, tùy chỉnh), hướng dọc/ngang, khổ giấy A3/A4/A5/Letter/Legal, giãn đoạn trước/sau, thụt lề; khi con trỏ trong bảng: chèn, xóa hàng và cột, xóa bảng |
+| Tham chiếu | Mục lục từ Đề mục 1–3 có số trang và cập nhật, chú thích cuối trang (Ctrl+Alt+F), chú thích hình và bảng tự đánh số |
+| Xem lại | Đếm từ, bình luận (Ctrl+Alt+M) và ngăn bình luận, theo dõi thay đổi (Ctrl+Shift+E) với tên tác giả, chấp nhận hoặc từ chối ở đoạn hay cả tài liệu |
+| Xem | Ngăn điều hướng theo đề mục, ký tự ẩn, ngăn bình luận, thu phóng, vừa một trang, vừa bề rộng |
+
+Mọi thứ trên được lưu vào .docx và đọc lại được. Chưa có: ô gộp, bảng lồng, chữ bao quanh ảnh, kéo để đổi cỡ ảnh, hướng trang và đầu trang riêng cho từng phần, tham chiếu chéo, kiểm tra chính tả, in và xuất PDF.
 
 ## Quy trình
 
