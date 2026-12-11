@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use vs_text_vi::Marks;
 use vw_doc::{Align, BlockId, Document, ListKind, Paragraph, TextFormat, VertAlign};
 use vw_docx::{BUILTIN_STYLES, BuiltinStyle, DEFAULT_FONT, DEFAULT_SIZE_PT};
-use vw_engine::{Call, CmdError, FormatPatch, Origin, Session};
+use vw_engine::{Call, CmdError, FormatPatch, Origin, Session, TOC_TITLE_STYLE, encode_base64};
 
 /// Sizes the size box offers and the grow and shrink buttons step through, in points.
 pub const FONT_SIZES: [f32; 17] = [
@@ -435,6 +435,21 @@ impl Editor {
         let (start, end) = self.sel.ordered(s.doc());
         let spans = self.spans(s.doc());
         let first = start.para;
+        let one_place = spans.iter().all(|(id, _)| s.doc().same_place(*id, first));
+        if s.tracking() || !one_place {
+            // Tracked deletions keep paragraphs; table cells keep their place.
+            for (id, r) in spans.iter().rev().filter(|(_, r)| !r.is_empty()) {
+                let target = reference(s.doc(), *id)?;
+                Self::run(
+                    s,
+                    "text.delete",
+                    json!({"target": target, "start": r.start, "end": r.end}),
+                    group,
+                )?;
+            }
+            self.sel = Selection::caret(start);
+            return Ok(());
+        }
         for (id, r) in [spans.first(), spans.last().filter(|_| spans.len() > 1)]
             .into_iter()
             .flatten()
@@ -575,6 +590,18 @@ impl Editor {
         if prev == head {
             return Ok(());
         }
+        if is_bare_image(s.doc(), head.para) {
+            self.remove_paragraph(s, head.para)?;
+            self.sel = Selection::caret(prev);
+            return Ok(());
+        }
+        if is_bare_image(s.doc(), prev.para) {
+            return self.remove_paragraph(s, prev.para);
+        }
+        if !s.doc().same_place(prev.para, head.para) {
+            self.sel = Selection::caret(prev);
+            return Ok(());
+        }
         let group = self.new_group();
         let target = reference(s.doc(), prev.para)?;
         Self::run(s, "para.merge_next", json!({"target": target}), &group)?;
@@ -599,16 +626,36 @@ impl Editor {
                 next_boundary(p.text(), head.offset)
             };
             let group = self.burst_group("erase");
+            let before = p.text().len();
             Self::run(
                 s,
                 "text.delete",
                 json!({"target": target, "start": head.offset, "end": end}),
                 &group,
             )?;
-            self.burst = Some(("erase", head));
+            if para(s.doc(), head.para)?.text().len() == before {
+                // Tracked: the text stays, marked; the caret moves past it.
+                self.sel = Selection::caret(Pos {
+                    offset: end,
+                    ..head
+                });
+            }
+            self.burst = Some(("erase", self.sel.head));
             return Ok(());
         }
-        if Self::step(s.doc(), head, Move::Right) == head {
+        let next = Self::step(s.doc(), head, Move::Right);
+        if next == head {
+            return Ok(());
+        }
+        if is_bare_image(s.doc(), head.para) {
+            self.remove_paragraph(s, head.para)?;
+            self.sel = Selection::caret(next);
+            return Ok(());
+        }
+        if is_bare_image(s.doc(), next.para) {
+            return self.remove_paragraph(s, next.para);
+        }
+        if !s.doc().same_place(next.para, head.para) {
             return Ok(());
         }
         let group = self.new_group();
@@ -986,61 +1033,422 @@ fn one(key: &str, value: Value) -> Map<String, Value> {
     m
 }
 
+/// Whether a paragraph holds an image and no text: Backspace or Delete next to it removes it.
+fn is_bare_image(doc: &Document, id: BlockId) -> bool {
+    doc.paragraph(id)
+        .is_ok_and(|p| p.image().is_some() && p.text().is_empty())
+}
+
 /// Counts for the word count dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct WordStats {
     pub words: usize,
     pub chars: usize,
     pub chars_no_spaces: usize,
+    /// Paragraphs with text; empty ones are not counted.
     pub paragraphs: usize,
 }
 
-pub fn word_stats(_doc: &Document) -> WordStats {
-    WordStats::default()
+pub fn word_stats(doc: &Document) -> WordStats {
+    let mut st = WordStats::default();
+    for p in doc.paragraphs() {
+        let t = p.text();
+        if t.trim().is_empty() {
+            continue;
+        }
+        st.paragraphs += 1;
+        st.words += t.split_whitespace().count();
+        st.chars += t.chars().count();
+        st.chars_no_spaces += t.chars().filter(|c| !c.is_whitespace()).count();
+    }
+    st
 }
 
-fn todo() -> CmdError {
-    CmdError::Unsupported("Chưa có.".into())
+/// A heading for the navigation pane: its level, text and paragraph.
+pub fn headings(doc: &Document) -> Vec<(u8, String, BlockId)> {
+    doc.paragraphs()
+        .filter_map(|p| {
+            let level = p.heading_level()?;
+            let text = p.text().trim();
+            (!text.is_empty()).then(|| (level, text.to_owned(), p.id()))
+        })
+        .collect()
+}
+
+/// The target of a command's first change, such as a new paragraph or table.
+fn created_target(result: &Value) -> Result<BlockId, CmdError> {
+    created(result)
 }
 
 impl Editor {
-    pub fn page_break(&mut self, _s: &mut Session) -> Result<(), CmdError> {
-        Err(todo())
+    fn remove_paragraph(&mut self, s: &mut Session, id: BlockId) -> Result<(), CmdError> {
+        if s.tracking() {
+            return Err(CmdError::Unsupported(
+                "Chưa xóa ảnh được khi đang theo dõi thay đổi.".into(),
+            ));
+        }
+        let group = self.new_group();
+        let target = reference(s.doc(), id)?;
+        Self::run(s, "para.delete", json!({"target": target}), &group)?;
+        self.fix(s.doc());
+        Ok(())
     }
-    pub fn insert_table(&mut self, _s: &mut Session, _r: usize, _c: usize) -> Result<(), CmdError> {
-        Err(todo())
+
+    fn head_ref(&self, s: &Session) -> Result<String, CmdError> {
+        reference(s.doc(), self.sel.head.para)
     }
-    pub fn next_cell(&mut self, _s: &mut Session, _back: bool) -> Result<(), CmdError> {
-        Err(todo())
+
+    /// Runs one command as its own undo step and keeps the caret valid.
+    fn one(&mut self, s: &mut Session, command: &str, params: Value) -> Result<Value, CmdError> {
+        self.fix(s.doc());
+        self.burst = None;
+        s.break_group();
+        let out = s.run(command, &params, &USER)?;
+        self.fix(s.doc());
+        Ok(out)
     }
-    pub fn accept_all(&mut self, _s: &mut Session) -> Result<(), CmdError> {
-        Err(todo())
+
+    /// Ctrl+Enter: what follows the caret starts on a new page. One undo step.
+    pub fn page_break(&mut self, s: &mut Session) -> Result<(), CmdError> {
+        self.fix(s.doc());
+        let group = self.new_group();
+        self.delete_selection_in(s, &group)?;
+        self.split_in(s, &group)?;
+        let target = self.head_ref(s)?;
+        Self::run(
+            s,
+            "para.set_props",
+            json!({"target": target, "page_break_before": true}),
+            &group,
+        )?;
+        Ok(())
     }
-    pub fn insert_image(&mut self, _s: &mut Session, _b: &[u8]) -> Result<(), CmdError> {
-        Err(todo())
+
+    /// A `rows` × `cols` table after the caret's paragraph; the caret goes to its first cell.
+    pub fn insert_table(
+        &mut self,
+        s: &mut Session,
+        rows: usize,
+        cols: usize,
+    ) -> Result<(), CmdError> {
+        let target = self.head_ref(s)?;
+        let out = self.one(
+            s,
+            "table.insert",
+            json!({"target": target, "rows": rows, "cols": cols}),
+        )?;
+        let t = created_target(&out)?;
+        let first = s
+            .doc()
+            .table(t)?
+            .rows()
+            .first()
+            .and_then(|r| r.first())
+            .and_then(|c| c.paragraphs().first())
+            .map(Paragraph::id);
+        if let Some(first) = first {
+            self.sel = Selection::caret(Pos {
+                para: first,
+                offset: 0,
+            });
+        }
+        Ok(())
     }
-    pub fn set_link(&mut self, _s: &mut Session, _u: &str, _t: &str) -> Result<(), CmdError> {
-        Err(todo())
+
+    /// The table cell the caret is in: table, row, column.
+    pub fn cell(&self, doc: &Document) -> Option<(BlockId, usize, usize)> {
+        doc.cell_of(self.sel.head.para)
     }
-    pub fn link_at(&self, _d: &Document) -> Option<String> {
-        None
+
+    /// Tab in a table: the next cell's text is selected (the previous with `back`); past the
+    /// last cell a row is added.
+    pub fn next_cell(&mut self, s: &mut Session, back: bool) -> Result<(), CmdError> {
+        self.fix(s.doc());
+        let Some((t, r, c)) = self.cell(s.doc()) else {
+            return Ok(());
+        };
+        let cols = s.doc().table(t)?.cols().max(1);
+        let rows = s.doc().table(t)?.rows().len();
+        let here = r * cols + c;
+        let next = if back {
+            match here.checked_sub(1) {
+                Some(n) => n,
+                None => return Ok(()),
+            }
+        } else {
+            here + 1
+        };
+        if next >= rows * cols {
+            let target = self.head_ref(s)?;
+            self.one(
+                s,
+                "table.insert_row",
+                json!({"target": target, "below": true}),
+            )?;
+        }
+        let cell = s
+            .doc()
+            .table(t)?
+            .rows()
+            .get(next / cols)
+            .and_then(|row| row.get(next % cols))
+            .and_then(|cell| cell.paragraphs().first())
+            .map(|p| (p.id(), p.text().len()));
+        if let Some((para, len)) = cell {
+            self.sel = Selection {
+                anchor: Pos { para, offset: 0 },
+                head: Pos { para, offset: len },
+            };
+        }
+        self.burst = None;
+        Ok(())
     }
-    pub fn insert_note(&mut self, _s: &mut Session, _t: &str) -> Result<(), CmdError> {
-        Err(todo())
+
+    /// A table command on the caret's cell: `table.insert_row`, `table.delete_col`, ….
+    pub fn table_command(
+        &mut self,
+        s: &mut Session,
+        command: &str,
+        extra: Value,
+    ) -> Result<(), CmdError> {
+        if self.cell(s.doc()).is_none() {
+            return Err(CmdError::InvalidParams(
+                "Đặt con trỏ vào một ô của bảng trước.".into(),
+            ));
+        }
+        let mut params = extra;
+        if !params.is_object() {
+            params = json!({});
+        }
+        params["target"] = json!(self.head_ref(s)?);
+        let before = self.sel.head;
+        self.one(s, command, params)?;
+        if s.doc().paragraph(before.para).is_err() {
+            // The row or column went with the caret: go to the nearest paragraph.
+            self.sel = Selection::caret(Self::clamp(s.doc(), before));
+        }
+        Ok(())
     }
-    pub fn add_comment(&mut self, _s: &mut Session, _t: &str) -> Result<(), CmdError> {
-        Err(todo())
+
+    /// Accepts or rejects the tracked changes in the caret's paragraph, or everywhere.
+    pub fn review(&mut self, s: &mut Session, accept: bool, all: bool) -> Result<(), CmdError> {
+        let command = if accept {
+            "review.accept"
+        } else {
+            "review.reject"
+        };
+        let params = if all {
+            json!({})
+        } else {
+            json!({"target": self.head_ref(s)?})
+        };
+        self.one(s, command, params)?;
+        Ok(())
     }
-    pub fn comment_at(&self, _d: &Document) -> Option<u32> {
-        None
+
+    pub fn accept_all(&mut self, s: &mut Session) -> Result<(), CmdError> {
+        self.review(s, true, true)
     }
-    pub fn delete_comment(&mut self, _s: &mut Session) -> Result<(), CmdError> {
-        Err(todo())
+
+    /// A PNG or JPEG picture in a paragraph of its own after the caret's; the caret goes to it.
+    pub fn insert_image(&mut self, s: &mut Session, bytes: &[u8]) -> Result<(), CmdError> {
+        let target = self.head_ref(s)?;
+        let out = self.one(
+            s,
+            "image.insert",
+            json!({"target": target, "data": encode_base64(bytes)}),
+        )?;
+        self.sel = Selection::caret(Pos {
+            para: created_target(&out)?,
+            offset: 0,
+        });
+        Ok(())
     }
-    pub fn insert_toc(&mut self, _s: &mut Session) -> Result<(), CmdError> {
-        Err(todo())
+
+    /// Resizes the caret paragraph's image to `width` points.
+    pub fn resize_image(&mut self, s: &mut Session, width: f32) -> Result<(), CmdError> {
+        let target = self.head_ref(s)?;
+        self.one(s, "image.resize", json!({"target": target, "width": width}))?;
+        Ok(())
     }
-    pub fn insert_caption(&mut self, _s: &mut Session, _l: &str, _t: &str) -> Result<(), CmdError> {
-        Err(todo())
+
+    /// A link on the selection; with nothing selected, `text` (or the address) is typed as a
+    /// link at the caret.
+    pub fn set_link(&mut self, s: &mut Session, url: &str, text: &str) -> Result<(), CmdError> {
+        let url = url.trim();
+        if !self.sel.is_empty() {
+            return self.format(s, one("link", json!(url)));
+        }
+        let shown = if text.trim().is_empty() { url } else { text };
+        let group = self.new_group();
+        self.pending.insert("link".into(), json!(url));
+        let done = self.insert_in(s, shown, &group);
+        self.pending.remove("link");
+        done
+    }
+
+    /// The link of the selection's first character, or of the character before the caret.
+    pub fn link_at(&self, doc: &Document) -> Option<String> {
+        self.current_format(doc).link
+    }
+
+    /// Removes the link from the selection, or from the linked text around the caret.
+    pub fn remove_link(&mut self, s: &mut Session) -> Result<(), CmdError> {
+        if !self.sel.is_empty() {
+            return self.format(s, one("link", Value::Null));
+        }
+        let head = self.sel.head;
+        let p = para(s.doc(), head.para)?;
+        let probe = head.offset.saturating_sub(1);
+        let Some((r, _)) = p
+            .spans()
+            .into_iter()
+            .find(|(r, f)| f.link.is_some() && (r.contains(&probe) || r.contains(&head.offset)))
+        else {
+            return Ok(());
+        };
+        let target = self.head_ref(s)?;
+        self.one(
+            s,
+            "text.format",
+            json!({"target": target, "start": r.start, "end": r.end, "format": {"link": null}}),
+        )?;
+        Ok(())
+    }
+
+    /// A footnote at the caret.
+    pub fn insert_note(&mut self, s: &mut Session, text: &str) -> Result<(), CmdError> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(CmdError::InvalidParams(
+                "Nội dung chú thích không được để trống.".into(),
+            ));
+        }
+        let (start, _) = self.sel.ordered(s.doc());
+        self.sel = Selection::caret(start);
+        let target = self.head_ref(s)?;
+        self.one(
+            s,
+            "note.insert",
+            json!({"target": target, "at": start.offset, "text": text}),
+        )?;
+        Ok(())
+    }
+
+    /// The footnote whose mark is right before or after the caret.
+    pub fn note_at(&self, doc: &Document) -> Option<u32> {
+        let head = self.sel.head;
+        doc.notes()
+            .iter()
+            .find(|n| n.para == head.para && n.at == head.offset)
+            .map(|n| n.id)
+    }
+
+    /// A comment on the selection (its first paragraph), or on the word at the caret.
+    pub fn add_comment(&mut self, s: &mut Session, text: &str) -> Result<(), CmdError> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(CmdError::InvalidParams(
+                "Bình luận không được để trống.".into(),
+            ));
+        }
+        self.fix(s.doc());
+        if self.sel.is_empty() {
+            self.select_word(s.doc());
+        }
+        let (id, r) = self
+            .spans(s.doc())
+            .into_iter()
+            .find(|(_, r)| !r.is_empty())
+            .unwrap_or((
+                self.sel.head.para,
+                self.sel.head.offset..self.sel.head.offset,
+            ));
+        let target = reference(s.doc(), id)?;
+        self.one(
+            s,
+            "comment.add",
+            json!({"target": target, "start": r.start, "end": r.end, "text": text}),
+        )?;
+        Ok(())
+    }
+
+    /// The comment the caret is in, the innermost when they nest.
+    pub fn comment_at(&self, doc: &Document) -> Option<u32> {
+        let head = self.sel.head;
+        doc.comments()
+            .iter()
+            .filter(|c| c.para == head.para && c.start <= head.offset && head.offset <= c.end)
+            .min_by_key(|c| c.end - c.start)
+            .map(|c| c.id)
+    }
+
+    /// Deletes the comment the caret is in.
+    pub fn delete_comment(&mut self, s: &mut Session) -> Result<(), CmdError> {
+        let id = self.comment_at(s.doc()).ok_or_else(|| {
+            CmdError::InvalidParams("Con trỏ không nằm trong bình luận nào.".into())
+        })?;
+        self.delete_comment_id(s, id)
+    }
+
+    pub fn delete_comment_id(&mut self, s: &mut Session, id: u32) -> Result<(), CmdError> {
+        self.one(s, "comment.delete", json!({"id": id}))?;
+        Ok(())
+    }
+
+    /// The table of contents after the caret's paragraph, or brought up to date when the
+    /// document has one.
+    pub fn insert_toc(&mut self, s: &mut Session) -> Result<(), CmdError> {
+        let has = s
+            .doc()
+            .paragraphs()
+            .any(|p| p.style() == Some(TOC_TITLE_STYLE));
+        if has {
+            self.one(s, "toc.update", json!({}))?;
+        } else {
+            let target = self.head_ref(s)?;
+            self.one(s, "toc.insert", json!({"target": target}))?;
+        }
+        Ok(())
+    }
+
+    /// A caption such as "Hình 1. …" after the caret's paragraph; the caret goes to its end.
+    pub fn insert_caption(
+        &mut self,
+        s: &mut Session,
+        label: &str,
+        text: &str,
+    ) -> Result<(), CmdError> {
+        let target = self.head_ref(s)?;
+        let out = self.one(
+            s,
+            "caption.insert",
+            json!({"target": target, "label": label, "text": text}),
+        )?;
+        let id = created_target(&out)?;
+        self.sel = Selection::caret(Pos {
+            para: id,
+            offset: para(s.doc(), id)?.text().len(),
+        });
+        Ok(())
+    }
+
+    /// Spacing before and after the selected paragraphs, in points (`None` keeps it).
+    pub fn set_para_spacing(
+        &mut self,
+        s: &mut Session,
+        before: Option<f32>,
+        after: Option<f32>,
+    ) -> Result<(), CmdError> {
+        self.each_paragraph(s, "para.set_props", |_| {
+            let mut v = json!({});
+            if let Some(b) = before {
+                v["space_before"] = json!(b.clamp(0.0, 1584.0));
+            }
+            if let Some(a) = after {
+                v["space_after"] = json!(a.clamp(0.0, 1584.0));
+            }
+            v
+        })
     }
 }
