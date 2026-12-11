@@ -370,6 +370,7 @@ fn split_and_merge_keep_each_characters_format_and_the_paragraph_props() {
         list: Some(ListKind::Bullet),
         indent: 1,
         line_spacing: Some(1.5),
+        ..ParaProps::default()
     };
     let old = doc.set_props(id, props.clone()).expect("sets");
     assert_eq!(old, ParaProps::default());
@@ -470,3 +471,5 @@ proptest! {
         }
     }
 }
+
+mod objects;
