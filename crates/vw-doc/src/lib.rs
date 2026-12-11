@@ -2,13 +2,23 @@
 //!
 //! Every block has a stable [`BlockId`] given when the block is made, so agents and the UI can
 //! name "paragraph p:3F2A10B7" instead of "the third line on screen" (WRD-F14.1, AR-02).
+//!
+//! A document is a list of blocks: paragraphs and tables. A table's cells hold paragraphs, which
+//! have ids like any other, so editing text in a cell is editing a paragraph. Reading order
+//! ([`Document::paragraphs`]) walks body paragraphs and, inside a table, the cells row by row.
+//! Comments and footnotes are anchored to a paragraph and a byte offset and follow the text
+//! through edits, splits and merges.
 
 use std::collections::HashSet;
 use std::fmt;
 use std::ops::Range;
+use std::sync::Arc;
 
 /// Ids stay below this bound: the range Word accepts for paragraph ids (`w14:paraId`).
 const ID_LIMIT: u32 = 0x8000_0000;
+/// Tables have at most this many columns and rows (Word's limit for columns is 63).
+const MAX_COLS: usize = 63;
+const MAX_ROWS: usize = 4_000;
 
 /// A block's stable id: a number in `1..0x8000_0000`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -53,8 +63,18 @@ pub enum DocError {
     NotACharBoundary,
     /// A reference string is not `p:`/`t:` followed by 8 hex digits.
     BadReference,
-    /// The paragraph has no next paragraph to merge with.
+    /// The paragraph has no next paragraph in the same place (body or cell) to merge with.
     NothingToMerge,
+    /// A cell must keep at least one paragraph.
+    LastInCell,
+    /// The id names no table.
+    NotATable(BlockId),
+    /// A row or column number outside the table, or a size of 0 or too many.
+    BadTableShape,
+    /// Merging would drop the image the next paragraph holds.
+    ImageInTheWay,
+    NoSuchComment(u32),
+    NoSuchNote(u32),
 }
 
 impl DocError {
@@ -66,6 +86,12 @@ impl DocError {
             DocError::NotACharBoundary => "not_a_char_boundary",
             DocError::BadReference => "bad_reference",
             DocError::NothingToMerge => "nothing_to_merge",
+            DocError::LastInCell => "last_in_cell",
+            DocError::NotATable(_) => "not_a_table",
+            DocError::BadTableShape => "bad_table_shape",
+            DocError::ImageInTheWay => "image_in_the_way",
+            DocError::NoSuchComment(_) => "no_such_comment",
+            DocError::NoSuchNote(_) => "no_such_note",
         }
     }
 
@@ -77,6 +103,12 @@ impl DocError {
             DocError::NotACharBoundary => "Vị trí nằm giữa một ký tự",
             DocError::BadReference => "Mã đối tượng không hợp lệ",
             DocError::NothingToMerge => "Không có đoạn phía sau để gộp",
+            DocError::LastInCell => "Ô bảng phải còn ít nhất một đoạn",
+            DocError::NotATable(_) => "Đối tượng này không phải là bảng",
+            DocError::BadTableShape => "Số hàng hoặc số cột không hợp lệ",
+            DocError::ImageInTheWay => "Đoạn phía sau là ảnh; xóa ảnh trước nếu muốn gộp",
+            DocError::NoSuchComment(_) => "Bình luận không còn trong tài liệu",
+            DocError::NoSuchNote(_) => "Chú thích không còn trong tài liệu",
         }
     }
 }
@@ -106,6 +138,29 @@ pub enum RevisionKind {
     Style { old: Option<String> },
     /// Text was inserted at this byte range.
     Insert { start: usize, end: usize },
+    /// Text at this byte range is marked for deletion: it stays until the change is accepted.
+    Delete { start: usize, end: usize },
+}
+
+impl RevisionKind {
+    fn range_mut(&mut self) -> Option<(&mut usize, &mut usize)> {
+        match self {
+            RevisionKind::Insert { start, end } | RevisionKind::Delete { start, end } => {
+                Some((start, end))
+            }
+            RevisionKind::Style { .. } => None,
+        }
+    }
+
+    /// The byte range of an insert or deletion.
+    pub fn range(&self) -> Option<Range<usize>> {
+        match self {
+            RevisionKind::Insert { start, end } | RevisionKind::Delete { start, end } => {
+                Some(*start..*end)
+            }
+            RevisionKind::Style { .. } => None,
+        }
+    }
 }
 
 /// Raised or lowered text.
@@ -137,6 +192,8 @@ pub struct TextFormat {
     pub font: Option<String>,
     /// Highlight colour behind the text, RGB.
     pub highlight: Option<[u8; 3]>,
+    /// The address this text links to (a web address or `mailto:`).
+    pub link: Option<String>,
 }
 
 /// A stretch of a paragraph's text with one format; `len` is in bytes.
@@ -172,6 +229,90 @@ pub struct ParaProps {
     pub indent: u8,
     /// Line spacing as a multiple of single; None for the style's.
     pub line_spacing: Option<f32>,
+    /// The paragraph starts a new page.
+    pub page_break_before: bool,
+    /// Space before and after, in points; None for the style's.
+    pub space_before: Option<f32>,
+    pub space_after: Option<f32>,
+    /// An entry of a table of contents, pointing at its heading.
+    pub toc: Option<BlockId>,
+    /// A numbered caption with this label ("Hình", "Bảng"); the number is counted, not stored.
+    pub caption: Option<String>,
+}
+
+/// The kind of an image's bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageKind {
+    Png,
+    Jpeg,
+}
+
+impl ImageKind {
+    /// File extension, without the dot.
+    pub fn extension(self) -> &'static str {
+        match self {
+            ImageKind::Png => "png",
+            ImageKind::Jpeg => "jpeg",
+        }
+    }
+
+    pub fn mime(self) -> &'static str {
+        match self {
+            ImageKind::Png => "image/png",
+            ImageKind::Jpeg => "image/jpeg",
+        }
+    }
+}
+
+/// An image shown in a paragraph of its own, at a size in points.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Image {
+    pub data: Arc<[u8]>,
+    pub kind: ImageKind,
+    pub width_pt: f32,
+    pub height_pt: f32,
+}
+
+/// The kind and pixel size (width, height) of PNG or JPEG bytes, from their header.
+pub fn sniff_image(data: &[u8]) -> Option<(ImageKind, u32, u32)> {
+    let be32 = |b: &[u8]| -> Option<u32> { Some(u32::from_be_bytes(b.get(..4)?.try_into().ok()?)) };
+    let be16 = |b: &[u8]| -> Option<u32> {
+        Some(u32::from(u16::from_be_bytes(b.get(..2)?.try_into().ok()?)))
+    };
+    if data.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        if data.get(12..16)? != b"IHDR" {
+            return None;
+        }
+        return Some((
+            ImageKind::Png,
+            be32(data.get(16..)?)?,
+            be32(data.get(20..)?)?,
+        ));
+    }
+    if !data.starts_with(&[0xFF, 0xD8]) {
+        return None;
+    }
+    let mut i = 2;
+    while i + 4 <= data.len() {
+        if data[i] != 0xFF {
+            i += 1;
+            continue;
+        }
+        let marker = data[i + 1];
+        if marker == 0xFF || marker == 0x01 || (0xD0..=0xD9).contains(&marker) {
+            i += 2;
+            continue;
+        }
+        let len = be16(data.get(i + 2..)?)? as usize;
+        let start_of_frame = matches!(marker, 0xC0..=0xCF) && !matches!(marker, 0xC4 | 0xC8 | 0xCC);
+        if start_of_frame {
+            let h = be16(data.get(i + 5..)?)?;
+            let w = be16(data.get(i + 7..)?)?;
+            return Some((ImageKind::Jpeg, w, h));
+        }
+        i += 2 + len;
+    }
+    None
 }
 
 /// A paragraph: its text, paragraph style, formatting and tracked changes.
@@ -185,9 +326,22 @@ pub struct Paragraph {
     /// Cover `text` exactly, in order; empty when the text is.
     runs: Vec<Run>,
     props: ParaProps,
+    image: Option<Image>,
 }
 
 impl Paragraph {
+    fn new(id: BlockId, text: &str, style: Option<&str>) -> Self {
+        Paragraph {
+            id,
+            text: text.to_owned(),
+            style: style.map(str::to_owned),
+            format: TextFormat::default(),
+            revisions: Vec::new(),
+            runs: initial_runs(text),
+            props: ParaProps::default(),
+            image: None,
+        }
+    }
     pub fn runs(&self) -> &[Run] {
         &self.runs
     }
@@ -232,6 +386,10 @@ impl Paragraph {
     pub fn format(&self) -> &TextFormat {
         &self.format
     }
+    /// The image this paragraph shows, above its text.
+    pub fn image(&self) -> Option<&Image> {
+        self.image.as_ref()
+    }
     /// The heading level (1–9) the style gives, from the built-in style ids `Heading1`…`Heading9`.
     pub fn heading_level(&self) -> Option<u8> {
         let n: u8 = self
@@ -242,6 +400,149 @@ impl Paragraph {
             .ok()?;
         (1..=9).contains(&n).then_some(n)
     }
+
+    fn shift_revisions_for_insert(&mut self, at: usize, len: usize) {
+        let revisions = std::mem::take(&mut self.revisions);
+        self.revisions = revisions
+            .into_iter()
+            .flat_map(|r| shift_for_insert(r, at, len))
+            .collect();
+    }
+
+    fn shift_revisions_for_remove(&mut self, start: usize, end: usize) {
+        for r in &mut self.revisions {
+            if let Some((s, e)) = r.kind.range_mut() {
+                *s = shift_for_remove(*s, start, end);
+                *e = shift_for_remove(*e, start, end);
+            }
+        }
+        self.revisions
+            .retain(|r| r.kind.range().is_none_or(|x| !x.is_empty()));
+    }
+
+    /// Removes bytes `start..end` from text and runs (no checks: the range is on boundaries).
+    fn cut(&mut self, start: usize, end: usize) {
+        self.text.replace_range(start..end, "");
+        let a = split_runs(&mut self.runs, start);
+        let b = split_runs(&mut self.runs, end);
+        self.runs.drain(a..b);
+        normalize(&mut self.runs);
+    }
+}
+
+/// One cell of a table: one or more paragraphs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cell {
+    paras: Vec<Paragraph>,
+}
+
+impl Cell {
+    pub fn paragraphs(&self) -> &[Paragraph] {
+        &self.paras
+    }
+}
+
+/// A table: rows of cells, every row as long as the others.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Table {
+    id: BlockId,
+    rows: Vec<Vec<Cell>>,
+}
+
+impl Table {
+    pub fn id(&self) -> BlockId {
+        self.id
+    }
+    pub fn rows(&self) -> &[Vec<Cell>] {
+        &self.rows
+    }
+    pub fn cols(&self) -> usize {
+        self.rows.first().map_or(0, Vec::len)
+    }
+    fn paragraphs(&self) -> impl Iterator<Item = &Paragraph> + '_ {
+        self.rows.iter().flatten().flat_map(|c| c.paras.iter())
+    }
+}
+
+/// A block of the body: a paragraph or a table.
+// Paragraphs are the common case; boxing them would cost an allocation each.
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug, Clone, PartialEq)]
+pub enum Block {
+    Para(Paragraph),
+    Table(Table),
+}
+
+/// A comment on a range of a paragraph's text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Comment {
+    pub id: u32,
+    pub para: BlockId,
+    pub start: usize,
+    pub end: usize,
+    pub author: String,
+    pub text: String,
+}
+
+/// A footnote: its mark sits after byte `at` of a paragraph (before what follows it).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Footnote {
+    pub id: u32,
+    pub para: BlockId,
+    pub at: usize,
+    pub text: String,
+}
+
+/// Paper size and margins, in millimetres.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageSetup {
+    pub width_mm: f32,
+    pub height_mm: f32,
+    pub top_mm: f32,
+    pub bottom_mm: f32,
+    pub left_mm: f32,
+    pub right_mm: f32,
+}
+
+impl PageSetup {
+    pub fn landscape(&self) -> bool {
+        self.width_mm > self.height_mm
+    }
+}
+
+impl Default for PageSetup {
+    /// A4 portrait with the margins of Decree 30/2020: 2 cm top, bottom and right, 3 cm left.
+    fn default() -> Self {
+        PageSetup {
+            width_mm: 210.0,
+            height_mm: 297.0,
+            top_mm: 20.0,
+            bottom_mm: 20.0,
+            left_mm: 30.0,
+            right_mm: 20.0,
+        }
+    }
+}
+
+/// Where page numbers are shown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum NumberPlace {
+    #[default]
+    None,
+    Header,
+    Footer,
+}
+
+/// Document-wide settings: the page, header and footer, page numbers.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Settings {
+    pub page: PageSetup,
+    pub header: String,
+    pub footer: String,
+    pub numbers: NumberPlace,
+    pub number_align: Align,
+    /// Show the page number on the first page too (Decree 30 leaves it off).
+    pub number_first_page: bool,
 }
 
 /// Where a paragraph read from a file was placed, and whether its id had to change.
@@ -252,12 +553,23 @@ pub struct Placed {
     pub remapped: bool,
 }
 
-/// A document: blocks in reading order.
+/// Where a paragraph is: in the body, or in a cell (block, row, column, index in the cell).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Loc {
+    Body(usize),
+    Cell(usize, usize, usize, usize),
+}
+
+/// A document: blocks in reading order, settings, comments and footnotes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Document {
-    blocks: Vec<Paragraph>,
+    blocks: Vec<Block>,
     used: HashSet<u32>,
     rng: u64,
+    settings: Settings,
+    comments: Vec<Comment>,
+    notes: Vec<Footnote>,
+    next_anchor: u32,
 }
 
 impl Document {
@@ -268,6 +580,10 @@ impl Document {
             used: HashSet::new(),
             // xorshift must not start at 0
             rng: seed | 1,
+            settings: Settings::default(),
+            comments: Vec::new(),
+            notes: Vec::new(),
+            next_anchor: 1,
         }
     }
 
@@ -276,118 +592,293 @@ impl Document {
         self.insert_paragraph(at, text, style)
     }
 
+    /// An id for a block read from a file: its own when free and in range, else a new one.
+    fn place_id(&mut self, id: u32) -> Placed {
+        let usable = id != 0 && id < ID_LIMIT && !self.used.contains(&id);
+        if usable {
+            self.used.insert(id);
+            Placed {
+                id: BlockId(id),
+                remapped: false,
+            }
+        } else {
+            Placed {
+                id: self.new_id(),
+                remapped: true,
+            }
+        }
+    }
+
     /// Appends a paragraph that brings an id from a file. A taken or out-of-range id is
     /// replaced by a new one, and [`Placed::remapped`] says so.
     pub fn push_paragraph_with_id(&mut self, text: &str, style: Option<&str>, id: u32) -> Placed {
-        let usable = id != 0 && id < ID_LIMIT && !self.used.contains(&id);
-        let id = if usable {
-            self.used.insert(id);
-            BlockId(id)
-        } else {
-            self.new_id()
-        };
-        self.blocks.push(Paragraph {
-            id,
-            text: text.to_owned(),
-            style: style.map(str::to_owned),
-            format: TextFormat::default(),
-            revisions: Vec::new(),
-            runs: initial_runs(text),
-            props: ParaProps::default(),
-        });
-        Placed {
-            id,
-            remapped: !usable,
-        }
+        let placed = self.place_id(id);
+        self.blocks
+            .push(Block::Para(Paragraph::new(placed.id, text, style)));
+        placed
     }
 
     /// Inserts a paragraph before block `index` (or at the end when `index` is past it).
     pub fn insert_paragraph(&mut self, index: usize, text: &str, style: Option<&str>) -> BlockId {
         let id = self.new_id();
         let index = index.min(self.blocks.len());
-        self.blocks.insert(
-            index,
-            Paragraph {
-                id,
-                text: text.to_owned(),
-                style: style.map(str::to_owned),
-                format: TextFormat::default(),
-                revisions: Vec::new(),
-                runs: initial_runs(text),
-                props: ParaProps::default(),
-            },
-        );
+        self.blocks
+            .insert(index, Block::Para(Paragraph::new(id, text, style)));
         id
     }
 
-    /// Position of a block in reading order.
+    /// Inserts a paragraph right after another, in the same place (body or cell).
+    pub fn insert_paragraph_after(
+        &mut self,
+        after: BlockId,
+        text: &str,
+        style: Option<&str>,
+    ) -> Result<BlockId, DocError> {
+        let loc = self.locate(after)?;
+        let id = self.new_id();
+        self.insert_at(after_of(loc), Paragraph::new(id, text, style));
+        Ok(id)
+    }
+
+    /// The blocks of the body, in order.
+    pub fn blocks(&self) -> &[Block] {
+        &self.blocks
+    }
+
+    fn locate(&self, id: BlockId) -> Result<Loc, DocError> {
+        for (i, b) in self.blocks.iter().enumerate() {
+            match b {
+                Block::Para(p) if p.id == id => return Ok(Loc::Body(i)),
+                Block::Para(_) => {}
+                Block::Table(t) => {
+                    if t.id == id {
+                        return Err(DocError::NotAParagraph(id));
+                    }
+                    for (r, row) in t.rows.iter().enumerate() {
+                        for (c, cell) in row.iter().enumerate() {
+                            if let Some(k) = cell.paras.iter().position(|p| p.id == id) {
+                                return Ok(Loc::Cell(i, r, c, k));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Err(DocError::StaleId(id))
+    }
+
+    fn cell_mut(&mut self, i: usize, r: usize, c: usize) -> Option<&mut Cell> {
+        match self.blocks.get_mut(i)? {
+            Block::Table(t) => t.rows.get_mut(r)?.get_mut(c),
+            Block::Para(_) => None,
+        }
+    }
+
+    fn at(&self, loc: Loc) -> Option<&Paragraph> {
+        match loc {
+            Loc::Body(i) => match self.blocks.get(i)? {
+                Block::Para(p) => Some(p),
+                Block::Table(_) => None,
+            },
+            Loc::Cell(i, r, c, k) => match self.blocks.get(i)? {
+                Block::Table(t) => t.rows.get(r)?.get(c)?.paras.get(k),
+                Block::Para(_) => None,
+            },
+        }
+    }
+
+    fn at_mut(&mut self, loc: Loc) -> Option<&mut Paragraph> {
+        match loc {
+            Loc::Body(i) => match self.blocks.get_mut(i)? {
+                Block::Para(p) => Some(p),
+                Block::Table(_) => None,
+            },
+            Loc::Cell(i, r, c, k) => self.cell_mut(i, r, c)?.paras.get_mut(k),
+        }
+    }
+
+    fn para_mut(&mut self, id: BlockId) -> Result<&mut Paragraph, DocError> {
+        let loc = self.locate(id)?;
+        self.at_mut(loc).ok_or(DocError::StaleId(id))
+    }
+
+    fn insert_at(&mut self, loc: Loc, p: Paragraph) {
+        match loc {
+            Loc::Body(i) => {
+                let i = i.min(self.blocks.len());
+                self.blocks.insert(i, Block::Para(p));
+            }
+            Loc::Cell(i, r, c, k) => {
+                if let Some(cell) = self.cell_mut(i, r, c) {
+                    let k = k.min(cell.paras.len());
+                    cell.paras.insert(k, p);
+                }
+            }
+        }
+    }
+
+    /// The paragraph after `loc` in the same place, if there is one.
+    fn next_of(&self, loc: Loc) -> Option<Loc> {
+        let next = after_of(loc);
+        self.at(next).map(|_| next)
+    }
+
+    /// Position of a paragraph in reading order.
     pub fn index_of(&self, id: BlockId) -> Result<usize, DocError> {
-        self.blocks
-            .iter()
+        self.paragraphs()
             .position(|p| p.id == id)
             .ok_or(DocError::StaleId(id))
     }
 
     pub fn paragraph(&self, id: BlockId) -> Result<&Paragraph, DocError> {
-        Ok(&self.blocks[self.index_of(id)?])
+        let loc = self.locate(id)?;
+        self.at(loc).ok_or(DocError::StaleId(id))
+    }
+
+    /// The table, row and column of a paragraph in a cell; None in the body.
+    pub fn cell_of(&self, id: BlockId) -> Option<(BlockId, usize, usize)> {
+        match self.locate(id).ok()? {
+            Loc::Cell(i, r, c, _) => match self.blocks.get(i)? {
+                Block::Table(t) => Some((t.id, r, c)),
+                Block::Para(_) => None,
+            },
+            Loc::Body(_) => None,
+        }
+    }
+
+    /// Whether two paragraphs sit in the same place: both in the body, or in the same cell.
+    pub fn same_place(&self, a: BlockId, b: BlockId) -> bool {
+        match (self.locate(a), self.locate(b)) {
+            (Ok(Loc::Body(_)), Ok(Loc::Body(_))) => true,
+            (Ok(Loc::Cell(i, r, c, _)), Ok(Loc::Cell(j, s, d, _))) => (i, r, c) == (j, s, d),
+            _ => false,
+        }
     }
 
     pub fn remove(&mut self, id: BlockId) -> Result<(), DocError> {
-        let i = self.index_of(id)?;
-        self.blocks.remove(i);
-        self.used.remove(&id.0);
+        match self.locate(id)? {
+            Loc::Body(i) => {
+                self.blocks.remove(i);
+            }
+            Loc::Cell(i, r, c, k) => {
+                let cell = self.cell_mut(i, r, c).ok_or(DocError::StaleId(id))?;
+                if cell.paras.len() <= 1 {
+                    return Err(DocError::LastInCell);
+                }
+                cell.paras.remove(k);
+            }
+        }
+        self.forget(id);
         Ok(())
+    }
+
+    /// Drops an id and what was anchored to it.
+    fn forget(&mut self, id: BlockId) {
+        self.used.remove(&id.0);
+        self.comments.retain(|c| c.para != id);
+        self.notes.retain(|n| n.para != id);
     }
 
     /// Splits a paragraph at byte `at`: the first half keeps the id, the second half is a new
     /// paragraph with a new id and the same style. Returns the new id.
     pub fn split_paragraph(&mut self, id: BlockId, at: usize) -> Result<BlockId, DocError> {
-        let i = self.index_of(id)?;
-        if !self.blocks[i].text.is_char_boundary(at) {
+        let loc = self.locate(id)?;
+        let new = self.new_id();
+        let first = self.at_mut(loc).ok_or(DocError::StaleId(id))?;
+        if !first.text.is_char_boundary(at) {
+            self.used.remove(&new.0);
             return Err(DocError::NotACharBoundary);
         }
-        let first = &mut self.blocks[i];
         let format = first.format_at(at);
         let k = split_runs(&mut first.runs, at);
         let tail_runs = first.runs.split_off(k);
         let tail = first.text.split_off(at);
-        let style = first.style.clone();
-        let props = first.props.clone();
-        let new = self.new_id();
-        self.blocks.insert(
-            i + 1,
-            Paragraph {
-                id: new,
-                text: tail,
-                style,
-                format,
-                revisions: Vec::new(),
-                runs: tail_runs,
-                props,
-            },
-        );
+        let mut moved = Vec::new();
+        for r in std::mem::take(&mut first.revisions) {
+            match r.kind.range() {
+                Some(x) if x.start >= at => moved.push(with_range(&r, x.start - at, x.end - at)),
+                Some(x) if x.end > at => {
+                    first.revisions.push(with_range(&r, x.start, at));
+                    moved.push(with_range(&r, 0, x.end - at));
+                }
+                _ => first.revisions.push(r),
+            }
+        }
+        let mut second = Paragraph::new(new, "", first.style.as_deref());
+        second.text = tail;
+        second.runs = tail_runs;
+        second.format = format;
+        second.props = first.props.clone();
+        second.revisions = moved;
+        self.insert_at(after_of(loc), second);
+        for c in self.comments.iter_mut().filter(|c| c.para == id) {
+            if c.start >= at {
+                c.para = new;
+                c.start -= at;
+                c.end -= at;
+            } else {
+                c.end = c.end.min(at);
+            }
+        }
+        for n in self.notes.iter_mut().filter(|n| n.para == id && n.at > at) {
+            n.para = new;
+            n.at -= at;
+        }
         Ok(new)
     }
 
-    /// Appends the next paragraph's text to this one; the next paragraph and its id go.
+    /// Appends the next paragraph's text to this one; the next paragraph and its id go. Only
+    /// within the body or within one cell.
     pub fn merge_with_next(&mut self, id: BlockId) -> Result<(), DocError> {
-        let i = self.index_of(id)?;
-        if i + 1 >= self.blocks.len() {
-            return Err(DocError::NothingToMerge);
+        let loc = self.locate(id)?;
+        let next_loc = self.next_of(loc).ok_or(DocError::NothingToMerge)?;
+        if self.at(next_loc).is_some_and(|n| n.image.is_some()) {
+            return Err(DocError::ImageInTheWay);
         }
-        let next = self.blocks.remove(i + 1);
+        let next = match next_loc {
+            Loc::Body(i) => match self.blocks.remove(i) {
+                Block::Para(p) => p,
+                Block::Table(_) => return Err(DocError::NothingToMerge),
+            },
+            Loc::Cell(i, r, c, k) => {
+                let cell = self.cell_mut(i, r, c).ok_or(DocError::NothingToMerge)?;
+                cell.paras.remove(k)
+            }
+        };
         self.used.remove(&next.id.0);
-        let p = &mut self.blocks[i];
+        let p = self.at_mut(loc).ok_or(DocError::StaleId(id))?;
+        let len = p.text.len();
         p.text.push_str(&next.text);
         p.runs.extend(next.runs);
         normalize(&mut p.runs);
+        p.revisions
+            .extend(next.revisions.into_iter().filter_map(|r| {
+                r.kind
+                    .range()
+                    .map(|x| with_range(&r, x.start + len, x.end + len))
+            }));
+        for c in self.comments.iter_mut().filter(|c| c.para == next.id) {
+            c.para = id;
+            c.start += len;
+            c.end += len;
+        }
+        for n in self.notes.iter_mut().filter(|n| n.para == next.id) {
+            n.para = id;
+            n.at += len;
+        }
         Ok(())
     }
 
-    /// The reference agents use for a block, such as `p:3F2A10B7`.
+    /// The reference agents use for a paragraph, such as `p:3F2A10B7`.
     pub fn reference(&self, id: BlockId) -> Result<String, DocError> {
-        self.index_of(id)?;
+        self.locate(id)?;
         Ok(format!("p:{id}"))
+    }
+
+    /// The reference of a table, such as `t:0000A010`.
+    pub fn table_reference(&self, id: BlockId) -> Result<String, DocError> {
+        self.table(id)?;
+        Ok(format!("t:{id}"))
     }
 
     /// Sets a paragraph's style (None: the default style); returns the previous one.
@@ -396,11 +887,8 @@ impl Document {
         id: BlockId,
         style: Option<&str>,
     ) -> Result<Option<String>, DocError> {
-        let i = self.index_of(id)?;
-        Ok(std::mem::replace(
-            &mut self.blocks[i].style,
-            style.map(str::to_owned),
-        ))
+        let p = self.para_mut(id)?;
+        Ok(std::mem::replace(&mut p.style, style.map(str::to_owned)))
     }
 
     /// Inserts `text` at byte `at` of a paragraph.
@@ -417,8 +905,7 @@ impl Document {
         text: &str,
         format: TextFormat,
     ) -> Result<(), DocError> {
-        let i = self.index_of(id)?;
-        let p = &mut self.blocks[i];
+        let p = self.para_mut(id)?;
         if !p.text.is_char_boundary(at) {
             return Err(DocError::NotACharBoundary);
         }
@@ -436,18 +923,25 @@ impl Document {
         );
         normalize(&mut p.runs);
         let len = text.len();
-        let revisions = std::mem::take(&mut self.blocks[i].revisions);
-        self.blocks[i].revisions = revisions
-            .into_iter()
-            .flat_map(|r| shift_for_insert(r, at, len))
-            .collect();
+        p.shift_revisions_for_insert(at, len);
+        for c in self.comments.iter_mut().filter(|c| c.para == id) {
+            if at < c.start {
+                c.start += len;
+                c.end += len;
+            } else if at < c.end {
+                c.end += len;
+            }
+        }
+        for n in self.notes.iter_mut().filter(|n| n.para == id && at < n.at) {
+            n.at += len;
+        }
         Ok(())
     }
 
-    /// Deletes bytes `start..end` of a paragraph. Tracked inserts after it move back.
+    /// Deletes bytes `start..end` of a paragraph. Tracked changes and comments after it move
+    /// back; a footnote whose mark lies inside goes with the text.
     pub fn delete_text(&mut self, id: BlockId, start: usize, end: usize) -> Result<(), DocError> {
-        let i = self.index_of(id)?;
-        let p = &mut self.blocks[i];
+        let p = self.para_mut(id)?;
         check_range(&p.text, start, end)?;
         if start == end {
             return Ok(());
@@ -456,18 +950,23 @@ impl Document {
             // What the person types next keeps the format of what was there.
             p.format = p.format_at(end);
         }
-        p.text.replace_range(start..end, "");
-        let a = split_runs(&mut p.runs, start);
-        let b = split_runs(&mut p.runs, end);
-        p.runs.drain(a..b);
-        normalize(&mut p.runs);
-        for r in &mut p.revisions {
-            if let RevisionKind::Insert { start: s, end: e } = &mut r.kind {
-                *s = shift_for_remove(*s, start, end);
-                *e = shift_for_remove(*e, start, end);
-            }
-        }
+        p.cut(start, end);
+        p.shift_revisions_for_remove(start, end);
+        self.after_removed(id, start, end);
         Ok(())
+    }
+
+    /// Moves comments and footnotes of `id` after bytes `start..end` were removed.
+    fn after_removed(&mut self, id: BlockId, start: usize, end: usize) {
+        for c in self.comments.iter_mut().filter(|c| c.para == id) {
+            c.start = shift_for_remove(c.start, start, end);
+            c.end = shift_for_remove(c.end, start, end);
+        }
+        self.notes
+            .retain(|n| n.para != id || !(start < n.at && n.at < end));
+        for n in self.notes.iter_mut().filter(|n| n.para == id) {
+            n.at = shift_for_remove(n.at, start, end);
+        }
     }
 
     /// Changes the format of bytes `start..end`; on an empty range of an empty paragraph,
@@ -479,8 +978,7 @@ impl Document {
         end: usize,
         change: impl Fn(&mut TextFormat),
     ) -> Result<(), DocError> {
-        let i = self.index_of(id)?;
-        let p = &mut self.blocks[i];
+        let p = self.para_mut(id)?;
         check_range(&p.text, start, end)?;
         if start == end {
             if p.text.is_empty() {
@@ -499,8 +997,18 @@ impl Document {
 
     /// Sets paragraph properties; returns the previous ones.
     pub fn set_props(&mut self, id: BlockId, props: ParaProps) -> Result<ParaProps, DocError> {
-        let i = self.index_of(id)?;
-        Ok(std::mem::replace(&mut self.blocks[i].props, props))
+        let p = self.para_mut(id)?;
+        Ok(std::mem::replace(&mut p.props, props))
+    }
+
+    /// Sets or removes a paragraph's image; returns the previous one.
+    pub fn set_image(
+        &mut self,
+        id: BlockId,
+        image: Option<Image>,
+    ) -> Result<Option<Image>, DocError> {
+        let p = self.para_mut(id)?;
+        Ok(std::mem::replace(&mut p.image, image))
     }
 
     /// Appends text with a format at the end of a paragraph (building one from a file).
@@ -510,8 +1018,7 @@ impl Document {
         text: &str,
         format: TextFormat,
     ) -> Result<(), DocError> {
-        let i = self.index_of(id)?;
-        let p = &mut self.blocks[i];
+        let p = self.para_mut(id)?;
         if text.is_empty() {
             if p.text.is_empty() {
                 p.format = format;
@@ -529,34 +1036,37 @@ impl Document {
 
     /// Records a tracked change on a paragraph.
     pub fn add_revision(&mut self, id: BlockId, revision: Revision) -> Result<(), DocError> {
-        let i = self.index_of(id)?;
-        self.blocks[i].revisions.push(revision);
+        self.para_mut(id)?.revisions.push(revision);
         Ok(())
+    }
+
+    /// Ids of every paragraph, in reading order.
+    fn all_ids(&self) -> Vec<BlockId> {
+        self.paragraphs().map(|p| p.id).collect()
     }
 
     /// Undoes the tracked changes `pick` selects (latest first) and drops their marks. Text
     /// others typed, even inside an inserted range, stays. Returns how many were undone.
     pub fn reject_revisions(&mut self, pick: impl Fn(&Revision) -> bool) -> usize {
         let mut n = 0;
-        for p in &mut self.blocks {
-            while let Some(k) = p.revisions.iter().rposition(&pick) {
+        for id in self.all_ids() {
+            while let Ok(p) = self.para_mut(id) {
+                let Some(k) = p.revisions.iter().rposition(&pick) else {
+                    break;
+                };
                 let r = p.revisions.remove(k);
                 n += 1;
                 match r.kind {
                     RevisionKind::Style { old } => p.style = old,
+                    RevisionKind::Delete { .. } => {}
                     RevisionKind::Insert { start, end } => {
                         let whole = start <= end
                             && p.text.is_char_boundary(start)
                             && p.text.is_char_boundary(end);
-                        if !whole {
-                            continue;
-                        }
-                        p.text.replace_range(start..end, "");
-                        for other in &mut p.revisions {
-                            if let RevisionKind::Insert { start: s, end: e } = &mut other.kind {
-                                *s = shift_for_remove(*s, start, end);
-                                *e = shift_for_remove(*e, start, end);
-                            }
+                        if whole && start < end {
+                            p.cut(start, end);
+                            p.shift_revisions_for_remove(start, end);
+                            self.after_removed(id, start, end);
                         }
                     }
                 }
@@ -565,31 +1075,341 @@ impl Document {
         n
     }
 
-    /// Keeps the tracked changes `pick` selects and drops their marks. Returns how many.
+    /// Keeps the tracked changes `pick` selects and drops their marks; an accepted deletion
+    /// removes its text. Returns how many.
     pub fn accept_revisions(&mut self, pick: impl Fn(&Revision) -> bool) -> usize {
         let mut n = 0;
-        for p in &mut self.blocks {
-            let before = p.revisions.len();
-            p.revisions.retain(|r| !pick(r));
-            n += before - p.revisions.len();
+        for id in self.all_ids() {
+            while let Ok(p) = self.para_mut(id) {
+                let Some(k) = p.revisions.iter().rposition(&pick) else {
+                    break;
+                };
+                let r = p.revisions.remove(k);
+                n += 1;
+                if let RevisionKind::Delete { start, end } = r.kind {
+                    let whole = start < end
+                        && p.text.is_char_boundary(start)
+                        && p.text.is_char_boundary(end);
+                    if whole {
+                        p.cut(start, end);
+                        p.shift_revisions_for_remove(start, end);
+                        self.after_removed(id, start, end);
+                    }
+                }
+            }
         }
         n
     }
 
     /// Sets a paragraph's character formatting.
     pub fn set_format(&mut self, id: BlockId, format: TextFormat) -> Result<(), DocError> {
-        let i = self.index_of(id)?;
-        self.blocks[i].format = format;
+        self.para_mut(id)?.format = format;
         Ok(())
     }
 
-    /// The paragraphs in reading order.
+    /// The paragraphs in reading order, cells included.
     pub fn paragraphs(&self) -> impl Iterator<Item = &Paragraph> + '_ {
-        self.blocks.iter()
+        self.blocks
+            .iter()
+            .flat_map(|b| -> Box<dyn Iterator<Item = &Paragraph> + '_> {
+                match b {
+                    Block::Para(p) => Box::new(std::iter::once(p)),
+                    Block::Table(t) => Box::new(t.paragraphs()),
+                }
+            })
     }
 
+    /// Paragraph ids in reading order.
     pub fn block_ids(&self) -> impl Iterator<Item = BlockId> + '_ {
-        self.blocks.iter().map(|p| p.id)
+        self.paragraphs().map(|p| p.id)
+    }
+
+    // ---- tables
+
+    pub fn table(&self, id: BlockId) -> Result<&Table, DocError> {
+        self.blocks
+            .iter()
+            .find_map(|b| match b {
+                Block::Table(t) if t.id == id => Some(t),
+                _ => None,
+            })
+            .ok_or(DocError::NotATable(id))
+    }
+
+    fn table_mut(&mut self, id: BlockId) -> Result<&mut Table, DocError> {
+        self.blocks
+            .iter_mut()
+            .find_map(|b| match b {
+                Block::Table(t) if t.id == id => Some(t),
+                _ => None,
+            })
+            .ok_or(DocError::NotATable(id))
+    }
+
+    fn new_cell(&mut self) -> Cell {
+        let id = self.new_id();
+        Cell {
+            paras: vec![Paragraph::new(id, "", None)],
+        }
+    }
+
+    /// Inserts an empty table of `rows` × `cols` after a paragraph (after the table it sits
+    /// in, for a cell). A table never ends the document: an empty paragraph follows it.
+    pub fn insert_table_after(
+        &mut self,
+        after: BlockId,
+        rows: usize,
+        cols: usize,
+    ) -> Result<BlockId, DocError> {
+        if rows == 0 || cols == 0 || rows > MAX_ROWS || cols > MAX_COLS {
+            return Err(DocError::BadTableShape);
+        }
+        let i = match self.locate(after)? {
+            Loc::Body(i) | Loc::Cell(i, ..) => i,
+        };
+        let id = self.new_id();
+        let rows = (0..rows)
+            .map(|_| (0..cols).map(|_| self.new_cell()).collect())
+            .collect();
+        self.blocks.insert(i + 1, Block::Table(Table { id, rows }));
+        if i + 2 >= self.blocks.len() {
+            let p = self.new_id();
+            self.blocks.push(Block::Para(Paragraph::new(p, "", None)));
+        }
+        Ok(id)
+    }
+
+    /// Appends a table read from a file: for each row, each cell, the ids of its paragraphs
+    /// (None: no id in the file). Short rows get empty cells; an empty cell gets one
+    /// paragraph. Returns the table id and where every given paragraph was placed, in order.
+    pub fn push_table_with_ids(
+        &mut self,
+        cells: &[Vec<Vec<Option<u32>>>],
+    ) -> (BlockId, Vec<Placed>) {
+        let id = self.new_id();
+        let cols = cells
+            .iter()
+            .map(Vec::len)
+            .max()
+            .unwrap_or(1)
+            .clamp(1, MAX_COLS);
+        let mut placed = Vec::new();
+        let mut rows = Vec::new();
+        for row in cells.iter().take(MAX_ROWS) {
+            let mut out = Vec::new();
+            for cell in row.iter().take(cols) {
+                let mut paras = Vec::new();
+                for raw in cell {
+                    let p = match raw {
+                        Some(raw) => self.place_id(*raw),
+                        None => Placed {
+                            id: self.new_id(),
+                            remapped: false,
+                        },
+                    };
+                    placed.push(p);
+                    paras.push(Paragraph::new(p.id, "", None));
+                }
+                if paras.is_empty() {
+                    let p = self.new_id();
+                    paras.push(Paragraph::new(p, "", None));
+                }
+                out.push(Cell { paras });
+            }
+            while out.len() < cols {
+                out.push(self.new_cell());
+            }
+            rows.push(out);
+        }
+        if rows.is_empty() {
+            let cell = self.new_cell();
+            rows.push(vec![cell]);
+        }
+        self.blocks.push(Block::Table(Table { id, rows }));
+        (id, placed)
+    }
+
+    /// Inserts an empty row before row `at` (at the end when `at` is the row count).
+    pub fn insert_row(&mut self, table: BlockId, at: usize) -> Result<(), DocError> {
+        let (n, cols) = {
+            let t = self.table(table)?;
+            (t.rows.len(), t.cols())
+        };
+        if at > n || n >= MAX_ROWS {
+            return Err(DocError::BadTableShape);
+        }
+        let row: Vec<Cell> = (0..cols).map(|_| self.new_cell()).collect();
+        self.table_mut(table)?.rows.insert(at, row);
+        Ok(())
+    }
+
+    /// Inserts an empty column before column `at` (at the end when `at` is the column count).
+    pub fn insert_col(&mut self, table: BlockId, at: usize) -> Result<(), DocError> {
+        let (n, cols) = {
+            let t = self.table(table)?;
+            (t.rows.len(), t.cols())
+        };
+        if at > cols || cols >= MAX_COLS {
+            return Err(DocError::BadTableShape);
+        }
+        let new: Vec<Cell> = (0..n).map(|_| self.new_cell()).collect();
+        let t = self.table_mut(table)?;
+        for (row, cell) in t.rows.iter_mut().zip(new) {
+            row.insert(at, cell);
+        }
+        Ok(())
+    }
+
+    /// Deletes row `at`; deleting the only row deletes the table.
+    pub fn delete_row(&mut self, table: BlockId, at: usize) -> Result<(), DocError> {
+        let t = self.table_mut(table)?;
+        if at >= t.rows.len() {
+            return Err(DocError::BadTableShape);
+        }
+        if t.rows.len() == 1 {
+            return self.delete_table(table);
+        }
+        let row = t.rows.remove(at);
+        for p in row.iter().flat_map(|c| c.paras.iter()) {
+            let id = p.id;
+            self.forget(id);
+        }
+        Ok(())
+    }
+
+    /// Deletes column `at`; deleting the only column deletes the table.
+    pub fn delete_col(&mut self, table: BlockId, at: usize) -> Result<(), DocError> {
+        let t = self.table_mut(table)?;
+        if at >= t.cols() {
+            return Err(DocError::BadTableShape);
+        }
+        if t.cols() == 1 {
+            return self.delete_table(table);
+        }
+        let mut gone = Vec::new();
+        for row in &mut t.rows {
+            let cell = row.remove(at);
+            gone.extend(cell.paras.iter().map(|p| p.id));
+        }
+        for id in gone {
+            self.forget(id);
+        }
+        Ok(())
+    }
+
+    /// Deletes a table and everything in it.
+    pub fn delete_table(&mut self, table: BlockId) -> Result<(), DocError> {
+        let i = self
+            .blocks
+            .iter()
+            .position(|b| matches!(b, Block::Table(t) if t.id == table))
+            .ok_or(DocError::NotATable(table))?;
+        if let Block::Table(t) = self.blocks.remove(i) {
+            for id in t.paragraphs().map(|p| p.id).collect::<Vec<_>>() {
+                self.forget(id);
+            }
+        }
+        self.used.remove(&table.0);
+        if self.blocks.is_empty() {
+            self.push_paragraph("", None);
+        }
+        Ok(())
+    }
+
+    // ---- settings
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// Replaces the settings; returns the previous ones.
+    pub fn set_settings(&mut self, settings: Settings) -> Settings {
+        std::mem::replace(&mut self.settings, settings)
+    }
+
+    // ---- comments and footnotes
+
+    pub fn comments(&self) -> &[Comment] {
+        &self.comments
+    }
+
+    /// Comments on bytes `start..end` of a paragraph. Returns its id.
+    pub fn add_comment(
+        &mut self,
+        para: BlockId,
+        start: usize,
+        end: usize,
+        author: &str,
+        text: &str,
+    ) -> Result<u32, DocError> {
+        check_range(self.paragraph(para)?.text(), start, end)?;
+        let id = self.next_anchor;
+        self.next_anchor += 1;
+        self.comments.push(Comment {
+            id,
+            para,
+            start,
+            end,
+            author: author.to_owned(),
+            text: text.to_owned(),
+        });
+        Ok(id)
+    }
+
+    pub fn remove_comment(&mut self, id: u32) -> Result<Comment, DocError> {
+        let k = self
+            .comments
+            .iter()
+            .position(|c| c.id == id)
+            .ok_or(DocError::NoSuchComment(id))?;
+        Ok(self.comments.remove(k))
+    }
+
+    pub fn notes(&self) -> &[Footnote] {
+        &self.notes
+    }
+
+    /// Footnotes in reading order: the first is note 1.
+    pub fn notes_in_order(&self) -> Vec<&Footnote> {
+        let order = self.all_ids();
+        let mut v: Vec<&Footnote> = self.notes.iter().collect();
+        v.sort_by_key(|n| (order.iter().position(|id| *id == n.para), n.at, n.id));
+        v
+    }
+
+    /// Adds a footnote whose mark sits at byte `at` of a paragraph. Returns its id.
+    pub fn add_note(&mut self, para: BlockId, at: usize, text: &str) -> Result<u32, DocError> {
+        let p = self.paragraph(para)?;
+        if !p.text().is_char_boundary(at) {
+            return Err(DocError::NotACharBoundary);
+        }
+        let id = self.next_anchor;
+        self.next_anchor += 1;
+        self.notes.push(Footnote {
+            id,
+            para,
+            at,
+            text: text.to_owned(),
+        });
+        Ok(id)
+    }
+
+    pub fn remove_note(&mut self, id: u32) -> Result<Footnote, DocError> {
+        let k = self
+            .notes
+            .iter()
+            .position(|n| n.id == id)
+            .ok_or(DocError::NoSuchNote(id))?;
+        Ok(self.notes.remove(k))
+    }
+
+    pub fn set_note_text(&mut self, id: u32, text: &str) -> Result<String, DocError> {
+        let n = self
+            .notes
+            .iter_mut()
+            .find(|n| n.id == id)
+            .ok_or(DocError::NoSuchNote(id))?;
+        Ok(std::mem::replace(&mut n.text, text.to_owned()))
     }
 
     /// A fresh id: random (so ids from two copies of a document rarely clash when merged)
@@ -608,22 +1428,38 @@ impl Document {
     }
 }
 
-/// A tracked insert after `len` bytes were inserted at `at`. Text typed inside the insert splits
-/// it, so the typed text never belongs to someone else's change.
+/// The place right after `loc`, in the same container.
+fn after_of(loc: Loc) -> Loc {
+    match loc {
+        Loc::Body(i) => Loc::Body(i + 1),
+        Loc::Cell(i, r, c, k) => Loc::Cell(i, r, c, k + 1),
+    }
+}
+
+fn with_range(r: &Revision, start: usize, end: usize) -> Revision {
+    let mut r = r.clone();
+    if let Some((s, e)) = r.kind.range_mut() {
+        *s = start;
+        *e = end;
+    }
+    r
+}
+
+/// A tracked insert or deletion after `len` bytes were inserted at `at`. Text typed inside it
+/// splits it, so the typed text never belongs to someone else's change.
 fn shift_for_insert(r: Revision, at: usize, len: usize) -> Vec<Revision> {
-    let RevisionKind::Insert { start, end } = r.kind else {
+    let Some(x) = r.kind.range() else {
         return vec![r];
     };
-    let with = |start, end| Revision {
-        kind: RevisionKind::Insert { start, end },
-        ..r.clone()
-    };
-    if at <= start {
-        vec![with(start + len, end + len)]
-    } else if at >= end {
+    if at <= x.start {
+        vec![with_range(&r, x.start + len, x.end + len)]
+    } else if at >= x.end {
         vec![r]
     } else {
-        vec![with(start, at), with(at + len, end + len)]
+        vec![
+            with_range(&r, x.start, at),
+            with_range(&r, at + len, x.end + len),
+        ]
     }
 }
 

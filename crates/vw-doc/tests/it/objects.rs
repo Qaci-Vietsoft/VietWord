@@ -41,15 +41,23 @@ fn a_table_is_a_block_of_cells_each_with_its_own_paragraph_and_id() {
     assert_eq!(table_of(&doc).cols(), 3);
     assert_eq!(doc.table_reference(t), Ok(format!("t:{t}")));
     let ids: Vec<BlockId> = doc.block_ids().collect();
-    assert_eq!(ids.len(), 2 + 6, "cells read in order between the paragraphs");
+    assert_eq!(
+        ids.len(),
+        2 + 6,
+        "cells read in order between the paragraphs"
+    );
     assert_eq!(ids.first(), Some(&intro));
     assert_eq!(ids.last(), Some(&after));
     let unique: std::collections::HashSet<_> = ids.iter().collect();
     assert_eq!(unique.len(), ids.len());
 
     let c = cell(&doc, 1, 2);
-    doc.insert_text(c, 0, "Ân Văn Tú").expect("a cell takes text");
-    assert_eq!(doc.paragraph(c).map(|p| p.text().to_owned()), Ok("Ân Văn Tú".into()));
+    doc.insert_text(c, 0, "Ân Văn Tú")
+        .expect("a cell takes text");
+    assert_eq!(
+        doc.paragraph(c).map(|p| p.text().to_owned()),
+        Ok("Ân Văn Tú".into())
+    );
     assert_eq!(doc.cell_of(c), Some((t, 1, 2)));
     assert_eq!(doc.cell_of(intro), None);
 }
@@ -100,7 +108,10 @@ fn splitting_in_a_cell_stays_in_the_cell_and_merging_never_crosses_a_table_edge(
     assert_eq!(doc.merge_with_next(second), Err(DocError::NothingToMerge));
     assert_eq!(doc.remove(right), Err(DocError::LastInCell));
     doc.merge_with_next(c).expect("merges inside the cell");
-    assert_eq!(doc.paragraph(c).map(|p| p.text().to_owned()), Ok("Dòng một".into()));
+    assert_eq!(
+        doc.paragraph(c).map(|p| p.text().to_owned()),
+        Ok("Dòng một".into())
+    );
 }
 
 #[test]
@@ -114,7 +125,11 @@ fn a_table_read_from_a_file_keeps_cell_ids_and_squares_ragged_rows() {
     assert!(placed[3].remapped, "0x10 was taken by the first cell");
     assert_eq!(table_of(&doc).id(), t);
     assert_eq!(table_of(&doc).cols(), 2);
-    assert_eq!(table_of(&doc).rows()[1].len(), 2, "the short row got an empty cell");
+    assert_eq!(
+        table_of(&doc).rows()[1].len(),
+        2,
+        "the short row got an empty cell"
+    );
     assert_eq!(placed[0].id.raw(), 0x10);
 }
 
@@ -128,7 +143,12 @@ fn a_new_document_is_a4_portrait_with_decree_30_margins() {
     assert_eq!((s.page.width_mm, s.page.height_mm), (210.0, 297.0));
     assert!(!s.page.landscape());
     assert_eq!(
-        (s.page.top_mm, s.page.bottom_mm, s.page.left_mm, s.page.right_mm),
+        (
+            s.page.top_mm,
+            s.page.bottom_mm,
+            s.page.left_mm,
+            s.page.right_mm
+        ),
         (20.0, 20.0, 30.0, 20.0)
     );
     assert_eq!(s.numbers, NumberPlace::None);
@@ -177,7 +197,10 @@ fn an_image_lives_in_its_own_paragraph_and_merging_never_drops_it() {
         height_pt: 180.0,
     };
     assert_eq!(doc.set_image(pic, Some(img.clone())), Ok(None));
-    assert_eq!(doc.paragraph(pic).map(|q| q.image().cloned()), Ok(Some(img)));
+    assert_eq!(
+        doc.paragraph(pic).map(|q| q.image().cloned()),
+        Ok(Some(img))
+    );
     assert_eq!(doc.merge_with_next(p), Err(DocError::ImageInTheWay));
 }
 
@@ -202,7 +225,8 @@ fn a_tracked_deletion_keeps_the_text_until_it_is_accepted() {
     let (a, b) = ("Kết quả ".len(), "Kết quả rất ".len());
     tracked_delete(&mut doc, id, a, b);
     assert_eq!(texts(&doc), ["Kết quả rất tốt."]);
-    doc.insert_text(id, 0, "Nhìn chung, ").expect("typing before moves the mark");
+    doc.insert_text(id, 0, "Nhìn chung, ")
+        .expect("typing before moves the mark");
     assert_eq!(doc.accept_revisions(|_| true), 1);
     assert_eq!(texts(&doc), ["Nhìn chung, Kết quả tốt."]);
 }
@@ -247,11 +271,17 @@ fn a_comment_follows_its_text_through_edits() {
     doc.insert_text(id, 0, "2.1 ").expect("types before");
     let k = &doc.comments()[0];
     assert_eq!((k.id, k.para), (c, id));
-    assert_eq!(&doc.paragraph(id).expect("known").text()[k.start..k.end], "nghiên cứu");
+    assert_eq!(
+        &doc.paragraph(id).expect("known").text()[k.start..k.end],
+        "nghiên cứu"
+    );
 
     let tail = doc.split_paragraph(id, "2.1 ".len()).expect("splits");
     assert_eq!(doc.comments()[0].para, tail);
-    assert_eq!(doc.remove_comment(c).map(|k| k.text), Ok("Nêu rõ cỡ mẫu".into()));
+    assert_eq!(
+        doc.remove_comment(c).map(|k| k.text),
+        Ok("Nêu rõ cỡ mẫu".into())
+    );
     assert!(doc.comments().is_empty());
     assert_eq!(doc.remove_comment(c), Err(DocError::NoSuchComment(c)));
 }
@@ -274,18 +304,31 @@ fn footnotes_are_numbered_in_reading_order_and_move_with_their_text() {
     let mut doc = Document::with_seed(10);
     let a = doc.push_paragraph("Theo Nguyễn (2020).", None);
     let b = doc.push_paragraph("Và Trần (2021).", None);
-    let second = doc.add_note(b, "Và Trần".len(), "Trần, 2021, tr. 5.").expect("adds");
-    let first = doc.add_note(a, "Theo Nguyễn".len(), "Nguyễn, 2020.").expect("adds");
+    let second = doc
+        .add_note(b, "Và Trần".len(), "Trần, 2021, tr. 5.")
+        .expect("adds");
+    let first = doc
+        .add_note(a, "Theo Nguyễn".len(), "Nguyễn, 2020.")
+        .expect("adds");
     let order: Vec<u32> = doc.notes_in_order().iter().map(|n| n.id).collect();
     assert_eq!(order, [first, second]);
 
-    doc.insert_text(a, 0, "Như đã biết, ").expect("types before");
+    doc.insert_text(a, 0, "Như đã biết, ")
+        .expect("types before");
     let n = doc.notes_in_order()[0];
     assert_eq!(n.at, "Như đã biết, Theo Nguyễn".len());
 
-    let span = ("Như đã biết, Theo ".len(), "Như đã biết, Theo Nguyễn (".len());
-    doc.delete_text(a, span.0, span.1).expect("deleting across the mark");
-    assert_eq!(doc.notes().len(), 1, "the mark went with the text around it");
+    let span = (
+        "Như đã biết, Theo ".len(),
+        "Như đã biết, Theo Nguyễn (".len(),
+    );
+    doc.delete_text(a, span.0, span.1)
+        .expect("deleting across the mark");
+    assert_eq!(
+        doc.notes().len(),
+        1,
+        "the mark went with the text around it"
+    );
     assert_eq!(doc.remove_note(first), Err(DocError::NoSuchNote(first)));
     doc.set_note_text(second, "Trần, 2021.").expect("edits");
     assert_eq!(doc.notes()[0].text, "Trần, 2021.");
