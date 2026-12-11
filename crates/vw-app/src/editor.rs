@@ -86,16 +86,35 @@ pub fn style_of(id: Option<&str>) -> Option<&'static BuiltinStyle> {
     BUILTIN_STYLES.iter().find(|s| s.id == id)
 }
 
+/// Size, bold and italic of the styles the app adds for references: the table of contents,
+/// captions and footnotes, as the file writer defines them.
+pub fn reference_style(id: Option<&str>) -> Option<(f32, bool, bool)> {
+    match id? {
+        "TOCHeading" => Some((14.0, true, false)),
+        "TOC1" | "TOC2" | "TOC3" => Some((DEFAULT_SIZE_PT, false, false)),
+        "Caption" => Some((12.0, false, true)),
+        "FootnoteText" => Some((10.0, false, false)),
+        _ => None,
+    }
+}
+
 /// A run's format with what the paragraph style gives for anything it leaves unset.
 pub fn effective_format(style: Option<&str>, f: &TextFormat) -> Effective {
     let st = style_of(style);
+    let reference = reference_style(style);
     Effective {
         font: f.font.clone().unwrap_or_else(|| DEFAULT_FONT.to_owned()),
-        size_pt: f
-            .size_pt
-            .unwrap_or_else(|| st.map_or(DEFAULT_SIZE_PT, |s| s.size_pt)),
-        bold: f.bold.unwrap_or_else(|| st.is_some_and(|s| s.bold)),
-        italic: f.italic.unwrap_or_else(|| st.is_some_and(|s| s.italic)),
+        size_pt: f.size_pt.unwrap_or(match (st, reference) {
+            (Some(s), _) => s.size_pt,
+            (None, Some((size, _, _))) => size,
+            (None, None) => DEFAULT_SIZE_PT,
+        }),
+        bold: f
+            .bold
+            .unwrap_or_else(|| st.map_or(reference.is_some_and(|r| r.1), |s| s.bold)),
+        italic: f
+            .italic
+            .unwrap_or_else(|| st.map_or(reference.is_some_and(|r| r.2), |s| s.italic)),
         underline: f.underline.unwrap_or(false),
         strike: f.strike.unwrap_or(false),
         vert: f.vert.unwrap_or_default(),

@@ -8,12 +8,13 @@ use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Id, Key, KeyboardShortcut, Margin,
     Modifiers, Rect, Response, RichText, Sense, Stroke, Ui, Vec2, ViewportCommand, vec2,
 };
+use serde_json::json;
 use vs_text_vi::Marks;
-use vw_doc::{Align as ParaAlign, ListKind, TextFormat, VertAlign};
+use vw_doc::{Align as ParaAlign, BlockId, ListKind, NumberPlace, TextFormat, VertAlign};
 use vw_docx::BUILTIN_STYLES;
-use vw_engine::Session;
+use vw_engine::{Origin, Session};
 
-use crate::editor::{Editor, FONT_SIZES, blank_document, word_count};
+use crate::editor::{Editor, FONT_SIZES, Pos, blank_document, headings, word_count, word_stats};
 use crate::icons::{self, Icon};
 use crate::page::PageView;
 use crate::theme::{self, Fonts};
@@ -87,8 +88,95 @@ enum Action {
     ZoomIn,
     ZoomOut,
     Zoom100,
+    ZoomOnePage,
+    ZoomPageWidth,
     NotYet(&'static str),
+    // Insert
+    PageBreak,
+    Table(usize, usize),
+    TableOp(&'static str, Option<(&'static str, bool)>),
+    Picture,
+    ImageWidth(f32),
+    Link,
+    RemoveLink,
+    Type(String),
+    HeaderFooter,
+    Numbers(NumberPlace, ParaAlign),
+    // Layout
+    Margins([f32; 4]),
+    Page(serde_json::Value),
+    ParaSpacing(Option<f32>, Option<f32>),
+    // References
+    Toc,
+    Footnote,
+    Caption,
+    // Review
+    WordCount,
+    Tracking,
+    Review(bool, bool),
+    Comment,
+    DeleteComment,
+    DeleteCommentId(u32),
+    GoTo(BlockId, usize),
+    // View
+    Nav,
+    Comments,
+    ShowMarks,
 }
+
+/// A dialog the ribbon opened.
+#[derive(Debug, Clone, PartialEq)]
+enum Dialog {
+    Table {
+        rows: usize,
+        cols: usize,
+    },
+    Link {
+        url: String,
+        text: String,
+    },
+    HeaderFooter {
+        header: String,
+        footer: String,
+        numbers: NumberPlace,
+        align: ParaAlign,
+        first: bool,
+    },
+    Margins([f32; 4]),
+    Note(String),
+    Comment(String),
+    Caption {
+        label: String,
+        text: String,
+    },
+    WordCount,
+}
+
+/// Symbols the symbol menu offers.
+const SYMBOLS: [&str; 40] = [
+    "©", "®", "™", "°", "±", "×", "÷", "≈", "≠", "≤", "≥", "∞", "√", "∑", "π", "µ", "α", "β", "γ",
+    "Δ", "Ω", "€", "£", "¥", "₫", "§", "¶", "•", "…", "–", "—", "«", "»", "←", "→", "↑", "↓", "✓",
+    "★", "№",
+];
+
+/// Paper sizes, portrait width and height in millimetres.
+const PAPERS: [(&str, &str); 5] = [
+    ("A4", "A4 (21 × 29,7 cm)"),
+    ("A3", "A3 (29,7 × 42 cm)"),
+    ("A5", "A5 (14,8 × 21 cm)"),
+    ("Letter", "Letter (21,6 × 27,9 cm)"),
+    ("Legal", "Legal (21,6 × 35,6 cm)"),
+];
+
+/// Margin presets: name, then top, bottom, left, right in millimetres.
+const MARGINS: [(&str, [f32; 4]); 4] = [
+    ("Văn bản hành chính (NĐ 30/2020)", [20.0, 20.0, 30.0, 20.0]),
+    ("Thường", [25.4, 25.4, 25.4, 25.4]),
+    ("Hẹp", [12.7, 12.7, 12.7, 12.7]),
+    ("Rộng", [25.4, 25.4, 50.8, 50.8]),
+];
+
+const CAPTION_LABELS: [&str; 4] = ["Hình", "Bảng", "Biểu đồ", "Sơ đồ"];
 
 /// What to do once the save prompt is answered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,6 +265,12 @@ pub struct VietWordApp {
     caret_page: usize,
     pages: usize,
     focus_page: bool,
+    dialog: Option<Dialog>,
+    show_nav: bool,
+    show_comments: bool,
+    user_name: String,
+    view: Vec2,
+    page_px: Vec2,
 }
 
 impl VietWordApp {
@@ -204,6 +298,12 @@ impl VietWordApp {
             caret_page: 0,
             pages: 1,
             focus_page: true,
+            dialog: None,
+            show_nav: false,
+            show_comments: false,
+            user_name: "Tác giả".into(),
+            view: Vec2::ZERO,
+            page_px: Vec2::ZERO,
         };
         if let Some(p) = path {
             app.open_path(&p, cc.egui_ctx.input(|i| i.time));
@@ -238,7 +338,7 @@ impl VietWordApp {
     fn open_dialog(&mut self, ctx: &egui::Context) {
         let picked = rfd::FileDialog::new()
             .set_title("Mở tài liệu")
-            .add_filter("Tài liệu Word (*.docx)", &["docx"])
+            .add_filter("Tài liệu DOCX (*.docx)", &["docx"])
             .pick_file();
         if let Some(p) = picked {
             self.open_path(&p, ctx.input(|i| i.time));
@@ -280,7 +380,7 @@ impl VietWordApp {
     fn save_as(&mut self, ctx: &egui::Context) -> bool {
         let picked = rfd::FileDialog::new()
             .set_title("Lưu thành")
-            .add_filter("Tài liệu Word (*.docx)", &["docx"])
+            .add_filter("Tài liệu DOCX (*.docx)", &["docx"])
             .set_file_name(format!("{}.docx", self.doc_name()))
             .save_file();
         let Some(mut p) = picked else {
@@ -295,7 +395,10 @@ impl VietWordApp {
     }
 
     fn write_to(&mut self, ctx: &egui::Context, p: &Path) -> bool {
-        let written = vw_docx::write(self.session.doc())
+        let options = vw_docx::WriteOptions {
+            heading_pages: self.page.heading_pages.clone(),
+        };
+        let written = vw_docx::write_with(self.session.doc(), &options)
             .map_err(|e| e.message_vi())
             .and_then(|bytes| {
                 std::fs::write(p, bytes).map_err(|e| format!("Không ghi được tệp: {e}"))
@@ -443,8 +546,153 @@ impl VietWordApp {
                 edited = false;
                 Ok(())
             }
+            Action::ZoomOnePage | Action::ZoomPageWidth => {
+                if self.page_px.x > 0.0 && self.view.x > 0.0 {
+                    let fit_w = (self.view.x - 80.0) / self.page_px.x;
+                    let fit_h = (self.view.y - 60.0) / self.page_px.y;
+                    self.zoom = if a == Action::ZoomPageWidth {
+                        fit_w
+                    } else {
+                        fit_w.min(fit_h)
+                    }
+                    .clamp(0.3, 4.0);
+                }
+                Ok(())
+            }
             Action::NotYet(what) => {
                 self.say(ctx, format!("{what} chưa có trong bản này."), false);
+                return;
+            }
+            Action::PageBreak => ed.page_break(s),
+            Action::Table(r, c) => ed.insert_table(s, r, c),
+            Action::TableOp(cmd, flag) => {
+                let mut extra = json!({});
+                if let Some((k, v)) = flag {
+                    extra[k] = json!(v);
+                }
+                ed.table_command(s, cmd, extra)
+            }
+            Action::Picture => {
+                let picked = rfd::FileDialog::new()
+                    .set_title("Chèn ảnh")
+                    .add_filter("Ảnh (*.png, *.jpg)", &["png", "jpg", "jpeg"])
+                    .pick_file();
+                let Some(path) = picked else {
+                    return;
+                };
+                match std::fs::read(&path) {
+                    Ok(bytes) => ed.insert_image(s, &bytes),
+                    Err(e) => {
+                        self.say(ctx, format!("Không đọc được ảnh: {e}"), true);
+                        return;
+                    }
+                }
+            }
+            Action::ImageWidth(w) => ed.resize_image(s, w),
+            Action::Link => {
+                let url = ed.link_at(s.doc()).unwrap_or_else(|| "https://".into());
+                let text = if ed.sel.is_empty() {
+                    String::new()
+                } else {
+                    ed.selected_text(s.doc())
+                };
+                self.dialog = Some(Dialog::Link { url, text });
+                return;
+            }
+            Action::RemoveLink => ed.remove_link(s),
+            Action::Type(t) => ed.type_text(s, &t),
+            Action::HeaderFooter => {
+                let st = s.doc().settings();
+                self.dialog = Some(Dialog::HeaderFooter {
+                    header: st.header.clone(),
+                    footer: st.footer.clone(),
+                    numbers: st.numbers,
+                    align: st.number_align,
+                    first: st.number_first_page,
+                });
+                return;
+            }
+            Action::Numbers(place, align) => {
+                let numbers = match place {
+                    NumberPlace::None => "none",
+                    NumberPlace::Header => "header",
+                    NumberPlace::Footer => "footer",
+                };
+                let align = match align {
+                    ParaAlign::Left => "left",
+                    ParaAlign::Right => "right",
+                    ParaAlign::Center | ParaAlign::Justify => "center",
+                };
+                s.run(
+                    "page.header_footer",
+                    &json!({"numbers": numbers, "number_align": align}),
+                    &Origin::User,
+                )
+                .map(|_| ())
+            }
+            Action::Margins(m) => s
+                .run(
+                    "page.setup",
+                    &json!({"top": m[0], "bottom": m[1], "left": m[2], "right": m[3]}),
+                    &Origin::User,
+                )
+                .map(|_| ()),
+            Action::Page(params) => s.run("page.setup", &params, &Origin::User).map(|_| ()),
+            Action::ParaSpacing(b, af) => ed.set_para_spacing(s, b, af),
+            Action::Toc => ed.insert_toc(s),
+            Action::Footnote => {
+                self.dialog = Some(Dialog::Note(String::new()));
+                return;
+            }
+            Action::Caption => {
+                let label = if ed.cell(s.doc()).is_some() {
+                    "Bảng"
+                } else {
+                    "Hình"
+                };
+                self.dialog = Some(Dialog::Caption {
+                    label: label.into(),
+                    text: String::new(),
+                });
+                return;
+            }
+            Action::WordCount => {
+                self.dialog = Some(Dialog::WordCount);
+                return;
+            }
+            Action::Tracking => {
+                let on = !s.tracking();
+                s.set_tracking(on);
+                let msg = if on {
+                    "Đã bật theo dõi thay đổi: chữ thêm và xóa sẽ được đánh dấu."
+                } else {
+                    "Đã tắt theo dõi thay đổi."
+                };
+                self.say(ctx, msg, false);
+                return;
+            }
+            Action::Review(accept, all) => ed.review(s, accept, all),
+            Action::Comment => {
+                self.dialog = Some(Dialog::Comment(String::new()));
+                return;
+            }
+            Action::DeleteComment => ed.delete_comment(s),
+            Action::DeleteCommentId(id) => ed.delete_comment_id(s, id),
+            Action::GoTo(para, offset) => {
+                ed.move_to(s.doc(), Pos { para, offset }, false);
+                edited = true;
+                Ok(())
+            }
+            Action::Nav => {
+                self.show_nav = !self.show_nav;
+                return;
+            }
+            Action::Comments => {
+                self.show_comments = !self.show_comments;
+                return;
+            }
+            Action::ShowMarks => {
+                self.page.show_marks = !self.page.show_marks;
                 return;
             }
         };
@@ -501,6 +749,10 @@ impl VietWordApp {
             (cmd, Key::Num1, Action::Spacing(1.0), true),
             (cmd, Key::Num5, Action::Spacing(1.5), true),
             (cmd, Key::Num2, Action::Spacing(2.0), true),
+            (cmd, Key::K, Action::Link, true),
+            (ca, Key::F, Action::Footnote, true),
+            (ca, Key::M, Action::Comment, true),
+            (cs, Key::E, Action::Tracking, true),
         ];
         let mut fired = Vec::new();
         ctx.input_mut(|i| {
@@ -565,36 +817,11 @@ impl VietWordApp {
         match self.tab {
             Tab::File => self.file_ribbon(ui, &mut acts),
             Tab::Home => self.home_ribbon(ui, &mut acts),
-            Tab::View => {
-                ui.horizontal(|ui| {
-                    group(ui, "Thu phóng", |ui| {
-                        ui.horizontal(|ui| {
-                            if big(ui, Icon::ZoomOut, "Thu nhỏ", true).clicked() {
-                                acts.push(Action::ZoomOut);
-                            }
-                            if big(ui, Icon::ZoomIn, "Phóng to", true).clicked() {
-                                acts.push(Action::ZoomIn);
-                            }
-                            if big(ui, Icon::ZoomReset, "100%", true).clicked() {
-                                acts.push(Action::Zoom100);
-                            }
-                        });
-                    });
-                });
-            }
-            other => {
-                ui.add_space(18.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(8.0);
-                    ui.label(
-                        RichText::new(format!(
-                            "Thẻ «{}» đang được phát triển. Bản này có đủ thẻ Tệp và Trang chủ.",
-                            other.label()
-                        ))
-                        .color(theme::MUTED_FG),
-                    );
-                });
-            }
+            Tab::Insert => self.insert_ribbon(ui, &mut acts),
+            Tab::Layout => self.layout_ribbon(ui, &mut acts),
+            Tab::References => self.references_ribbon(ui, &mut acts),
+            Tab::Review => self.review_ribbon(ui, &mut acts),
+            Tab::View => self.view_ribbon(ui, &mut acts),
         }
         acts
     }
@@ -926,6 +1153,1024 @@ impl VietWordApp {
         });
     }
 
+    // ---- Insert, Layout, References, Review and View
+
+    fn insert_ribbon(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
+        let doc = self.session.doc();
+        let in_image = doc
+            .paragraph(self.editor.sel.head.para)
+            .ok()
+            .and_then(|p| p.image().cloned());
+        let has_link = self.editor.link_at(doc).is_some();
+        let mut open_table = false;
+        ui.horizontal(|ui| {
+            group(ui, "Trang", |ui| {
+                push(
+                    acts,
+                    big(ui, Icon::PageBreak, "Ngắt trang", true)
+                        .on_hover_text("Ngắt trang: phần sau con trỏ sang trang mới (Ctrl+Enter)")
+                        .clicked(),
+                    Action::PageBreak,
+                );
+            });
+            group(ui, "Bảng", |ui| {
+                let r = big(ui, Icon::Table, "Bảng", true).on_hover_text("Chèn bảng");
+                egui::Popup::menu(&r)
+                    .id(Id::unique("table-grid"))
+                    .show(|ui| {
+                        ui.label(RichText::new("Chọn số cột × hàng").size(12.5));
+                        let id = Id::unique("table-grid-hover");
+                        let mut hover: (usize, usize) =
+                            ui.data(|d| d.get_temp(id)).unwrap_or((0, 0));
+                        let mut picked = None;
+                        ui.spacing_mut().item_spacing.y = 3.0;
+                        for r in 1..=8 {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
+                                for c in 1..=10 {
+                                    let (rect, resp) =
+                                        ui.allocate_exact_size(vec2(16.0, 16.0), Sense::click());
+                                    if resp.hovered() {
+                                        hover = (r, c);
+                                    }
+                                    let on = r <= hover.0 && c <= hover.1;
+                                    ui.painter().rect_filled(
+                                        rect,
+                                        2,
+                                        if on { theme::PRIMARY_SOFT } else { theme::CARD },
+                                    );
+                                    ui.painter().rect_stroke(
+                                        rect,
+                                        2,
+                                        Stroke::new(
+                                            1.0,
+                                            if on { theme::PRIMARY } else { theme::BORDER },
+                                        ),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                    if resp.clicked() {
+                                        picked = Some((r, c));
+                                    }
+                                }
+                            });
+                        }
+                        ui.data_mut(|d| d.insert_temp(id, hover));
+                        if hover.0 > 0 {
+                            ui.label(format!("Bảng {} cột × {} hàng", hover.1, hover.0));
+                        }
+                        if let Some((r, c)) = picked {
+                            acts.push(Action::Table(r, c));
+                            ui.close();
+                        }
+                        if ui.button("Chèn bảng…").clicked() {
+                            open_table = true;
+                            ui.close();
+                        }
+                    });
+            });
+            group(ui, "Minh họa", |ui| {
+                ui.horizontal(|ui| {
+                    push(
+                        acts,
+                        big(ui, Icon::Picture, "Ảnh", true)
+                            .on_hover_text("Chèn ảnh PNG hoặc JPEG từ máy")
+                            .clicked(),
+                        Action::Picture,
+                    );
+                    if let Some(img) = &in_image {
+                        ui.vertical(|ui| {
+                            ui.add_space(6.0);
+                            ui.label(RichText::new("Rộng ảnh").size(12.0));
+                            let mut w = img.width_pt;
+                            let r = ui.add(
+                                egui::DragValue::new(&mut w)
+                                    .range(10.0..=2000.0)
+                                    .speed(1.0)
+                                    .suffix(" pt"),
+                            );
+                            if r.changed() {
+                                acts.push(Action::ImageWidth(w));
+                            }
+                            ui.label(
+                                RichText::new(format!("Cao {:.0} pt", img.height_pt))
+                                    .size(11.5)
+                                    .color(theme::MUTED_FG),
+                            );
+                        });
+                    }
+                });
+            });
+            group(ui, "Liên kết", |ui| {
+                ui.horizontal(|ui| {
+                    push(
+                        acts,
+                        big(ui, Icon::Link, "Liên kết", true)
+                            .on_hover_text("Chèn hoặc sửa liên kết (Ctrl+K)")
+                            .clicked(),
+                        Action::Link,
+                    );
+                    if has_link {
+                        push(
+                            acts,
+                            tool(ui, Icon::Close, "Bỏ liên kết", false, true).clicked(),
+                            Action::RemoveLink,
+                        );
+                    }
+                });
+            });
+            group(ui, "Đầu trang và chân trang", |ui| {
+                ui.horizontal(|ui| {
+                    push(
+                        acts,
+                        big(ui, Icon::Header, "Đầu trang", true)
+                            .on_hover_text(
+                                "Sửa đầu trang, chân trang (hoặc bấm đúp vào lề trên, lề dưới)",
+                            )
+                            .clicked(),
+                        Action::HeaderFooter,
+                    );
+                    push(
+                        acts,
+                        big(ui, Icon::Footer, "Chân trang", true).clicked(),
+                        Action::HeaderFooter,
+                    );
+                    let r = big(ui, Icon::PageNumber, "Số trang", true);
+                    egui::Popup::menu(&r)
+                        .id(Id::unique("page-numbers"))
+                        .show(|ui| {
+                            for (label, place, align) in [
+                                (
+                                    "Đầu trang, giữa (NĐ 30/2020)",
+                                    NumberPlace::Header,
+                                    ParaAlign::Center,
+                                ),
+                                ("Đầu trang, phải", NumberPlace::Header, ParaAlign::Right),
+                                ("Chân trang, giữa", NumberPlace::Footer, ParaAlign::Center),
+                                ("Chân trang, phải", NumberPlace::Footer, ParaAlign::Right),
+                                ("Bỏ số trang", NumberPlace::None, ParaAlign::Center),
+                            ] {
+                                if ui.button(label).clicked() {
+                                    acts.push(Action::Numbers(place, align));
+                                    ui.close();
+                                }
+                            }
+                        });
+                });
+            });
+            group(ui, "Ký hiệu", |ui| {
+                ui.horizontal(|ui| {
+                    let r = big(ui, Icon::Symbol, "Ký hiệu", true);
+                    egui::Popup::menu(&r).id(Id::unique("symbols")).show(|ui| {
+                        for row in SYMBOLS.chunks(8) {
+                            ui.horizontal(|ui| {
+                                for sym in row {
+                                    let b = egui::Button::new(RichText::new(*sym).size(16.0))
+                                        .min_size(vec2(30.0, 30.0));
+                                    if ui.add(b).clicked() {
+                                        acts.push(Action::Type((*sym).to_owned()));
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        }
+                    });
+                    let r = big(ui, Icon::Date, "Ngày giờ", true);
+                    egui::Popup::menu(&r).id(Id::unique("date")).show(|ui| {
+                        let now = chrono::Local::now();
+                        for text in [
+                            now.format("%d/%m/%Y").to_string(),
+                            now.format("ngày %d tháng %m năm %Y").to_string(),
+                            now.format("%d/%m/%Y %H:%M").to_string(),
+                            now.format("%H:%M").to_string(),
+                        ] {
+                            if ui.button(&text).clicked() {
+                                acts.push(Action::Type(text));
+                                ui.close();
+                            }
+                        }
+                    });
+                });
+            });
+        });
+        if open_table {
+            self.dialog = Some(Dialog::Table { rows: 3, cols: 3 });
+        }
+    }
+
+    fn layout_ribbon(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
+        let doc = self.session.doc();
+        let page = doc.settings().page.clone();
+        let props = self.editor.current_props(doc);
+        let in_table = self.editor.cell(doc).is_some();
+        let mut custom = false;
+        ui.horizontal(|ui| {
+            group(ui, "Thiết lập trang", |ui| {
+                ui.horizontal(|ui| {
+                    let r = big(ui, Icon::Margins, "Lề", true);
+                    egui::Popup::menu(&r).id(Id::unique("margins")).show(|ui| {
+                        for (name, m) in MARGINS {
+                            let label = format!(
+                                "{name}\nTrên {} · Dưới {} · Trái {} · Phải {} mm",
+                                num(m[0]),
+                                num(m[1]),
+                                num(m[2]),
+                                num(m[3])
+                            );
+                            if ui.button(label).clicked() {
+                                acts.push(Action::Margins(m));
+                                ui.close();
+                            }
+                        }
+                        if ui.button("Lề tùy chỉnh…").clicked() {
+                            custom = true;
+                            ui.close();
+                        }
+                    });
+                    let r = big(ui, Icon::Orientation, "Hướng", true);
+                    egui::Popup::menu(&r)
+                        .id(Id::unique("orientation"))
+                        .show(|ui| {
+                            for (label, value, on) in [
+                                ("Dọc", "portrait", !page.landscape()),
+                                ("Ngang", "landscape", page.landscape()),
+                            ] {
+                                if ui.selectable_label(on, label).clicked() {
+                                    acts.push(Action::Page(json!({"orientation": value})));
+                                    ui.close();
+                                }
+                            }
+                        });
+                    let r = big(ui, Icon::PaperSize, "Khổ giấy", true);
+                    egui::Popup::menu(&r).id(Id::unique("paper")).show(|ui| {
+                        for (size, label) in PAPERS {
+                            if ui.button(label).clicked() {
+                                acts.push(Action::Page(json!({"size": size})));
+                                ui.close();
+                            }
+                        }
+                    });
+                    push(
+                        acts,
+                        big(ui, Icon::PageBreak, "Ngắt trang", true)
+                            .on_hover_text("Ngắt trang (Ctrl+Enter)")
+                            .clicked(),
+                        Action::PageBreak,
+                    );
+                });
+            });
+            group(ui, "Giãn đoạn", |ui| {
+                egui::Grid::new("para-spacing")
+                    .num_columns(2)
+                    .spacing(vec2(6.0, 4.0))
+                    .show(ui, |ui| {
+                        ui.label(RichText::new("Trước").size(12.5));
+                        let mut before = props.space_before.unwrap_or(0.0);
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut before)
+                                    .range(0.0..=1584.0)
+                                    .speed(1.0)
+                                    .suffix(" pt"),
+                            )
+                            .on_hover_text("Khoảng cách trước đoạn")
+                            .changed()
+                        {
+                            acts.push(Action::ParaSpacing(Some(before), None));
+                        }
+                        ui.end_row();
+                        ui.label(RichText::new("Sau").size(12.5));
+                        let mut after = props.space_after.unwrap_or(6.0);
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut after)
+                                    .range(0.0..=1584.0)
+                                    .speed(1.0)
+                                    .suffix(" pt"),
+                            )
+                            .on_hover_text("Khoảng cách sau đoạn")
+                            .changed()
+                        {
+                            acts.push(Action::ParaSpacing(None, Some(after)));
+                        }
+                        ui.end_row();
+                    });
+            });
+            group(ui, "Thụt lề", |ui| {
+                ui.horizontal(|ui| {
+                    push(
+                        acts,
+                        tool(ui, Icon::IndentLess, "Giảm thụt lề", false, true).clicked(),
+                        Action::Indent(-1),
+                    );
+                    push(
+                        acts,
+                        tool(ui, Icon::IndentMore, "Tăng thụt lề", false, true).clicked(),
+                        Action::Indent(1),
+                    );
+                });
+                ui.label(
+                    RichText::new(format!("Mức {}", props.indent))
+                        .size(12.0)
+                        .color(theme::MUTED_FG),
+                );
+            });
+            if in_table {
+                group(ui, "Bảng", |ui| {
+                    ui.horizontal(|ui| {
+                        for (icon, tip, a) in [
+                            (
+                                Icon::RowAdd,
+                                "Chèn hàng phía trên",
+                                Action::TableOp("table.insert_row", Some(("below", false))),
+                            ),
+                            (
+                                Icon::RowAdd,
+                                "Chèn hàng phía dưới",
+                                Action::TableOp("table.insert_row", Some(("below", true))),
+                            ),
+                            (
+                                Icon::ColAdd,
+                                "Chèn cột bên trái",
+                                Action::TableOp("table.insert_col", Some(("right", false))),
+                            ),
+                            (
+                                Icon::ColAdd,
+                                "Chèn cột bên phải",
+                                Action::TableOp("table.insert_col", Some(("right", true))),
+                            ),
+                        ] {
+                            if tool_accent(
+                                ui,
+                                icon,
+                                tip,
+                                false,
+                                true,
+                                theme::PRIMARY,
+                                vec2(32.0, 30.0),
+                            )
+                            .clicked()
+                            {
+                                acts.push(a);
+                            }
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        for (icon, tip, a) in [
+                            (
+                                Icon::RowDelete,
+                                "Xóa hàng",
+                                Action::TableOp("table.delete_row", None),
+                            ),
+                            (
+                                Icon::ColDelete,
+                                "Xóa cột",
+                                Action::TableOp("table.delete_col", None),
+                            ),
+                            (
+                                Icon::TableDelete,
+                                "Xóa bảng",
+                                Action::TableOp("table.delete", None),
+                            ),
+                        ] {
+                            if tool_accent(
+                                ui,
+                                icon,
+                                tip,
+                                false,
+                                true,
+                                theme::DANGER_FG,
+                                vec2(32.0, 30.0),
+                            )
+                            .clicked()
+                            {
+                                acts.push(a);
+                            }
+                        }
+                    });
+                });
+            }
+            ui.vertical(|ui| {
+                ui.add_space(8.0);
+                let orient = if page.landscape() { "ngang" } else { "dọc" };
+                ui.label(
+                    RichText::new(format!(
+                        "Trang {} × {} cm, {orient}",
+                        num(page.width_mm / 10.0),
+                        num(page.height_mm / 10.0)
+                    ))
+                    .size(12.5)
+                    .color(theme::MUTED_FG),
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "Lề trên {} · dưới {} · trái {} · phải {} mm",
+                        num(page.top_mm),
+                        num(page.bottom_mm),
+                        num(page.left_mm),
+                        num(page.right_mm)
+                    ))
+                    .size(12.5)
+                    .color(theme::MUTED_FG),
+                );
+            });
+        });
+        if custom {
+            self.dialog = Some(Dialog::Margins([
+                page.top_mm,
+                page.bottom_mm,
+                page.left_mm,
+                page.right_mm,
+            ]));
+        }
+    }
+
+    fn references_ribbon(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
+        let has_toc = self
+            .session
+            .doc()
+            .paragraphs()
+            .any(|p| p.style() == Some(vw_engine::TOC_TITLE_STYLE));
+        ui.horizontal(|ui| {
+            group(ui, "Mục lục", |ui| {
+                ui.horizontal(|ui| {
+                    push(
+                        acts,
+                        big(ui, Icon::Toc, "Mục lục", !has_toc)
+                            .on_hover_text(
+                                "Chèn mục lục sau đoạn có con trỏ, từ các đoạn kiểu Đề mục 1–3",
+                            )
+                            .on_disabled_hover_text("Tài liệu đã có mục lục: dùng Cập nhật")
+                            .clicked(),
+                        Action::Toc,
+                    );
+                    push(
+                        acts,
+                        big(ui, Icon::TocUpdate, "Cập nhật", has_toc)
+                            .on_hover_text("Cập nhật mục lục theo các đề mục hiện có")
+                            .on_disabled_hover_text("Chưa có mục lục")
+                            .clicked(),
+                        Action::Toc,
+                    );
+                });
+            });
+            group(ui, "Chú thích cuối trang", |ui| {
+                push(
+                    acts,
+                    big(ui, Icon::Footnote, "Chèn", true)
+                        .on_hover_text("Chèn chú thích cuối trang tại con trỏ (Ctrl+Alt+F)")
+                        .clicked(),
+                    Action::Footnote,
+                );
+            });
+            group(ui, "Chú thích hình, bảng", |ui| {
+                push(
+                    acts,
+                    big(ui, Icon::Caption, "Chèn", true)
+                        .on_hover_text(
+                            "Chèn chú thích “Hình 1.”, “Bảng 1.” sau đoạn có con trỏ; số tự đếm",
+                        )
+                        .clicked(),
+                    Action::Caption,
+                );
+            });
+        });
+    }
+
+    fn review_ribbon(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
+        let tracking = self.session.tracking();
+        let in_comment = self.editor.comment_at(self.session.doc()).is_some();
+        let has_revisions = self
+            .session
+            .doc()
+            .paragraphs()
+            .any(|p| !p.revisions().is_empty());
+        let mut name_changed = false;
+        ui.horizontal(|ui| {
+            group(ui, "Kiểm tra", |ui| {
+                push(
+                    acts,
+                    big(ui, Icon::WordCount, "Đếm từ", true)
+                        .on_hover_text("Số trang, từ, ký tự và đoạn")
+                        .clicked(),
+                    Action::WordCount,
+                );
+            });
+            group(ui, "Bình luận", |ui| {
+                ui.horizontal(|ui| {
+                    push(
+                        acts,
+                        big(ui, Icon::Comment, "Bình luận", true)
+                            .on_hover_text("Bình luận về chữ đang chọn, hoặc từ có con trỏ (Ctrl+Alt+M)")
+                            .clicked(),
+                        Action::Comment,
+                    );
+                    ui.vertical(|ui| {
+                        push(
+                            acts,
+                            tool(ui, Icon::CommentDelete, "Xóa bình luận có con trỏ", false, in_comment)
+                                .clicked(),
+                            Action::DeleteComment,
+                        );
+                        push(
+                            acts,
+                            tool(ui, Icon::Comments, "Hiện ngăn bình luận", self.show_comments, true)
+                                .clicked(),
+                            Action::Comments,
+                        );
+                    });
+                });
+            });
+            group(ui, "Theo dõi", |ui| {
+                ui.horizontal(|ui| {
+                    push(
+                        acts,
+                        big_on(ui, Icon::Track, "Theo dõi", tracking)
+                            .on_hover_text(
+                                "Theo dõi thay đổi: chữ thêm gạch chân, chữ xóa gạch ngang (Ctrl+Shift+E)",
+                            )
+                            .clicked(),
+                        Action::Tracking,
+                    );
+                    ui.vertical(|ui| {
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Tên tác giả").size(12.0));
+                        name_changed = ui
+                            .add(egui::TextEdit::singleline(&mut self.user_name).desired_width(110.0))
+                            .changed();
+                    });
+                });
+            });
+            group(ui, "Thay đổi", |ui| {
+                ui.horizontal(|ui| {
+                    let r = big(ui, Icon::Accept, "Chấp nhận", has_revisions);
+                    egui::Popup::menu(&r).id(Id::unique("accept")).show(|ui| {
+                        if ui.button("Chấp nhận thay đổi ở đoạn này").clicked() {
+                            acts.push(Action::Review(true, false));
+                            ui.close();
+                        }
+                        if ui.button("Chấp nhận mọi thay đổi").clicked() {
+                            acts.push(Action::Review(true, true));
+                            ui.close();
+                        }
+                    });
+                    let r = big(ui, Icon::Reject, "Từ chối", has_revisions);
+                    egui::Popup::menu(&r).id(Id::unique("reject")).show(|ui| {
+                        if ui.button("Từ chối thay đổi ở đoạn này").clicked() {
+                            acts.push(Action::Review(false, false));
+                            ui.close();
+                        }
+                        if ui.button("Từ chối mọi thay đổi").clicked() {
+                            acts.push(Action::Review(false, true));
+                            ui.close();
+                        }
+                    });
+                });
+            });
+        });
+        if name_changed {
+            self.session.set_user_name(&self.user_name);
+        }
+    }
+
+    fn view_ribbon(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
+        ui.horizontal(|ui| {
+            group(ui, "Hiện", |ui| {
+                ui.horizontal(|ui| {
+                    push(
+                        acts,
+                        big_on(ui, Icon::NavPane, "Điều hướng", self.show_nav)
+                            .on_hover_text("Ngăn điều hướng: danh sách đề mục, bấm để tới")
+                            .clicked(),
+                        Action::Nav,
+                    );
+                    push(
+                        acts,
+                        big_on(ui, Icon::Marks, "Ký tự ẩn", self.page.show_marks)
+                            .on_hover_text("Hiện dấu cuối đoạn ¶ và ngắt trang")
+                            .clicked(),
+                        Action::ShowMarks,
+                    );
+                    push(
+                        acts,
+                        big_on(ui, Icon::Comments, "Bình luận", self.show_comments)
+                            .on_hover_text("Ngăn bình luận")
+                            .clicked(),
+                        Action::Comments,
+                    );
+                });
+            });
+            group(ui, "Thu phóng", |ui| {
+                ui.horizontal(|ui| {
+                    push(
+                        acts,
+                        big(ui, Icon::ZoomOut, "Thu nhỏ", true).clicked(),
+                        Action::ZoomOut,
+                    );
+                    push(
+                        acts,
+                        big(ui, Icon::ZoomIn, "Phóng to", true).clicked(),
+                        Action::ZoomIn,
+                    );
+                    push(
+                        acts,
+                        big(ui, Icon::ZoomReset, "100%", true).clicked(),
+                        Action::Zoom100,
+                    );
+                    push(
+                        acts,
+                        big(ui, Icon::OnePage, "Một trang", true)
+                            .on_hover_text("Vừa một trang trong cửa sổ")
+                            .clicked(),
+                        Action::ZoomOnePage,
+                    );
+                    push(
+                        acts,
+                        big(ui, Icon::PageWidth, "Vừa rộng", true)
+                            .on_hover_text("Trang vừa bề rộng cửa sổ")
+                            .clicked(),
+                        Action::ZoomPageWidth,
+                    );
+                });
+            });
+        });
+    }
+
+    // ---- side panes
+
+    fn nav_pane(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
+        ui.add_space(8.0);
+        ui.label(RichText::new("Điều hướng").strong().color(theme::HEADING));
+        ui.add_space(4.0);
+        let list = headings(self.session.doc());
+        if list.is_empty() {
+            ui.label(
+                RichText::new("Chưa có đề mục. Dùng kiểu Đề mục 1–3 ở thẻ Trang chủ để tạo.")
+                    .size(12.5)
+                    .color(theme::MUTED_FG),
+            );
+            return;
+        }
+        let here = self.editor.sel.head.para;
+        egui::ScrollArea::vertical()
+            .id_salt("nav-scroll")
+            .show(ui, |ui| {
+                for (level, text, id) in list {
+                    ui.horizontal(|ui| {
+                        ui.add_space(f32::from(level.saturating_sub(1)) * 14.0);
+                        let mut t = RichText::new(text).size(13.0);
+                        if level == 1 {
+                            t = t.family(theme::bold_ui());
+                        }
+                        if ui.selectable_label(id == here, t).clicked() {
+                            acts.push(Action::GoTo(id, 0));
+                        }
+                    });
+                }
+            });
+    }
+
+    fn comments_pane(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
+        ui.add_space(8.0);
+        ui.label(RichText::new("Bình luận").strong().color(theme::HEADING));
+        ui.add_space(4.0);
+        let doc = self.session.doc();
+        if doc.comments().is_empty() {
+            ui.label(
+                RichText::new("Chưa có bình luận. Chọn chữ rồi bấm Bình luận ở thẻ Xem lại.")
+                    .size(12.5)
+                    .color(theme::MUTED_FG),
+            );
+            return;
+        }
+        let here = self.editor.comment_at(doc);
+        let order: Vec<BlockId> = doc.block_ids().collect();
+        let mut list: Vec<&vw_doc::Comment> = doc.comments().iter().collect();
+        list.sort_by_key(|c| (order.iter().position(|p| *p == c.para), c.start));
+        egui::ScrollArea::vertical()
+            .id_salt("comments-scroll")
+            .show(ui, |ui| {
+                for c in list {
+                    let quoted = doc
+                        .paragraph(c.para)
+                        .ok()
+                        .and_then(|p| p.text().get(c.start..c.end))
+                        .unwrap_or_default()
+                        .to_owned();
+                    let fill = if here == Some(c.id) {
+                        theme::PRIMARY_SOFT
+                    } else {
+                        theme::CARD
+                    };
+                    egui::Frame::new()
+                        .fill(fill)
+                        .stroke(Stroke::new(1.0, theme::BORDER))
+                        .corner_radius(8)
+                        .inner_margin(Margin::same(8))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(RichText::new(&c.author).strong().size(12.5));
+                            if !quoted.is_empty() {
+                                ui.label(
+                                    RichText::new(format!("“{quoted}”"))
+                                        .italics()
+                                        .size(12.0)
+                                        .color(theme::MUTED_FG),
+                                );
+                            }
+                            ui.label(RichText::new(&c.text).size(13.0));
+                            ui.horizontal(|ui| {
+                                if ui.small_button("Tới chỗ này").clicked() {
+                                    acts.push(Action::GoTo(c.para, c.start));
+                                }
+                                if ui.small_button("Xóa").clicked() {
+                                    acts.push(Action::DeleteCommentId(c.id));
+                                }
+                            });
+                        });
+                    ui.add_space(6.0);
+                }
+            });
+    }
+
+    // ---- dialogs
+
+    fn dialogs(&mut self, ctx: &egui::Context) {
+        let Some(mut d) = self.dialog.clone() else {
+            return;
+        };
+        let mut ok = false;
+        let mut cancel = false;
+        let title = match &d {
+            Dialog::Table { .. } => "Chèn bảng",
+            Dialog::Link { .. } => "Liên kết",
+            Dialog::HeaderFooter { .. } => "Đầu trang, chân trang và số trang",
+            Dialog::Margins(_) => "Lề tùy chỉnh",
+            Dialog::Note(_) => "Chú thích cuối trang",
+            Dialog::Comment(_) => "Bình luận mới",
+            Dialog::Caption { .. } => "Chèn chú thích hình, bảng",
+            Dialog::WordCount => "Đếm từ",
+        };
+        let stats = word_stats(self.session.doc());
+        let pages = self.pages;
+        let sel_empty = self.editor.sel.is_empty();
+        let author = self.session.user_name().to_owned();
+        egui::Modal::new(Id::unique("vw-dialog")).show(ctx, |ui| {
+            ui.set_width(440.0);
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            ui.heading(title);
+            ui.add_space(4.0);
+            let mut first_field = None;
+            match &mut d {
+                Dialog::Table { rows, cols } => {
+                    egui::Grid::new("dlg-table").num_columns(2).show(ui, |ui| {
+                        ui.label("Số cột");
+                        ui.add(egui::DragValue::new(cols).range(1..=63));
+                        ui.end_row();
+                        ui.label("Số hàng");
+                        ui.add(egui::DragValue::new(rows).range(1..=500));
+                        ui.end_row();
+                    });
+                }
+                Dialog::Link { url, text } => {
+                    egui::Grid::new("dlg-link").num_columns(2).show(ui, |ui| {
+                        ui.label("Địa chỉ");
+                        first_field =
+                            Some(ui.add(egui::TextEdit::singleline(url).desired_width(320.0)));
+                        ui.end_row();
+                        ui.label("Chữ hiển thị");
+                        ui.add_enabled(
+                            sel_empty,
+                            egui::TextEdit::singleline(text)
+                                .desired_width(320.0)
+                                .hint_text("Để trống: hiện địa chỉ"),
+                        );
+                        ui.end_row();
+                    });
+                    ui.label(
+                        RichText::new(
+                            "Chỉ nhận địa chỉ http://, https:// hoặc mailto:. Ctrl+bấm vào liên kết để mở.",
+                        )
+                        .size(12.0)
+                        .color(theme::MUTED_FG),
+                    );
+                }
+                Dialog::HeaderFooter {
+                    header,
+                    footer,
+                    numbers,
+                    align,
+                    first,
+                } => {
+                    ui.label("Đầu trang");
+                    first_field = Some(ui.add(
+                        egui::TextEdit::multiline(header)
+                            .desired_rows(2)
+                            .desired_width(400.0),
+                    ));
+                    ui.label("Chân trang");
+                    ui.add(
+                        egui::TextEdit::multiline(footer)
+                            .desired_rows(2)
+                            .desired_width(400.0),
+                    );
+                    ui.horizontal(|ui| {
+                        ui.label("Số trang");
+                        egui::ComboBox::from_id_salt("dlg-numbers")
+                            .selected_text(match numbers {
+                                NumberPlace::None => "Không đánh số",
+                                NumberPlace::Header => "Ở đầu trang",
+                                NumberPlace::Footer => "Ở chân trang",
+                            })
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(numbers, NumberPlace::None, "Không đánh số");
+                                ui.selectable_value(numbers, NumberPlace::Header, "Ở đầu trang");
+                                ui.selectable_value(numbers, NumberPlace::Footer, "Ở chân trang");
+                            });
+                        egui::ComboBox::from_id_salt("dlg-align")
+                            .selected_text(match align {
+                                ParaAlign::Left => "Trái",
+                                ParaAlign::Right => "Phải",
+                                _ => "Giữa",
+                            })
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(align, ParaAlign::Left, "Trái");
+                                ui.selectable_value(align, ParaAlign::Center, "Giữa");
+                                ui.selectable_value(align, ParaAlign::Right, "Phải");
+                            });
+                    });
+                    ui.checkbox(first, "Đánh số cả trang đầu");
+                    ui.label(
+                        RichText::new(
+                            "Theo Nghị định 30/2020, số trang đặt giữa đầu trang và không ghi ở trang đầu.",
+                        )
+                        .size(12.0)
+                        .color(theme::MUTED_FG),
+                    );
+                }
+                Dialog::Margins(m) => {
+                    egui::Grid::new("dlg-margins").num_columns(4).show(ui, |ui| {
+                        for (k, name) in ["Trên", "Dưới", "Trái", "Phải"].iter().enumerate() {
+                            ui.label(*name);
+                            ui.add(
+                                egui::DragValue::new(&mut m[k])
+                                    .range(0.0..=200.0)
+                                    .speed(0.5)
+                                    .suffix(" mm"),
+                            );
+                            if k % 2 == 1 {
+                                ui.end_row();
+                            }
+                        }
+                    });
+                }
+                Dialog::Note(text) => {
+                    ui.label("Nội dung chú thích (ghi nguồn, giải thích thêm)");
+                    first_field = Some(ui.add(
+                        egui::TextEdit::multiline(text)
+                            .desired_rows(3)
+                            .desired_width(400.0),
+                    ));
+                }
+                Dialog::Comment(text) => {
+                    ui.label(format!("Bình luận của {author}"));
+                    first_field = Some(ui.add(
+                        egui::TextEdit::multiline(text)
+                            .desired_rows(3)
+                            .desired_width(400.0),
+                    ));
+                }
+                Dialog::Caption { label, text } => {
+                    ui.horizontal(|ui| {
+                        ui.label("Nhãn");
+                        egui::ComboBox::from_id_salt("dlg-caption")
+                            .selected_text(label.as_str())
+                            .show_ui(ui, |ui| {
+                                for l in CAPTION_LABELS {
+                                    ui.selectable_value(label, l.to_owned(), l);
+                                }
+                            });
+                    });
+                    ui.label("Tên hình, bảng");
+                    first_field = Some(ui.add(
+                        egui::TextEdit::singleline(text)
+                            .desired_width(400.0)
+                            .hint_text("Ví dụ: Sơ đồ hệ thống"),
+                    ));
+                    ui.label(
+                        RichText::new("Số thứ tự tự đếm theo nhãn: Hình 1, Hình 2, Bảng 1…")
+                            .size(12.0)
+                            .color(theme::MUTED_FG),
+                    );
+                }
+                Dialog::WordCount => {
+                    egui::Grid::new("dlg-count")
+                        .num_columns(2)
+                        .spacing(vec2(24.0, 6.0))
+                        .show(ui, |ui| {
+                            for (k, v) in [
+                                ("Trang", pages),
+                                ("Từ", stats.words),
+                                ("Ký tự (không kể dấu cách)", stats.chars_no_spaces),
+                                ("Ký tự (kể cả dấu cách)", stats.chars),
+                                ("Đoạn", stats.paragraphs),
+                            ] {
+                                ui.label(k);
+                                ui.label(RichText::new(v.to_string()).strong());
+                                ui.end_row();
+                            }
+                        });
+                }
+            }
+            let focused = Id::unique("vw-dialog-focused");
+            if let Some(f) = first_field
+                && ui.data(|m| m.get_temp::<bool>(focused)).is_none()
+            {
+                f.request_focus();
+                ui.data_mut(|m| m.insert_temp(focused, true));
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if matches!(d, Dialog::WordCount) {
+                    ok = ui.button("Đóng").clicked();
+                } else {
+                    ok = ui
+                        .add(
+                            egui::Button::new(RichText::new("Đồng ý").color(Color32::WHITE))
+                                .fill(theme::PRIMARY)
+                                .min_size(vec2(80.0, 30.0)),
+                        )
+                        .clicked();
+                    cancel = ui.button("Hủy").clicked();
+                }
+            });
+            if ui.input(|i| i.key_pressed(Key::Escape)) {
+                cancel = true;
+            }
+        });
+        if !ok && !cancel {
+            self.dialog = Some(d);
+            return;
+        }
+        self.dialog = None;
+        ctx.data_mut(|m| m.remove::<bool>(Id::unique("vw-dialog-focused")));
+        self.focus_page = true;
+        if cancel {
+            return;
+        }
+        let s = &mut self.session;
+        let ed = &mut self.editor;
+        let done = match d {
+            Dialog::Table { rows, cols } => ed.insert_table(s, rows, cols),
+            Dialog::Link { url, text } => ed.set_link(s, &url, &text),
+            Dialog::HeaderFooter {
+                header,
+                footer,
+                numbers,
+                align,
+                first,
+            } => {
+                let numbers = match numbers {
+                    NumberPlace::None => "none",
+                    NumberPlace::Header => "header",
+                    NumberPlace::Footer => "footer",
+                };
+                let align = match align {
+                    ParaAlign::Left => "left",
+                    ParaAlign::Right => "right",
+                    _ => "center",
+                };
+                s.run(
+                    "page.header_footer",
+                    &json!({
+                        "header": header.trim_end(),
+                        "footer": footer.trim_end(),
+                        "numbers": numbers,
+                        "number_align": align,
+                        "number_first_page": first,
+                    }),
+                    &Origin::User,
+                )
+                .map(|_| ())
+            }
+            Dialog::Margins(m) => s
+                .run(
+                    "page.setup",
+                    &json!({"top": m[0], "bottom": m[1], "left": m[2], "right": m[3]}),
+                    &Origin::User,
+                )
+                .map(|_| ()),
+            Dialog::Note(text) => ed.insert_note(s, &text),
+            Dialog::Comment(text) => ed.add_comment(s, &text),
+            Dialog::Caption { label, text } => ed.insert_caption(s, &label, &text),
+            Dialog::WordCount => Ok(()),
+        };
+        self.editor.fix(self.session.doc());
+        self.page.reveal_caret();
+        if let Err(e) = done {
+            self.say(ctx, e.message_vi(), true);
+        }
+    }
+
     // ---- status bar
 
     fn status_bar(&mut self, ui: &mut Ui, now: f64) {
@@ -940,6 +2185,14 @@ impl VietWordApp {
             ui.label(muted(format!("{} từ", word_count(self.session.doc()))));
             ui.label(muted("·".into()));
             ui.label(muted("Tiếng Việt".into()));
+            if self.session.tracking() {
+                ui.label(muted("·".into()));
+                ui.label(
+                    RichText::new("Đang theo dõi thay đổi")
+                        .size(12.5)
+                        .color(theme::DANGER_FG),
+                );
+            }
             if self.painter_format.is_some() {
                 ui.label(muted("·".into()));
                 ui.label(
@@ -1170,7 +2423,7 @@ impl eframe::App for VietWordApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
-        if self.confirm.is_none() {
+        if self.confirm.is_none() && self.dialog.is_none() {
             self.shortcuts(&ctx);
         }
         if ctx.input(|i| i.viewport().close_requested())
@@ -1218,6 +2471,36 @@ impl eframe::App for VietWordApp {
         for a in acts {
             self.act(&ctx, a);
         }
+        let mut side_acts = Vec::new();
+        if self.show_nav {
+            egui::Panel::left("nav")
+                .default_size(240.0)
+                .min_size(200.0)
+                .resizable(true)
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme::CARD)
+                        .stroke(Stroke::new(1.0, theme::BORDER))
+                        .inner_margin(Margin::symmetric(12, 4)),
+                )
+                .show(ui, |ui| self.nav_pane(ui, &mut side_acts));
+        }
+        if self.show_comments {
+            egui::Panel::right("comments")
+                .default_size(280.0)
+                .min_size(220.0)
+                .resizable(true)
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme::BG)
+                        .stroke(Stroke::new(1.0, theme::BORDER))
+                        .inner_margin(Margin::symmetric(12, 4)),
+                )
+                .show(ui, |ui| self.comments_pane(ui, &mut side_acts));
+        }
+        for a in side_acts {
+            self.act(&ctx, a);
+        }
         egui::Panel::bottom("status")
             .exact_size(32.0)
             .resizable(false)
@@ -1237,12 +2520,17 @@ impl eframe::App for VietWordApp {
                     &mut self.editor,
                     &self.fonts,
                     &mut self.zoom,
-                    self.confirm.is_none(),
+                    self.confirm.is_none() && self.dialog.is_none(),
                 )
             })
             .inner;
         self.caret_page = out.caret_page;
         self.pages = out.pages.max(1);
+        self.view = out.view;
+        self.page_px = out.page_px;
+        if out.edit_header {
+            self.act(&ctx, Action::HeaderFooter);
+        }
         if let Some(e) = out.error {
             self.say(&ctx, e, true);
         }
@@ -1257,8 +2545,9 @@ impl eframe::App for VietWordApp {
         }
 
         self.find_window(&ctx);
+        self.dialogs(&ctx);
         self.confirm_modal(&ctx);
-        if self.focus_page && self.confirm.is_none() {
+        if self.focus_page && self.confirm.is_none() && self.dialog.is_none() {
             ctx.memory_mut(|m| m.request_focus(self.page.id));
             self.focus_page = false;
         }
@@ -1411,19 +2700,38 @@ fn tool_small(ui: &mut Ui, icon: Icon, tip: &str) -> Response {
 
 /// A tall button with the icon above its label.
 fn big(ui: &mut Ui, icon: Icon, label: &str, enabled: bool) -> Response {
+    tall(ui, icon, label, enabled, None)
+}
+
+/// [`big`] that shows when it is on.
+fn big_on(ui: &mut Ui, icon: Icon, label: &str, on: bool) -> Response {
+    tall(ui, icon, label, true, Some(on))
+}
+
+/// A tall button at least 64 points wide, wider when its label needs it.
+fn tall(ui: &mut Ui, icon: Icon, label: &str, enabled: bool, on: Option<bool>) -> Response {
     let sense = if enabled {
         Sense::click()
     } else {
         Sense::hover()
     };
-    let (rect, resp) = ui.allocate_exact_size(vec2(64.0, 64.0), sense);
-    let (bg, fg) = paint_button(ui, rect, &resp, false, enabled);
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.to_owned(), FontId::proportional(12.5), theme::FG);
+    let width = (galley.size().x + 14.0).max(64.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 64.0), sense);
+    let (bg, fg) = paint_button(ui, rect, &resp, on.unwrap_or(false), enabled);
+    let accent = if on.is_some() {
+        theme::DANGER_FG
+    } else {
+        theme::FG
+    };
     icons::paint(
         ui.painter(),
         Rect::from_center_size(rect.center_top() + vec2(0.0, 22.0), vec2(26.0, 26.0)),
         icon,
         fg,
-        theme::FG,
+        accent,
         bg,
     );
     ui.painter().text(
@@ -1433,8 +2741,17 @@ fn big(ui: &mut Ui, icon: Icon, label: &str, enabled: bool) -> Response {
         FontId::proportional(12.5),
         fg,
     );
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+    resp.widget_info(|| match on {
+        Some(on) => egui::WidgetInfo::selected(egui::Role::Button, enabled, on, label),
+        None => egui::WidgetInfo::labeled(egui::Role::Button, enabled, label),
+    });
     resp
+}
+
+/// A number the Vietnamese way: "25,4", "20".
+fn num(x: f32) -> String {
+    let r = (x * 10.0).round() / 10.0;
+    format!("{r}").replace('.', ",")
 }
 
 /// A row button with an icon and a label.

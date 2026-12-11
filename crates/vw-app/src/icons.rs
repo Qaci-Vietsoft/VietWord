@@ -46,6 +46,38 @@ pub enum Icon {
     ZoomOut,
     ZoomReset,
     Chevron,
+    PageBreak,
+    Table,
+    Picture,
+    Link,
+    Symbol,
+    Date,
+    Header,
+    Footer,
+    PageNumber,
+    Margins,
+    Orientation,
+    PaperSize,
+    Toc,
+    TocUpdate,
+    Footnote,
+    Caption,
+    WordCount,
+    Track,
+    Accept,
+    Reject,
+    Comment,
+    CommentDelete,
+    NavPane,
+    Marks,
+    OnePage,
+    PageWidth,
+    RowAdd,
+    ColAdd,
+    RowDelete,
+    ColDelete,
+    TableDelete,
+    Comments,
 }
 
 struct Pen<'a> {
@@ -351,5 +383,213 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32, accent: Color3
             pen.line(&[(15.0, 5.0), (5.0, 15.0)]);
         }
         Icon::Chevron => pen.line(&[(6.0, 8.0), (10.0, 12.0), (14.0, 8.0)]),
+        Icon::PageBreak => {
+            pen.line(&[(4.0, 2.0), (4.0, 7.0), (16.0, 7.0), (16.0, 2.0)]);
+            pen.line(&[(4.0, 18.0), (4.0, 13.0), (16.0, 13.0), (16.0, 18.0)]);
+            for x in [2.0, 6.0, 10.0, 14.0] {
+                pen.line(&[(x, 10.0), (x + 2.0, 10.0)]);
+            }
+        }
+        Icon::Table
+        | Icon::RowAdd
+        | Icon::ColAdd
+        | Icon::RowDelete
+        | Icon::ColDelete
+        | Icon::TableDelete => {
+            pen.rect(2.5, 3.5, 17.5, 16.5);
+            pen.line(&[(2.5, 8.0), (17.5, 8.0)]);
+            pen.line(&[(2.5, 12.3), (17.5, 12.3)]);
+            pen.line(&[(7.5, 3.5), (7.5, 16.5)]);
+            pen.line(&[(12.5, 3.5), (12.5, 16.5)]);
+            let badge = |pen: &Pen<'_>, plus: bool| {
+                pen.bar(11.0, 11.0, 19.8, 19.8, bg);
+                pen.circle(15.4, 15.4, 4.0);
+                pen.line(&[(13.3, 15.4), (17.5, 15.4)]);
+                if plus {
+                    pen.line(&[(15.4, 13.3), (15.4, 17.5)]);
+                }
+            };
+            match icon {
+                Icon::RowAdd | Icon::ColAdd => badge(&pen, true),
+                Icon::RowDelete | Icon::ColDelete | Icon::TableDelete => badge(&pen, false),
+                _ => {}
+            }
+            match icon {
+                Icon::RowAdd | Icon::RowDelete => pen.bar(2.5, 8.0, 11.0, 12.3, accent),
+                Icon::ColAdd | Icon::ColDelete => pen.bar(7.5, 3.5, 12.5, 11.0, accent),
+                _ => {}
+            }
+        }
+        Icon::Picture => {
+            pen.rect(2.5, 4.0, 17.5, 16.0);
+            pen.line(&[
+                (2.5, 14.0),
+                (7.5, 9.0),
+                (11.0, 12.5),
+                (13.5, 10.0),
+                (17.5, 14.0),
+            ]);
+            pen.circle(13.5, 7.0, 1.3);
+        }
+        Icon::Link => {
+            pen.closed(&[
+                (3.0, 10.0),
+                (6.0, 7.0),
+                (9.0, 7.0),
+                (9.0, 9.0),
+                (6.5, 9.0),
+                (5.0, 10.5),
+                (6.5, 12.0),
+                (9.0, 12.0),
+                (9.0, 14.0),
+                (6.0, 14.0),
+            ]);
+            pen.closed(&[
+                (17.0, 10.0),
+                (14.0, 7.0),
+                (11.0, 7.0),
+                (11.0, 9.0),
+                (13.5, 9.0),
+                (15.0, 10.5),
+                (13.5, 12.0),
+                (11.0, 12.0),
+                (11.0, 14.0),
+                (14.0, 14.0),
+            ]);
+            pen.line(&[(7.5, 10.5), (12.5, 10.5)]);
+        }
+        Icon::Symbol => pen.text(10.0, 10.0, 15.0, ui(), "Ω"),
+        Icon::Date => {
+            pen.rect(3.0, 4.5, 17.0, 17.0);
+            pen.line(&[(3.0, 8.5), (17.0, 8.5)]);
+            pen.line(&[(6.5, 2.5), (6.5, 6.0)]);
+            pen.line(&[(13.5, 2.5), (13.5, 6.0)]);
+            for (x, y) in [
+                (7.0, 12.0),
+                (10.0, 12.0),
+                (13.0, 12.0),
+                (7.0, 14.8),
+                (10.0, 14.8),
+            ] {
+                pen.dot(x, y, 0.9);
+            }
+        }
+        Icon::Header | Icon::Footer => {
+            pen.closed(&[(4.0, 2.0), (16.0, 2.0), (16.0, 18.0), (4.0, 18.0)]);
+            let y = if icon == Icon::Header { 3.5 } else { 13.5 };
+            pen.bar(5.5, y, 14.5, y + 3.0, accent);
+            let rows: &[(f32, f32, f32)] = if icon == Icon::Header {
+                &[(10.0, 6.5, 13.5), (13.0, 6.5, 13.5), (16.0, 6.5, 11.0)]
+            } else {
+                &[(5.0, 6.5, 13.5), (8.0, 6.5, 13.5), (11.0, 6.5, 11.0)]
+            };
+            pen.lines(rows);
+        }
+        Icon::PageNumber => {
+            pen.closed(&[(4.0, 2.0), (16.0, 2.0), (16.0, 18.0), (4.0, 18.0)]);
+            pen.text(10.0, 13.5, 7.5, theme::bold_ui(), "1");
+            pen.lines(&[(5.5, 6.5, 13.5), (8.0, 6.5, 13.5)]);
+        }
+        Icon::Margins => {
+            pen.rect(3.5, 2.0, 16.5, 18.0);
+            pen.closed(&[(6.5, 5.0), (13.5, 5.0), (13.5, 15.0), (6.5, 15.0)]);
+        }
+        Icon::Orientation => {
+            pen.rect(2.5, 6.0, 15.0, 15.0);
+            pen.bar(8.0, 2.0, 18.0, 16.0, bg);
+            pen.rect(8.0, 2.0, 17.5, 16.0);
+        }
+        Icon::PaperSize => {
+            pen.rect(3.0, 6.0, 12.0, 18.0);
+            pen.bar(8.0, 2.0, 17.0, 14.0, bg);
+            pen.rect(8.0, 2.0, 17.0, 14.0);
+        }
+        Icon::Toc | Icon::TocUpdate => {
+            pen.lines(&[(4.0, 3.0, 12.0), (8.5, 5.0, 12.0), (13.0, 5.0, 12.0)]);
+            for y in [4.0, 8.5, 13.0] {
+                pen.dot(16.0, y, 1.0);
+            }
+            if icon == Icon::TocUpdate {
+                pen.bar(10.0, 11.0, 19.8, 19.8, bg);
+                pen.arc(15.0, 15.5, 3.5, 200.0, 470.0);
+                pen.line(&[(11.0, 13.0), (11.5, 15.5), (14.0, 14.5)]);
+            } else {
+                pen.lines(&[(17.0, 3.0, 12.0)]);
+            }
+        }
+        Icon::Footnote => {
+            pen.text(8.0, 7.5, 12.0, ui(), "ab");
+            pen.text(15.5, 4.0, 7.0, ui(), "1");
+            pen.line(&[(3.0, 13.5), (9.0, 13.5)]);
+            pen.lines(&[(16.5, 3.0, 17.0)]);
+        }
+        Icon::Caption => {
+            pen.rect(3.0, 2.5, 17.0, 11.5);
+            pen.lines(&[(14.5, 3.0, 17.0), (17.5, 6.0, 14.0)]);
+        }
+        Icon::WordCount => {
+            pen.text(10.0, 7.0, 7.5, theme::bold_ui(), "ABC");
+            pen.text(10.0, 14.5, 7.5, theme::bold_ui(), "123");
+        }
+        Icon::Track => {
+            pen.closed(&[
+                (3.0, 17.0),
+                (4.0, 13.0),
+                (13.5, 3.5),
+                (16.5, 6.5),
+                (7.0, 16.0),
+            ]);
+            pen.line(&[(11.5, 5.5), (14.5, 8.5)]);
+            pen.bar(10.0, 16.0, 18.0, 18.0, accent);
+        }
+        Icon::Accept => {
+            pen.rect(2.5, 3.0, 13.0, 14.0);
+            pen.bar(9.0, 9.0, 19.8, 19.8, bg);
+            pen.line(&[(10.5, 14.5), (13.0, 17.5), (18.5, 10.5)]);
+        }
+        Icon::Reject => {
+            pen.rect(2.5, 3.0, 13.0, 14.0);
+            pen.bar(9.0, 9.0, 19.8, 19.8, bg);
+            pen.line(&[(11.0, 11.0), (18.0, 18.0)]);
+            pen.line(&[(18.0, 11.0), (11.0, 18.0)]);
+        }
+        Icon::Comment | Icon::CommentDelete | Icon::Comments => {
+            pen.closed(&[
+                (2.5, 3.5),
+                (17.5, 3.5),
+                (17.5, 13.0),
+                (8.0, 13.0),
+                (4.5, 16.5),
+                (4.5, 13.0),
+                (2.5, 13.0),
+            ]);
+            match icon {
+                Icon::Comment => {
+                    pen.line(&[(10.0, 5.5), (10.0, 11.0)]);
+                    pen.line(&[(7.2, 8.3), (12.8, 8.3)]);
+                }
+                Icon::CommentDelete => {
+                    pen.line(&[(7.5, 6.0), (12.5, 10.5)]);
+                    pen.line(&[(12.5, 6.0), (7.5, 10.5)]);
+                }
+                _ => pen.lines(&[(6.5, 5.5, 14.5), (9.8, 5.5, 12.0)]),
+            }
+        }
+        Icon::NavPane => {
+            pen.rect(2.5, 3.0, 17.5, 17.0);
+            pen.line(&[(8.0, 3.0), (8.0, 17.0)]);
+            pen.lines(&[(6.5, 4.0, 6.5), (9.5, 4.0, 6.5), (12.5, 4.0, 6.5)]);
+        }
+        Icon::Marks => pen.text(10.0, 10.0, 15.0, ui(), "¶"),
+        Icon::OnePage => {
+            pen.rect(5.0, 2.0, 15.0, 18.0);
+            pen.lines(&[(6.0, 7.5, 12.5), (9.0, 7.5, 12.5), (12.0, 7.5, 12.5)]);
+        }
+        Icon::PageWidth => {
+            pen.rect(5.0, 2.0, 15.0, 18.0);
+            pen.line(&[(1.5, 10.0), (18.5, 10.0)]);
+            pen.line(&[(3.5, 8.0), (1.5, 10.0), (3.5, 12.0)]);
+            pen.line(&[(16.5, 8.0), (18.5, 10.0), (16.5, 12.0)]);
+        }
     }
 }
