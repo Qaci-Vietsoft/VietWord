@@ -473,3 +473,47 @@ proptest! {
 }
 
 mod objects;
+
+fn typed(doc: &mut Document, id: BlockId, at: usize, text: &str, author: &str) {
+    doc.insert_text(id, at, text).expect("inserts");
+    doc.add_revision(
+        id,
+        Revision {
+            kind: RevisionKind::Insert {
+                start: at,
+                end: at + text.len(),
+            },
+            author: author.into(),
+            agent_session: None,
+        },
+    )
+    .expect("records");
+}
+
+// WRD-F14 tracked changes; Scenario: Gửi tệp kèm theo dõi thay đổi (one change per word typed, not per letter)
+#[test]
+fn typing_letter_by_letter_while_tracking_records_one_insert() {
+    let (mut doc, section) = report();
+    let start = doc.paragraph(section).expect("known").text().len();
+    let mut at = start;
+    for letter in ["t", "h", "ê", "m"] {
+        typed(&mut doc, section, at, letter, "Cô Lan");
+        at += letter.len();
+    }
+    let p = doc.paragraph(section).expect("known");
+    assert_eq!(p.revisions().len(), 1);
+    assert_eq!(
+        p.revisions()[0].kind,
+        RevisionKind::Insert { start, end: at }
+    );
+}
+
+// WRD-F14 tracked changes; Scenario: Gửi tệp kèm theo dõi thay đổi (each person keeps their own change)
+#[test]
+fn adjacent_inserts_by_different_people_stay_apart() {
+    let (mut doc, section) = report();
+    let start = doc.paragraph(section).expect("known").text().len();
+    typed(&mut doc, section, start, "Lan", "Cô Lan");
+    typed(&mut doc, section, start + 3, "Minh", "Thầy Minh");
+    assert_eq!(doc.paragraph(section).expect("known").revisions().len(), 2);
+}
