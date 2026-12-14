@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use vs_ai_client::{Ai, Allowed, KeyStore, Kind, Policy, Provider, Secret};
 use vw_app::app::{Setup, VietWordApp};
 use vw_app::assistant::{Assistant, Stage};
-use vw_doc::{Document, TextFormat};
+use vw_doc::{Document, ParaProps, TextFormat};
 use vw_mcp::stdio::{self, Door};
 use vw_mcp::{KEY_ACCOUNT, ToolCall, announced, tools};
 
@@ -164,6 +164,22 @@ impl Window<'_> {
     fn key(&mut self, key: egui::Key) {
         self.0.key_press_modifiers(egui::Modifiers::COMMAND, key);
         self.0.run_ok();
+    }
+
+    /// Every piece of text painted in the last frame, in order.
+    fn painted(&self) -> Vec<String> {
+        fn texts(shape: &egui::Shape, out: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
+                egui::Shape::Vec(all) => all.iter().for_each(|s| texts(s, out)),
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        for s in &self.0.output().shapes {
+            texts(&s.shape, &mut out);
+        }
+        out
     }
 
     fn open_ai_tab(&mut self) {
@@ -563,4 +579,53 @@ fn the_ai_log_is_read_and_cleared() {
     w.click("Xóa nhật ký AI");
     assert!(w.shows("Chưa có yêu cầu nào"));
     assert!(w.app().assistant().ai().log().is_empty());
+}
+
+// ---- the page's own work each frame
+
+// PLT-NFR-02: a report four times as long takes about four times the work to type in, not
+// sixteen. The numbers for an 80-page one are in examples/ai_speed.rs.
+#[test]
+fn typing_does_not_slow_down_with_the_square_of_the_length() {
+    let frame = |count: usize| {
+        let text = "Nhóm khảo sát sinh viên, tie\u{302}\u{301}ng Việt có dấu.";
+        let desk = Desk::new();
+        let mut w = desk.open(Some(&desk.file(&vec![text; count])));
+        let letters = (0..8).map(|_| {
+            w.0.event(egui::Event::Text("ế".into()));
+            let start = Instant::now();
+            w.0.step();
+            start.elapsed()
+        });
+        // The quickest one: other tests run at the same time.
+        letters.min().expect("some letters")
+    };
+    let (short, long) = (frame(300), frame(1200));
+    assert!(long < short * 5, "{short:?} for 300, {long:?} for 1200");
+}
+
+// WRD-F2.3: a caption's number changes with a caption before it, though its own paragraph did
+// not.
+#[test]
+fn a_paragraph_that_did_not_change_still_gets_its_new_number() {
+    let mut doc = Document::with_seed(5);
+    doc.push_paragraph("Mở đầu", None);
+    let caption = doc.push_paragraph("Mạng thư viện", Some("Caption"));
+    let props = ParaProps {
+        caption: Some("Hình".into()),
+        ..ParaProps::default()
+    };
+    doc.set_props(caption, props).expect("a paragraph");
+    let desk = Desk::new();
+    let mut w = desk.open(Some(&desk.save(&doc)));
+    assert!(w.painted().contains(&"Hình 1. Mạng thư viện".to_owned()));
+    w.click("Tham chiếu");
+    w.click("Chèn");
+    w.0.event(egui::Event::Text("Quy trình mượn".into()));
+    w.click("Đồng ý");
+    for shown in ["Hình 1. Quy trình mượn", "Hình 2. Mạng thư viện"] {
+        assert!(w.painted().contains(&shown.to_owned()), "{shown}");
+    }
+    w.key(egui::Key::Z);
+    assert!(w.painted().contains(&"Hình 1. Mạng thư viện".to_owned()));
 }
