@@ -2,6 +2,9 @@
 //! find and replace, and the save prompt. Buttons and shortcuts produce [`Action`]s; every
 //! edit an action makes goes through the [`Editor`] and so through engine commands.
 
+mod ai;
+mod ai_settings;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -16,6 +19,7 @@ use vw_doc::{Align as ParaAlign, BlockId, ListKind, NumberPlace, TextFormat, Ver
 use vw_docx::BUILTIN_STYLES;
 use vw_engine::{Origin, Session};
 
+use crate::agents::Agents;
 use crate::assistant::{Assistant, Wake};
 use crate::editor::{Editor, FONT_SIZES, Pos, blank_document, headings, word_count, word_stats};
 use crate::icons::{self, Icon};
@@ -31,10 +35,11 @@ enum Tab {
     References,
     Review,
     View,
+    Ai,
 }
 
 impl Tab {
-    const ALL: [Tab; 7] = [
+    const ALL: [Tab; 8] = [
         Tab::File,
         Tab::Home,
         Tab::Insert,
@@ -42,6 +47,7 @@ impl Tab {
         Tab::References,
         Tab::Review,
         Tab::View,
+        Tab::Ai,
     ];
 
     fn label(self) -> &'static str {
@@ -53,6 +59,7 @@ impl Tab {
             Tab::References => "Tham chiếu",
             Tab::Review => "Xem lại",
             Tab::View => "Xem",
+            Tab::Ai => "AI",
         }
     }
 }
@@ -121,10 +128,13 @@ enum Action {
     DeleteComment,
     DeleteCommentId(u32),
     GoTo(BlockId, usize),
+    /// Goes to a paragraph and selects it.
+    Select(BlockId),
     // View
     Nav,
     Comments,
     ShowMarks,
+    Ai(ai::Act),
 }
 
 /// A dialog the ribbon opened.
@@ -296,6 +306,15 @@ pub struct VietWordApp {
     view: Vec2,
     page_px: Vec2,
     assistant: Assistant,
+    /// Away only while it serves agents, who need the rest of the window.
+    agents: Option<Agents>,
+    panes: ai::Panes,
+    settings: Option<ai_settings::Settings>,
+    /// Counts the documents opened in this window, so an agent let into one is not let into
+    /// the next.
+    opened: u64,
+    /// The document as the page last laid it out: its number and version.
+    laid_out: (u64, u64),
 }
 
 impl VietWordApp {
@@ -309,6 +328,9 @@ impl VietWordApp {
         let fonts = theme::install_fonts(ctx);
         let repaint = ctx.clone();
         let wake: Wake = Arc::new(move || repaint.request_repaint());
+        let agents_wake = Arc::clone(&wake);
+        let allowed = setup.policy.allow_agents;
+        let agents = Agents::open(&setup.dir, (setup.keys)(), allowed, agents_wake);
         let ai = Ai::open(&setup.dir, setup.policy, (setup.keys)());
         let session = Session::new(blank_document());
         let editor = Editor::new(session.doc());
@@ -338,6 +360,11 @@ impl VietWordApp {
             view: Vec2::ZERO,
             page_px: Vec2::ZERO,
             assistant: Assistant::new(ai, setup.dir.join("packs"), wake),
+            agents: Some(agents),
+            panes: ai::Panes::default(),
+            settings: None,
+            opened: 1,
+            laid_out: (0, 0),
         };
         if let Some(p) = path {
             app.open_path(&p, ctx.input(|i| i.time));
@@ -375,10 +402,27 @@ impl VietWordApp {
     // ---- files
 
     fn new_document(&mut self) {
-        self.session = Session::new(blank_document());
+        self.set_document(blank_document(), None);
+    }
+
+    fn set_document(&mut self, doc: vw_doc::Document, path: Option<PathBuf>) {
+        self.session = Session::new(doc);
         self.editor = Editor::new(self.session.doc());
-        self.path = None;
+        self.path = path;
+        self.opened += 1;
+        // A proposal for the old document has no place in this one.
+        self.assistant.discard();
         self.page.reveal_caret();
+    }
+
+    /// Which document is open, and how it is now.
+    fn version(&self) -> (u64, u64) {
+        (self.opened, self.session.version())
+    }
+
+    /// Whether something waits for the person over the page.
+    fn is_asking(&self) -> bool {
+        self.confirm.is_some() || self.dialog.is_some() || self.settings.is_some() || self.ai_asks()
     }
 
     fn open_dialog(&mut self, ctx: &egui::Context) {
@@ -392,21 +436,8 @@ impl VietWordApp {
     }
 
     fn open_path(&mut self, p: &Path, now: f64) {
-        let result = std::fs::read(p)
-            .map_err(|e| format!("Không đọc được tệp: {e}"))
-            .and_then(|bytes| vw_docx::read(&bytes).map_err(|e| e.message_vi()));
-        let (text, error) = match result {
-            Ok(loaded) => {
-                let mut doc = loaded.doc;
-                if doc.paragraphs().next().is_none() {
-                    doc.push_paragraph("", None);
-                }
-                self.session = Session::new(doc);
-                self.editor = Editor::new(self.session.doc());
-                self.path = Some(p.to_owned());
-                self.page.reveal_caret();
-                (format!("Đã mở {}", p.display()), false)
-            }
+        let (text, error) = match self.load(p) {
+            Ok(()) => (format!("Đã mở {}", p.display()), false),
             Err(e) => (e, true),
         };
         self.note = Some(Note {
@@ -414,6 +445,31 @@ impl VietWordApp {
             error,
             at: now,
         });
+    }
+
+    /// Opens a file in place of the document, whoever asked. The error is in Vietnamese, and
+    /// then nothing changed.
+    fn load(&mut self, p: &Path) -> Result<(), String> {
+        let bytes = std::fs::read(p).map_err(|e| format!("Không đọc được tệp: {e}"))?;
+        let mut doc = vw_docx::read(&bytes).map_err(|e| e.message_vi())?.doc;
+        if doc.paragraphs().next().is_none() {
+            doc.push_paragraph("", None);
+        }
+        self.set_document(doc, Some(p.to_owned()));
+        Ok(())
+    }
+
+    /// Writes the document to a file, whoever asked.
+    fn store(&mut self, p: &Path) -> Result<(), String> {
+        let options = vw_docx::WriteOptions {
+            heading_pages: self.page.heading_pages.clone(),
+        };
+        let bytes =
+            vw_docx::write_with(self.session.doc(), &options).map_err(|e| e.message_vi())?;
+        std::fs::write(p, bytes).map_err(|e| format!("Không ghi được tệp: {e}"))?;
+        self.session.mark_saved();
+        self.path = Some(p.to_owned());
+        Ok(())
     }
 
     fn save(&mut self, ctx: &egui::Context) -> bool {
@@ -441,18 +497,8 @@ impl VietWordApp {
     }
 
     fn write_to(&mut self, ctx: &egui::Context, p: &Path) -> bool {
-        let options = vw_docx::WriteOptions {
-            heading_pages: self.page.heading_pages.clone(),
-        };
-        let written = vw_docx::write_with(self.session.doc(), &options)
-            .map_err(|e| e.message_vi())
-            .and_then(|bytes| {
-                std::fs::write(p, bytes).map_err(|e| format!("Không ghi được tệp: {e}"))
-            });
-        match written {
+        match self.store(p) {
             Ok(()) => {
-                self.session.mark_saved();
-                self.path = Some(p.to_owned());
                 self.say(ctx, format!("Đã lưu {}", p.display()), false);
                 true
             }
@@ -477,6 +523,10 @@ impl VietWordApp {
     // ---- actions
 
     fn act(&mut self, ctx: &egui::Context, a: Action) {
+        if let Action::Ai(act) = a {
+            self.ai_act(ctx, act);
+            return;
+        }
         let s = &mut self.session;
         let ed = &mut self.editor;
         let mut edited = true;
@@ -729,12 +779,23 @@ impl VietWordApp {
                 edited = true;
                 Ok(())
             }
+            Action::Select(para) => {
+                ed.move_to(s.doc(), Pos { para, offset: 0 }, false);
+                ed.select_paragraph(s.doc());
+                Ok(())
+            }
+            // Done above: it needs the whole window.
+            Action::Ai(_) => return,
             Action::Nav => {
                 self.show_nav = !self.show_nav;
                 return;
             }
             Action::Comments => {
                 self.show_comments = !self.show_comments;
+                if self.show_comments {
+                    self.panes.open = false;
+                    self.panes.activity = false;
+                }
                 return;
             }
             Action::ShowMarks => {
@@ -868,6 +929,7 @@ impl VietWordApp {
             Tab::References => self.references_ribbon(ui, &mut acts),
             Tab::Review => self.review_ribbon(ui, &mut acts),
             Tab::View => self.view_ribbon(ui, &mut acts),
+            Tab::Ai => self.ai_ribbon(ui, &mut acts),
         }
         acts
     }
@@ -2466,10 +2528,15 @@ impl VietWordApp {
 }
 
 impl eframe::App for VietWordApp {
+    /// Also runs while the window is hidden, so an agent is answered then too.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.serve_ai(ctx);
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
-        if self.confirm.is_none() && self.dialog.is_none() {
+        if !self.is_asking() {
             self.shortcuts(&ctx);
         }
         if ctx.input(|i| i.viewport().close_requested())
@@ -2544,6 +2611,25 @@ impl eframe::App for VietWordApp {
                 )
                 .show(ui, |ui| self.comments_pane(ui, &mut side_acts));
         }
+        if self.panes.open || self.panes.activity {
+            egui::Panel::right("ai")
+                .default_size(400.0)
+                .min_size(280.0)
+                .resizable(true)
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme::BG)
+                        .stroke(Stroke::new(1.0, theme::BORDER))
+                        .inner_margin(Margin::symmetric(12, 4)),
+                )
+                .show(ui, |ui| {
+                    if self.panes.open {
+                        self.assistant_pane(ui, &mut side_acts);
+                    } else {
+                        self.activity_pane(ui, &mut side_acts);
+                    }
+                });
+        }
         for a in side_acts {
             self.act(&ctx, a);
         }
@@ -2557,6 +2643,7 @@ impl eframe::App for VietWordApp {
                     .inner_margin(Margin::symmetric(14, 0)),
             )
             .show(ui, |ui| self.status_bar(ui, now));
+        let interactive = !self.is_asking();
         let out = egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme::CANVAS))
             .show(ui, |ui| {
@@ -2566,10 +2653,18 @@ impl eframe::App for VietWordApp {
                     &mut self.editor,
                     &self.fonts,
                     &mut self.zoom,
-                    self.confirm.is_none() && self.dialog.is_none(),
+                    interactive,
                 )
             })
             .inner;
+        self.laid_out = self.version();
+        let mut menu_acts = Vec::new();
+        if let Some(r) = out.response.filter(|_| interactive) {
+            r.context_menu(|ui| self.page_menu(ui, &mut menu_acts));
+        }
+        for a in menu_acts {
+            self.act(&ctx, a);
+        }
         self.caret_page = out.caret_page;
         self.pages = out.pages.max(1);
         self.view = out.view;
@@ -2592,8 +2687,13 @@ impl eframe::App for VietWordApp {
 
         self.find_window(&ctx);
         self.dialogs(&ctx);
+        self.settings_modal(&ctx);
         self.confirm_modal(&ctx);
-        if self.focus_page && self.confirm.is_none() && self.dialog.is_none() {
+        if self.confirm.is_none() {
+            self.ai_modals(&ctx);
+        }
+        // A dialog that closed in this very frame still holds the focus.
+        if self.focus_page && interactive && !self.is_asking() {
             ctx.memory_mut(|m| m.request_focus(self.page.id));
             self.focus_page = false;
         }
@@ -2765,7 +2865,9 @@ fn tall(ui: &mut Ui, icon: Icon, label: &str, enabled: bool, on: Option<bool>) -
         ui.painter()
             .layout_no_wrap(label.to_owned(), FontId::proportional(12.5), theme::FG);
     let width = (galley.size().x + 14.0).max(64.0);
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 64.0), sense);
+    let (rect, mut resp) = ui.allocate_exact_size(vec2(width, 64.0), sense);
+    // So the hint on why it is off shows.
+    resp.flags.set(egui::response::Flags::ENABLED, enabled);
     let (bg, fg) = paint_button(ui, rect, &resp, on.unwrap_or(false), enabled);
     let accent = if on.is_some() {
         theme::DANGER_FG

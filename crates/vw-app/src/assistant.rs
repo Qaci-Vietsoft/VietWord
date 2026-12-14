@@ -298,7 +298,7 @@ impl Assistant {
     /// What is about to leave this computer, personal data masked: for the person to look at
     /// before sending (AI-F05, AI-F06).
     pub fn outgoing(&self) -> Option<String> {
-        None
+        self.ready.as_ref().map(Prepared::outgoing)
     }
 
     /// Sends the request that is ready.

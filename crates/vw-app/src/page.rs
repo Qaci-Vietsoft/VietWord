@@ -9,17 +9,19 @@ use std::sync::Arc;
 
 use eframe::egui::{
     self, Align, Color32, CursorIcon, Event, EventFilter, FontId, Galley, ImeEvent, Key, Modifiers,
-    Painter, Pos2, Rect, Sense, Shadow, Stroke, StrokeKind, TextureHandle, Ui, Vec2, pos2,
+    Painter, Pos2, Rect, Response, Sense, Shadow, Stroke, StrokeKind, TextureHandle, Ui, Vec2,
+    pos2,
     text::{CCursor, CharIndex, LayoutJob},
     vec2,
 };
 use vw_doc::{
-    Align as ParaAlign, Block, BlockId, Document, ListKind, NumberPlace, Paragraph, RevisionKind,
-    VertAlign,
+    Align as ParaAlign, Block, BlockId, Document, ListKind, NumberPlace, Paragraph, VertAlign,
 };
 use vw_engine::{CmdError, Session};
 
-use crate::editor::{Editor, Effective, Move, Pos, effective_format, style_of};
+use crate::editor::{
+    Editor, Effective, Mark, Move, Pos, ai_spans, effective_format, mark_at, style_of,
+};
 use crate::theme::{self, Fonts};
 
 /// Screen pixels per point at 100 %.
@@ -46,6 +48,8 @@ const NOTE_PT: f32 = 10.0;
 const LINK: Color32 = Color32::from_rgb(0x05, 0x63, 0xC1);
 const INSERTED: Color32 = Color32::from_rgb(0xB4, 0x23, 0x18);
 const INSERTED_AI: Color32 = Color32::from_rgb(0x70, 0x30, 0xA0);
+/// Behind text written by AI, and its tag in the margin.
+const AI_BG: Color32 = Color32::from_rgb(0xF5, 0xEE, 0xFA);
 const COMMENT_BG: Color32 = Color32::from_rgba_premultiplied(0x60, 0x50, 0x00, 0x30);
 const MARKS: Color32 = Color32::from_rgb(0x8E, 0x8E, 0x93);
 const GRID: Color32 = Color32::from_rgb(0x55, 0x55, 0x5A);
@@ -295,19 +299,17 @@ fn para_job(p: &Paragraph, fonts: &Fonts, z: f32, width: f32, extras: &[Extra]) 
             tf.color = LINK;
             tf.underline = Stroke::new(1.0, LINK);
         }
-        let rev = p
-            .revisions()
-            .iter()
-            .filter(|r| r.kind.range().is_some_and(|r| r.start <= a && b <= r.end))
-            .min_by_key(|r| !matches!(r.kind, RevisionKind::Delete { .. }));
-        if let Some(r) = rev {
-            let c = author_color(&r.author);
-            tf.color = c;
-            if matches!(r.kind, RevisionKind::Delete { .. }) {
-                tf.strikethrough = Stroke::new(1.0, c);
-            } else {
-                tf.underline = Stroke::new(1.0, c);
+        match mark_at(p, &(a..b)) {
+            Some((Mark::Removed, author)) => {
+                tf.color = author_color(author);
+                tf.strikethrough = Stroke::new(1.0, tf.color);
             }
+            Some((Mark::Added, author)) => {
+                tf.color = author_color(author);
+                tf.underline = Stroke::new(1.0, tf.color);
+            }
+            // The new format shows as it will be; the bar in the margin tells of the change.
+            Some((Mark::Restyled, _)) | None => {}
         }
         job.append(p.text().get(a..b).unwrap_or_default(), 0.0, tf);
     }
@@ -1007,6 +1009,8 @@ pub struct Output {
     pub escape: bool,
     /// The header or footer was double-clicked.
     pub edit_header: bool,
+    /// The page itself, for a menu on it.
+    pub response: Option<Response>,
     /// The size of the visible area, and of a page at 100 %, for the zoom to fit.
     pub view: Vec2,
     pub page_px: Vec2,
@@ -1030,8 +1034,12 @@ pub struct PageView {
     textures: HashMap<(usize, usize), Option<TextureHandle>>,
     /// Where each heading starts, from the last layout: for the table of contents in a file.
     pub heading_pages: HashMap<BlockId, u32>,
+    /// The page, from 1, each paragraph starts on, from the last layout.
+    pub para_pages: HashMap<BlockId, usize>,
     /// Show paragraph marks and page breaks.
     pub show_marks: bool,
+    /// Show which text was written by AI.
+    pub show_ai: bool,
 }
 
 impl Default for PageView {
@@ -1045,9 +1053,24 @@ impl Default for PageView {
             scroll_to_caret: true,
             textures: HashMap::new(),
             heading_pages: HashMap::new(),
+            para_pages: HashMap::new(),
             show_marks: false,
+            show_ai: true,
         }
     }
+}
+
+/// The selected text, in document coordinates.
+fn selection_rects(layout: &Layout, doc: &Document, ed: &Editor) -> Vec<Rect> {
+    if ed.sel.is_empty() {
+        return Vec::new();
+    }
+    let spans = ed.spans(doc);
+    let last = spans.len().saturating_sub(1);
+    let rects = spans.into_iter().enumerate();
+    rects
+        .flat_map(|(n, (id, r))| layout.range_rects(id, r, n < last))
+        .collect()
 }
 
 fn link_at(doc: &Document, pos: Pos) -> Option<String> {
@@ -1178,6 +1201,18 @@ impl PageView {
                         out.mouse_selected = !ed.sel.is_empty();
                     }
                 }
+                // The menu is about the selection, so a click elsewhere takes it along.
+                if interactive
+                    && resp.secondary_clicked()
+                    && let Some(p) = pointer.map(to_doc)
+                    && !selection_rects(&layout, s.doc(), ed)
+                        .iter()
+                        .any(|r| r.contains(p))
+                    && let Some(p) = layout.hit(p)
+                {
+                    ed.move_to(s.doc(), p, false);
+                    self.want_x = None;
+                }
                 if interactive && resp.triple_clicked() {
                     ed.select_paragraph(s.doc());
                 } else if interactive && resp.double_clicked() && !out.edit_header {
@@ -1233,6 +1268,7 @@ impl PageView {
                 }
                 ed.fix(s.doc());
                 self.heading_pages = layout.heading_pages(s.doc());
+                self.para_pages = layout.page_of.iter().map(|(id, p)| (*id, p + 1)).collect();
 
                 // Paint
                 let painter = ui.painter().clone();
@@ -1283,6 +1319,9 @@ impl PageView {
                     if clip.intersects(rr) {
                         painter.rect_stroke(rr, 0, Stroke::new(1.0, GRID), StrokeKind::Middle);
                     }
+                }
+                if self.show_ai {
+                    Self::paint_ai(&painter, &layout, s.doc(), origin, &resp);
                 }
                 // Comments: a soft band under the text they are about.
                 for c in s.doc().comments() {
@@ -1402,6 +1441,7 @@ impl PageView {
                     }
                 }
                 out.pages = layout.pages;
+                out.response = Some(resp);
             });
         out
     }
@@ -1742,14 +1782,50 @@ impl PageView {
         ed: &Editor,
         origin: Pos2,
     ) {
-        if ed.sel.is_empty() {
-            return;
+        for rect in selection_rects(layout, doc, ed) {
+            painter.rect_filled(rect.translate(origin.to_vec2()), 0, theme::SELECTION);
         }
-        let spans = ed.spans(doc);
-        let last = spans.len().saturating_sub(1);
-        for (n, (id, r)) in spans.iter().enumerate() {
-            for rect in layout.range_rects(*id, r.clone(), n < last) {
-                painter.rect_filled(rect.translate(origin.to_vec2()), 0, theme::SELECTION);
+    }
+
+    /// Text written by AI: a soft band under it, a tag in the margin, and who wrote it when
+    /// the pointer is on it (AI-F08, PLT-LEG-20).
+    fn paint_ai(painter: &Painter, layout: &Layout, doc: &Document, origin: Pos2, resp: &Response) {
+        let z = layout.zoom;
+        let clip = painter.clip_rect();
+        let pointer = resp.hover_pos();
+        for p in doc.paragraphs() {
+            for (n, (range, by)) in ai_spans(p).into_iter().enumerate() {
+                let rects = layout.range_rects(p.id(), range, false);
+                let Some(first) = rects.first() else {
+                    continue;
+                };
+                for r in &rects {
+                    let r = r.translate(origin.to_vec2());
+                    if clip.intersects(r) {
+                        painter.rect_filled(r, 0, AI_BG);
+                    }
+                    if pointer.is_some_and(|p| r.contains(p)) {
+                        resp.clone().on_hover_text(format!("Do AI tạo: {by}"));
+                    }
+                }
+                if n > 0 {
+                    continue;
+                }
+                let at = pos2(
+                    origin.x + (layout.geo.left - 16.0).max(14.0) * z,
+                    origin.y + first.center().y,
+                );
+                let tag = Rect::from_center_size(at - vec2(8.0 * z, 0.0), vec2(20.0, 14.0) * z);
+                if clip.intersects(tag) {
+                    painter.rect_filled(tag, 3, AI_BG);
+                    painter.text(
+                        tag.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "AI",
+                        FontId::new(9.5 * z, theme::bold_ui()),
+                        INSERTED_AI,
+                    );
+                }
             }
         }
     }
