@@ -101,7 +101,7 @@ fn the_choice_is_remembered() {
 
     let mut agents = open(&dir, &keys, true);
     assert!(agents.is_on());
-    assert_eq!(agents.folders(), [folder.clone()]);
+    assert_eq!(agents.folders(), std::slice::from_ref(&folder));
     assert_eq!(call(&mut agents, door(&dir, &keys)), "ok");
     agents.remove_folder(&folder).expect("saved");
     agents.turn_off().expect("closes");
