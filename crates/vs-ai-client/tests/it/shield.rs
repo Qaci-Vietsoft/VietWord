@@ -1,5 +1,6 @@
 //! Masking personal data before it is sent, and putting it back.
 
+use proptest::prelude::*;
 use vs_ai_client::Shield;
 
 fn mask(text: &str) -> (String, Shield) {
@@ -100,5 +101,58 @@ fn a_placeholder_cut_between_pieces_is_restored() {
         out.push_str(&stream.push(&answer[cut..]));
         out.push_str(&stream.finish());
         assert_eq!(out, "Anh có số 001203004567 và ghi chú [1].");
+    }
+}
+
+/// Digits in groups of any size, with one kind of separator between them.
+fn written(digits: &str, cuts: &[usize], separator: char) -> String {
+    let mut out = String::new();
+    let mut left = digits;
+    for cut in cuts {
+        if *cut < left.len() {
+            let (group, rest) = left.split_at(*cut);
+            out.push_str(group);
+            out.push(separator);
+            left = rest;
+        }
+    }
+    out + left
+}
+
+proptest! {
+    /// AI-F06: a mobile number or a citizen id does not get out, whoever wrote it and however.
+    #[test]
+    fn no_way_of_writing_gets_a_number_out(
+        digits in prop_oneof!["0[35789][0-9]{8}", "84[35789][0-9]{8}", "0[0-9]{11}"],
+        cuts in prop::collection::vec(2usize..6, 0..5),
+        separator in prop::sample::select(vec![' ', '.', '-', '\u{a0}']),
+        before in prop::sample::select(vec!["Số của em là ", "ĐT: ", "Lie\u{302}n he\u{323}\u{302} (", "\n"]),
+        after in prop::sample::select(vec!["", ".", ", gặp chị Hằng", ") nhé", "\n2. Mở đầu"]),
+    ) {
+        let secret = written(&digits, &cuts, separator);
+        let text = format!("{before}{secret}{after}");
+        let (masked, shield) = mask(&text);
+        prop_assert_eq!(shield.count(), 1, "{} in {}", secret, masked);
+        prop_assert_eq!(&masked, &text.replace(&secret, &masked[before.len()..masked.len() - after.len()]));
+        prop_assert!(!masked.contains(&digits[digits.len() - 4..]));
+        prop_assert_eq!(shield.restore(&masked), text);
+    }
+
+    /// AI-F06: whatever the text, the person gets it back as it was, in one piece or in many.
+    #[test]
+    fn any_text_comes_back_as_it_was(
+        text in "[\\[\\]0-9 .@()+_a-zA-Zàệô\u{301}\u{323}₫\n-]{0,80}",
+        size in 1usize..9,
+    ) {
+        let (masked, shield) = mask(&text);
+        prop_assert_eq!(shield.restore(&masked), text.clone());
+        let chars: Vec<char> = masked.chars().collect();
+        let mut stream = shield.stream();
+        let mut out = String::new();
+        for piece in chars.chunks(size) {
+            out += &stream.push(&piece.iter().collect::<String>());
+        }
+        out += &stream.finish();
+        prop_assert_eq!(out, text);
     }
 }

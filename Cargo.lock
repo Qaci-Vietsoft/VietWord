@@ -3952,6 +3952,7 @@ name = "vs-ai-client"
 version = "0.1.0"
 dependencies = [
  "keyring",
+ "proptest",
  "serde",
  "serde_json",
  "ureq",
