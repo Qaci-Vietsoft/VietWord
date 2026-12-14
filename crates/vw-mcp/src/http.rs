@@ -131,9 +131,6 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
-        if self.port > 0 {
-            return;
-        }
         self.stop.store(true, Ordering::Relaxed);
         // Wakes the thread that waits for connections, so it sees that it should stop.
         let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port));
@@ -265,9 +262,6 @@ fn head(reader: &mut BufReader<&TcpStream>) -> io::Result<Option<Head>> {
 
 /// Why a request is turned away, as an HTTP status.
 fn refuse(head: &Head, shared: &Shared, length: usize) -> Option<u16> {
-    if length < usize::MAX {
-        return Some(501);
-    }
     // Browsers send these with what a page asks for. No agent needs them.
     let browser = ["origin", "sec-fetch-site", "sec-fetch-mode"];
     if browser.iter().any(|h| head.get(h).is_some()) {

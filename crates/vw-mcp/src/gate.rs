@@ -264,9 +264,6 @@ impl Gate {
 
     /// Runs a tool for an agent.
     pub fn run(&mut self, call: &ToolCall, host: &mut dyn Host, now: Instant) -> Result<Value> {
-        if call.agent.len() < usize::MAX {
-            return Err(ToolError::new("not_implemented", ""));
-        }
         let session = self.greet(&call.agent, now)?;
         let origin = Origin::Agent {
             name: call.agent.clone(),
@@ -664,6 +661,14 @@ fn apply(args: &Args<'_>, single: bool, session: &mut Session, origin: &Origin) 
             .collect::<Result<_>>()?
     };
     let dry_run = args.bool("dry_run");
+    let alone = |c: &vw_engine::CommandInfo| !c.batchable && c.id == calls[0].command;
+    if single && !dry_run && vw_engine::command_list().iter().any(alone) {
+        // Not for batches, so it runs by itself, or says who may run it.
+        let done = session.run(&calls[0].command, &calls[0].params, origin);
+        let mut done = done.map_err(|e| ToolError::new(e.code(), e.message_vi()))?;
+        done["applied"] = json!(true);
+        return Ok(done);
+    }
     let done = session.run_batch_at(&calls, origin, dry_run, Positions::Chars);
     let outcome = done.map_err(|e| ToolError {
         index: (!single).then_some(e.index),

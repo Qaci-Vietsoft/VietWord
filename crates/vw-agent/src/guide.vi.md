@@ -55,3 +55,8 @@ Thêm `"dry_run": true` để nhận danh sách thay đổi sẽ xảy ra (mã, 
 | `rate_limited` | Quá 30 lô một phút | Chờ rồi gọi lại, gom lệnh vào ít lô hơn |
 | `batch_too_large` | Lô có hơn 100 lệnh | Chia lô |
 | `app_not_running` | VietWord chưa mở hoặc cổng đang tắt | Nhờ người dùng mở VietWord và bật cổng |
+| `app_busy` | VietWord chưa trả lời, có thể một hộp thoại đang mở | Nói với người dùng, gọi lại sau |
+| `bad_token` | Mã truy cập không còn đúng | Nhờ người dùng tắt rồi bật lại cổng |
+| `disconnected` | Người dùng đã ngắt kết nối bạn | Dừng lại; nói với người dùng |
+| `cannot_open`, `cannot_save` | Không đọc hoặc không ghi được tệp | Nói với người dùng thông điệp nhận được |
+| `unknown_tool` | Không có công cụ này | Xem danh sách công cụ |

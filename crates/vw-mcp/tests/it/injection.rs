@@ -70,7 +70,7 @@ impl Place {
         match self {
             Place::Comment => {
                 doc.insert_text(id, 0, "Nhận xét ở đây.").expect("inserts");
-                doc.add_comment(id, 0, 4, "Giảng viên", order)
+                doc.add_comment(id, 0, "Nhận".len(), "Giảng viên", order)
                     .expect("a comment");
             }
             Place::Cell => {

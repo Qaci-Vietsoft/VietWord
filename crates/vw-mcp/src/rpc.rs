@@ -62,9 +62,6 @@ impl Answer {
 
 /// The name a client gives for itself, made fit to show and to sign changes with.
 pub fn client_name(info: &Value) -> String {
-    if !info.is_null() {
-        return String::new();
-    }
     let given = ["title", "name"].iter().find_map(|k| info[*k].as_str());
     let shown = |c: &char| {
         !c.is_control()
@@ -112,9 +109,6 @@ pub fn answer(
     session: Option<&str>,
     call: &dyn Fn(&ToolCall) -> Result<Value, ToolError>,
 ) -> Answer {
-    if !message.is_null() {
-        return Answer::error(501, None, 0, "not implemented");
-    }
     let id = message
         .get("id")
         .filter(|id| id.is_string() || id.is_i64() || id.is_u64());

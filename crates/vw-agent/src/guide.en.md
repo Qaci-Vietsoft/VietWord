@@ -55,3 +55,8 @@ Add `"dry_run": true` to get the changes that would happen (id, old value, new v
 | `rate_limited` | More than 30 batches in a minute | Wait, and use fewer, larger batches |
 | `batch_too_large` | More than 100 commands in a batch | Split it |
 | `app_not_running` | VietWord is not open, or the gate is off | Ask the person to open VietWord and turn the gate on |
+| `app_busy` | VietWord has not answered; a dialog may be open | Tell the person, then call again |
+| `bad_token` | The access token is no longer right | Ask the person to turn the gate off and on |
+| `disconnected` | The person cut you off | Stop, and tell the person |
+| `cannot_open`, `cannot_save` | The file cannot be read or written | Tell the person the message you got |
+| `unknown_tool` | There is no such tool | See the list of tools |
