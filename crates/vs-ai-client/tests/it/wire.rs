@@ -219,6 +219,11 @@ fn a_refused_key_is_reported_as_such() {
             400,
             r#"[{"error":{"code":400,"message":"API key not valid","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}]"#,
         ),
+        (
+            Kind::Gemini,
+            400,
+            r#"[{"error":{"code":400,"message":"Please pass a valid API key","status":"INVALID_ARGUMENT"}}]"#,
+        ),
     ] {
         let mock = Mock::new(move |_| Reply::json(status, body));
         let provider = Provider::at(kind, &mock.url).expect("an address");

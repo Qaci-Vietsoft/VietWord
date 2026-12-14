@@ -191,7 +191,21 @@ impl Ai {
     /// Where requests would go now. When the organization does not allow the chosen provider
     /// but allows the model on this computer, that one is used.
     fn target(&self) -> Result<(Provider, Model), AiError> {
-        Err(AiError::NotConnected)
+        if self.policy.allowed == Allowed::Nothing {
+            return Err(AiError::OffByPolicy);
+        }
+        if !self.settings.enabled {
+            return Err(AiError::Off);
+        }
+        let chosen = self.settings.provider.as_ref();
+        let chosen = chosen.ok_or(AiError::NotConnected)?;
+        let provider = [Some(chosen), self.settings.local.as_ref()]
+            .into_iter()
+            .flatten()
+            .find(|p| self.policy.allows(p))
+            .ok_or(AiError::NotAllowed(chosen.kind))?;
+        let model = self.settings.model(provider).ok_or(AiError::NotConnected)?;
+        Ok((provider.clone(), model.clone()))
     }
 
     pub fn status(&self) -> Status {
@@ -265,8 +279,68 @@ impl Ai {
     /// Checks a request and makes it ready to send; nothing is sent yet. `day` is today's date,
     /// for the cost cap.
     pub fn prepare(&self, request: Request, day: &str) -> Result<Prepared, AiError> {
-        let _ = (request, day);
-        Err(AiError::NotConnected)
+        let (provider, model) = self.target()?;
+        let local = provider.is_local();
+        if !local && !self.settings.consented(&provider) {
+            return Err(AiError::NeedsConsent(Box::new(provider)));
+        }
+        let mask = if local {
+            self.settings.mask_local
+        } else {
+            self.settings.mask || self.policy.force_mask
+        };
+        let mut shield = Shield::new(request.messages.iter().map(|m| m.text.as_str()));
+        let mut messages = request.messages;
+        if mask {
+            for m in &mut messages {
+                m.text = shield.mask(&m.text);
+            }
+        }
+        let texts = messages.iter().map(|m| m.text.as_str());
+        let input_tokens = texts
+            .chain([request.system.as_str()])
+            .map(|t| estimate_tokens(t) + 8)
+            .sum();
+        let output_tokens = tokens_of_chars(request.expect_chars);
+        let (needed, limit) = (input_tokens + output_tokens, u64::from(model.context));
+        if needed > limit {
+            return Err(AiError::TooLong {
+                tokens: needed,
+                limit,
+                model: model.id,
+            });
+        }
+        let price = self.settings.price(&provider, &model.id).filter(|_| !local);
+        let cost = price.map(|p| cost_of(p, input_tokens, output_tokens));
+        if let Some(cap) = self.settings.daily_cap.filter(|_| !local) {
+            let Some(cost) = cost else {
+                return Err(AiError::NoPrice { model: model.id });
+            };
+            let spent = self.spent_on(day);
+            if spent + cost > cap {
+                return Err(AiError::OverCap { spent, cost, cap });
+            }
+        }
+        let key = self.key(&provider)?;
+        if key.is_none() && !provider.works_without_key() {
+            return Err(AiError::NoKey(provider.kind));
+        }
+        Ok(Prepared {
+            masked: shield.count(),
+            estimate: Estimate {
+                input_tokens,
+                output_tokens,
+                cost,
+            },
+            provider,
+            model,
+            key,
+            system: request.system,
+            messages,
+            shield,
+            task: request.task,
+            price,
+        })
     }
 
     /// What was spent on `day`, in đồng.

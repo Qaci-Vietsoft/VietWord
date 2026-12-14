@@ -37,6 +37,13 @@ fn personal_data_is_replaced_by_its_kind() {
     }
 }
 
+/// AI-F06: a number after a list marker is still a number.
+#[test]
+fn numbered_lists_are_masked() {
+    let (masked, _) = mask("1. 19034567890123\n2. 0912345678\n3) 001203004567");
+    assert_eq!(masked, "1. [STK_1]\n2. [SDT_1]\n3) [CCCD_1]");
+}
+
 /// AI-F06: numbers that are not personal stay, or the model would work on a hollow text.
 #[test]
 fn ordinary_numbers_stay() {

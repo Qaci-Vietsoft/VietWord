@@ -214,8 +214,10 @@ fn refused(response: Response, key: Option<&Secret>) -> AiError {
         .join(" ");
     match status {
         401 => AiError::BadKey,
-        // Gemini answers 400 to a bad key.
-        400 | 403 if text.contains("API_KEY_INVALID") => AiError::BadKey,
+        // Gemini answers 400 to a bad key, in one form or the other.
+        400 | 403 if text.contains("API_KEY_INVALID") || text.contains("valid API key") => {
+            AiError::BadKey
+        }
         402 => AiError::Billing(message),
         404 => AiError::NoSuchModel(message),
         429 if code.contains("quota") || code.contains("spend_limit") => AiError::Billing(message),
@@ -238,8 +240,64 @@ fn tokens(v: &Value) -> Option<u32> {
 
 /// The models a provider offers with this key. Also how a key is tested.
 pub(crate) fn models(provider: &Provider, key: Option<&Secret>) -> Result<Vec<Model>, AiError> {
-    let _ = (provider, key);
-    Err(AiError::Busy)
+    let base = provider.url();
+    let usual = provider.kind.usual_context();
+    let get = |url: &str| call(provider, key, url, None, true).and_then(json_of);
+    let mut out: Vec<Model> = match provider.kind.protocol() {
+        Protocol::Messages => list(&get(&format!("{base}/v1/models?limit=1000"))?, "data")
+            .filter_map(|m| {
+                Some(Model {
+                    id: m["id"].as_str()?.to_owned(),
+                    context: tokens(&m["max_input_tokens"]).unwrap_or(usual),
+                    max_output: tokens(&m["max_tokens"]),
+                })
+            })
+            .collect(),
+        Protocol::Ollama => {
+            let show = |id: &str| {
+                let body = json!({"model": id});
+                call(
+                    provider,
+                    key,
+                    &format!("{base}/api/show"),
+                    Some(&body),
+                    true,
+                )
+                .and_then(json_of)
+                .unwrap_or_default()
+            };
+            list(&get(&format!("{base}/api/tags"))?, "models")
+                .filter_map(|m| m["name"].as_str().map(str::to_owned))
+                .filter_map(|id| ollama_model(&show(&id), id, usual))
+                .collect()
+        }
+        Protocol::Chat => {
+            if provider.kind == Kind::OpenRouter {
+                // Its model list is open to all; this is where a key is checked.
+                get(&format!("{base}/key"))?;
+            }
+            let loaded = lm_studio_contexts(provider);
+            list(&get(&format!("{base}/models"))?, "data")
+                .filter_map(|m| {
+                    let id = m["id"].as_str()?;
+                    let id = id.strip_prefix("models/").unwrap_or(id).to_owned();
+                    let context = tokens(&m["context_length"])
+                        .or_else(|| loaded.iter().find(|(l, _)| *l == id).map(|(_, c)| *c))
+                        .unwrap_or(usual);
+                    writes_text(&id).then_some(Model {
+                        id,
+                        context,
+                        max_output: None,
+                    })
+                })
+                .collect()
+        }
+    };
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    if out.is_empty() && provider.is_local() {
+        return Err(AiError::NoLocalModel(provider.kind));
+    }
+    Ok(out)
 }
 
 fn list(v: &Value, name: &str) -> impl Iterator<Item = Value> + use<> {
@@ -347,8 +405,68 @@ pub(crate) fn chat(
     cancel: &Cancel,
     on_text: &mut dyn FnMut(&str),
 ) -> Result<Answer, AiError> {
-    let _ = (chat, cancel, on_text);
-    Err(AiError::Busy)
+    let protocol = chat.provider.kind.protocol();
+    let path = match protocol {
+        Protocol::Messages => "/v1/messages",
+        Protocol::Chat => "/chat/completions",
+        Protocol::Ollama => "/api/chat",
+    };
+    let url = format!("{}{path}", chat.provider.url());
+    let body = request_body(chat);
+    let response =
+        call(chat.provider, chat.key, &url, Some(&body), false).map_err(|e| match e {
+            AiError::NoSuchModel(_) => AiError::NoSuchModel(chat.model.id.clone()),
+            e => e,
+        })?;
+    let mut answer = Answer {
+        text: String::new(),
+        stop: Stop::Cut,
+        input_tokens: None,
+        output_tokens: None,
+    };
+    let mut reader = BufReader::new(response.into_body().into_reader());
+    let mut line = Vec::new();
+    loop {
+        if cancel.is_cancelled() {
+            answer.stop = Stop::Cancelled;
+            break;
+        }
+        line.clear();
+        match reader.by_ref().take(MAX_LINE).read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        let text = String::from_utf8_lossy(&line);
+        let data = match protocol {
+            Protocol::Ollama => text.trim(),
+            // Other lines are event names, comments and blank ones.
+            _ => text.strip_prefix("data:").unwrap_or_default().trim(),
+        };
+        if data.is_empty() {
+            continue;
+        }
+        if data == "[DONE]" {
+            break;
+        }
+        let event: Value =
+            serde_json::from_str(data).map_err(|e| AiError::BadAnswer(e.to_string()))?;
+        if !event["error"].is_null() {
+            return Err(stream_error(&event, chat.key));
+        }
+        let (piece, over) = match protocol {
+            Protocol::Messages => messages_event(&event, &mut answer),
+            Protocol::Chat => chat_event(&event, &mut answer),
+            Protocol::Ollama => ollama_event(&event, &mut answer),
+        };
+        if let Some(piece) = piece.filter(|p| !p.is_empty()) {
+            answer.text.push_str(&piece);
+            on_text(&piece);
+        }
+        if over {
+            break;
+        }
+    }
+    Ok(answer)
 }
 
 fn stream_error(event: &Value, key: Option<&Secret>) -> AiError {

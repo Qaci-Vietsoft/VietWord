@@ -38,7 +38,18 @@ impl Shield {
     }
 
     pub fn mask(&mut self, text: &str) -> String {
-        text.to_owned()
+        let mut spots = emails(text);
+        spots.extend(numbers(text, &spots));
+        spots.sort_by_key(|(r, _)| r.start);
+        let mut out = String::with_capacity(text.len());
+        let mut at = 0;
+        for (range, label) in spots {
+            out.push_str(&text[at..range.start]);
+            out.push_str(&self.placeholder(label, &text[range.clone()]));
+            at = range.end;
+        }
+        out.push_str(&text[at..]);
+        out
     }
 
     fn placeholder(&mut self, label: &'static str, original: &str) -> String {
@@ -148,7 +159,8 @@ fn numbers(text: &str, taken: &[Spot]) -> Vec<Spot> {
     while let Some(c) = text[i..].chars().next() {
         if c.is_ascii_digit() && free(i) {
             let len = text[i..].bytes().take_while(u8::is_ascii_digit).count();
-            let near = gap.is_some_and(|(_, n)| n <= 2);
+            // "." then a space ends a sentence or a list marker; it does not split a number.
+            let near = gap.is_some_and(|(c, n)| n == 1 || n == 2 && c != '.');
             if !groups.is_empty() && !near {
                 judge(text, &groups, &mut out);
                 groups.clear();
@@ -170,7 +182,6 @@ fn numbers(text: &str, taken: &[Spot]) -> Vec<Spot> {
                     None
                 }
                 None => Some((c, 1)),
-                // "." then a space ends a sentence more often than it splits a number.
                 Some((first, n)) => Some((first, n + 1)),
             };
         }
@@ -183,7 +194,10 @@ fn numbers(text: &str, taken: &[Spot]) -> Vec<Spot> {
 /// Finds the numbers to mask in a run of digit groups.
 fn judge(text: &str, groups: &[Group<'_>], out: &mut Vec<Spot>) {
     let mut i = 0;
+    let mut plain = false;
     while i < groups.len() {
+        // What follows in an amount or a date is still part of it.
+        plain = plain || plain_number(text, &groups[i..]);
         let plus = text[..groups[i].range.start].ends_with('+');
         let mut digits = String::new();
         let mut best: Option<(usize, &'static str)> = None;
@@ -196,7 +210,9 @@ fn judge(text: &str, groups: &[Group<'_>], out: &mut Vec<Spot>) {
                 best = Some((j, label));
             }
         }
-        if best.is_none() && !plain_number(text, &groups[i..]) {
+        let marker =
+            groups[i].digits.len() <= 2 && groups.get(i + 1).is_some_and(|g| g.before == Some(')'));
+        if best.is_none() && !plain && !marker {
             let mut n = 0;
             let fits = groups[i..].iter().take_while(|g| {
                 n += g.digits.len();
