@@ -200,8 +200,29 @@ fn cannot_save(e: &io::Error) -> String {
 }
 
 /// Why an agent's call did not go through, for the person reading the list of calls.
-pub fn refusal_vi(code: &str) -> String {
-    format!("lỗi {code}")
+pub fn refusal_vi(code: &str) -> &'static str {
+    match code {
+        "stale_id" => "đoạn này không còn trong tài liệu",
+        "stale_cursor" | "bad_cursor" => "chỗ đọc dở không còn dùng được",
+        "invalid_params" | "bad_reference" => "agent gửi sai tham số",
+        "not_a_char_boundary" => "agent chỉ sai vị trí trong đoạn",
+        "unknown_command" => "VietWord không có lệnh này",
+        "not_batchable" => "lệnh này không chạy chung trong lô được",
+        "unsupported" => "chưa ghi được thành thay đổi chờ duyệt nên không chạy",
+        "user_only" => "không chạy, việc này chỉ bạn làm được",
+        "outside_agent_folder" => "tệp nằm ngoài thư mục bạn cho phép",
+        "needs_user_confirmation" => "chờ bạn trả lời",
+        "rate_limited" => "gọi quá nhanh, phải chờ",
+        "batch_too_large" => "lô có quá nhiều lệnh",
+        "app_not_running" => "VietWord chưa mở hoặc cổng đang tắt",
+        "app_busy" => "VietWord đang bận",
+        "bad_token" => "sai mã truy cập",
+        "disconnected" => "bạn đã ngắt kết nối agent này",
+        "cannot_open" => "không mở được tệp",
+        "cannot_save" => "không lưu được tệp",
+        "unknown_tool" => "VietWord không có công cụ này",
+        _ => "không chạy được",
+    }
 }
 
 /// The program agents start, next to VietWord's own.

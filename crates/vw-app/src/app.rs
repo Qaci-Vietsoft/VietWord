@@ -2283,71 +2283,86 @@ impl VietWordApp {
 
     fn status_bar(&mut self, ui: &mut Ui, now: f64) {
         ui.horizontal_centered(|ui| {
-            let muted = |t: String| RichText::new(t).size(12.5).color(theme::MUTED_FG);
-            ui.label(muted(format!(
-                "Trang {} / {}",
-                self.caret_page + 1,
-                self.pages
-            )));
-            ui.label(muted("·".into()));
-            ui.label(muted(format!("{} từ", word_count(self.session.doc()))));
-            ui.label(muted("·".into()));
-            ui.label(muted("Tiếng Việt".into()));
-            if self.session.tracking() {
-                ui.label(muted("·".into()));
-                ui.label(
-                    RichText::new("Đang theo dõi thay đổi")
-                        .size(12.5)
-                        .color(theme::DANGER_FG),
-                );
-            }
-            if self.agents.as_ref().is_some_and(Agents::is_on) {
-                ui.label(muted("·".into()));
-                ui.label(muted("Cổng agent đang bật".into()))
-                    .on_hover_text("Ứng dụng AI có mã truy cập đọc và đề xuất sửa được tài liệu này, sau khi bạn cho phép");
-            }
-            if self.painter_format.is_some() {
-                ui.label(muted("·".into()));
-                ui.label(
-                    RichText::new("Sao định dạng: quét chọn chữ để áp (Esc để thôi)")
-                        .size(12.5)
-                        .color(theme::PRIMARY),
-                );
-            }
-            if let Some(n) = &self.note {
-                if now - n.at > 8.0 {
-                    self.note = None;
-                } else {
-                    ui.label(muted("·".into()));
-                    let c = if n.error {
-                        theme::DANGER_FG
-                    } else {
-                        theme::SAVED_FG
-                    };
-                    ui.label(RichText::new(&n.text).size(12.5).color(c));
-                }
-            }
+            // The zoom takes its room first; a long note ends with "…" before it.
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                let mut pct = self.zoom * 100.0;
-                ui.label(muted(format!("Thu phóng {:.0}%", pct)));
-                if tool_small(ui, Icon::ZoomIn, "Phóng to").clicked() {
-                    pct += 10.0;
-                }
-                ui.spacing_mut().slider_width = 110.0;
-                ui.visuals_mut().widgets.inactive.bg_fill = theme::BORDER;
-                ui.visuals_mut().selection.bg_fill = theme::PRIMARY;
-                ui.add(
-                    egui::Slider::new(&mut pct, 30.0..=400.0)
-                        .show_value(false)
-                        .trailing_fill(true),
-                )
-                .on_hover_text("Thu phóng (Ctrl + cuộn chuột)");
-                if tool_small(ui, Icon::ZoomOut, "Thu nhỏ").clicked() {
-                    pct -= 10.0;
-                }
-                self.zoom = (pct / 100.0).clamp(0.3, 4.0);
+                self.zoom_controls(ui);
+                ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                    self.status_texts(ui, now);
+                });
             });
         });
+    }
+
+    fn zoom_controls(&mut self, ui: &mut Ui) {
+        ui.scope(|ui| {
+            let mut pct = self.zoom * 100.0;
+            let text = RichText::new(format!("Thu phóng {pct:.0}%"));
+            ui.label(text.size(12.5).color(theme::MUTED_FG));
+            if tool_small(ui, Icon::ZoomIn, "Phóng to").clicked() {
+                pct += 10.0;
+            }
+            ui.spacing_mut().slider_width = 110.0;
+            ui.visuals_mut().widgets.inactive.bg_fill = theme::BORDER;
+            ui.visuals_mut().selection.bg_fill = theme::PRIMARY;
+            ui.add(
+                egui::Slider::new(&mut pct, 30.0..=400.0)
+                    .show_value(false)
+                    .trailing_fill(true),
+            )
+            .on_hover_text("Thu phóng (Ctrl + cuộn chuột)");
+            if tool_small(ui, Icon::ZoomOut, "Thu nhỏ").clicked() {
+                pct -= 10.0;
+            }
+            self.zoom = (pct / 100.0).clamp(0.3, 4.0);
+        });
+    }
+
+    fn status_texts(&mut self, ui: &mut Ui, now: f64) {
+        let muted = |t: String| RichText::new(t).size(12.5).color(theme::MUTED_FG);
+        ui.label(muted(format!(
+            "Trang {} / {}",
+            self.caret_page + 1,
+            self.pages
+        )));
+        ui.label(muted("·".into()));
+        ui.label(muted(format!("{} từ", word_count(self.session.doc()))));
+        ui.label(muted("·".into()));
+        ui.label(muted("Tiếng Việt".into()));
+        if self.session.tracking() {
+            ui.label(muted("·".into()));
+            ui.label(
+                RichText::new("Đang theo dõi thay đổi")
+                    .size(12.5)
+                    .color(theme::DANGER_FG),
+            );
+        }
+        if self.agents.as_ref().is_some_and(Agents::is_on) {
+            ui.label(muted("·".into()));
+            ui.label(muted("Cổng agent đang bật".into()))
+                    .on_hover_text("Ứng dụng AI có mã truy cập đọc và đề xuất sửa được tài liệu này, sau khi bạn cho phép");
+        }
+        if self.painter_format.is_some() {
+            ui.label(muted("·".into()));
+            ui.label(
+                RichText::new("Sao định dạng: quét chọn chữ để áp (Esc để thôi)")
+                    .size(12.5)
+                    .color(theme::PRIMARY),
+            );
+        }
+        if let Some(n) = &self.note {
+            if now - n.at > 8.0 {
+                self.note = None;
+            } else {
+                ui.label(muted("·".into()));
+                let c = if n.error {
+                    theme::DANGER_FG
+                } else {
+                    theme::SAVED_FG
+                };
+                let text = RichText::new(&n.text).size(12.5).color(c);
+                ui.add(egui::Label::new(text).truncate());
+            }
+        }
     }
 
     // ---- find and replace

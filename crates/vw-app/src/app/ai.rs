@@ -200,6 +200,10 @@ impl VietWordApp {
         let Some(mut agents) = self.agents.take() else {
             return;
         };
+        let back = |e: &egui::Event| matches!(e, egui::Event::WindowFocused(true));
+        if ctx.input(|i| i.events.iter().any(back)) {
+            agents.come_to_front();
+        }
         let before = (self.opened, self.session.agent_log().len());
         let asked = agents.gate().question().map(|q| q.id);
         let served = agents.serve(&mut Desk { app: self });
@@ -845,7 +849,7 @@ impl VietWordApp {
         }
         if e.outcome != "ok" {
             text.push_str(" · ");
-            text.push_str(&agents::refusal_vi(&e.outcome));
+            text.push_str(agents::refusal_vi(&e.outcome));
         }
         let color = if e.outcome == "ok" {
             theme::FG
@@ -853,6 +857,9 @@ impl VietWordApp {
             theme::DANGER_FG
         };
         let mut tip = e.tool.clone();
+        if e.outcome != "ok" {
+            tip = format!("{tip} ({})", e.outcome);
+        }
         if !e.commands.is_empty() {
             let mut names: Vec<&str> = e.commands.iter().map(String::as_str).collect();
             names.dedup();
