@@ -173,11 +173,11 @@ fn an_installed_pack_is_there_next_time() {
     let dir = temp_dir();
     assert!(installed(&dir).is_empty());
     let first = install(&with("b.md", b"# B\n\nC"), &dir).expect("installed");
-    assert_eq!(installed(&dir), [first.clone()]);
+    assert_eq!(installed(&dir), std::slice::from_ref(&first));
     let newer = MANIFEST.replace("1.0", "2.0");
     let bytes = build(&[("pack.toml", &newer), ("a.md", THANKS)]).expect("a pack file");
     let second = install(&bytes, &dir).expect("installed");
-    assert_eq!(installed(&dir), [second.clone()]);
+    assert_eq!(installed(&dir), std::slice::from_ref(&second));
 
     // A pack of another publisher with the same name does not take its place.
     let other = MANIFEST.replace("Khoa CNTT", "Khoa Kinh tế");
