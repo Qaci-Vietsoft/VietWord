@@ -235,6 +235,54 @@ fn a_key_is_tried_then_only_its_end_shows() {
     }
 }
 
+/// Every file under a folder, as text.
+fn files_under(dir: &Path) -> Vec<(PathBuf, String)> {
+    let mut out = Vec::new();
+    for f in std::fs::read_dir(dir).expect("a folder").flatten() {
+        if f.path().is_dir() {
+            out.extend(files_under(&f.path()));
+        } else {
+            let bytes = std::fs::read(f.path()).expect("readable");
+            out.push((f.path(), String::from_utf8_lossy(&bytes).into_owned()));
+        }
+    }
+    out
+}
+
+// AIP-T3: after the key and the gate's token were used, neither is in the settings, the AI log
+// or the document.
+#[test]
+fn secrets_are_in_no_file_after_a_day_of_work() {
+    let server = Server::start(reply("- Ý chính"));
+    let desk = Desk::with_model(Kind::OpenAi, &server);
+    let file = desk.file(&[PLAIN]);
+    let mut w = desk.open(Some(&file));
+    let_in(&mut w, &desk);
+    w.click("Tóm tắt bài");
+    w.click("Cả tài liệu");
+    w.click("Đồng ý");
+    w.click("Gửi đi");
+    w.click("Chèn vào tài liệu");
+    w.key(egui::Key::S);
+    assert!(!w.app().session().is_dirty(), "saved");
+    drop(w);
+    assert_eq!(server.sent().len(), 1);
+
+    let token = desk.keys.get(KEY_ACCOUNT).expect("readable");
+    let token = token.expect("the gate was open").expose().to_owned();
+    let files = files_under(&desk.dir);
+    assert!(files.iter().any(|(_, text)| text.contains("Tóm tắt")));
+    let doc = vw_docx::read(&std::fs::read(&file).expect("the file")).expect("a docx");
+    let saved: Vec<&str> = doc.doc.paragraphs().map(|p| p.text()).collect();
+    assert!(saved.iter().any(|t| t.contains("Ý chính")), "{saved:?}");
+    for secret in [KEY, &token] {
+        for (path, text) in &files {
+            assert!(!text.contains(secret), "{}", path.display());
+        }
+        assert!(!saved.join("\n").contains(secret));
+    }
+}
+
 // WRD-F12.1, Scenario: Viết lại văn phong học thuật
 #[test]
 fn a_rewrite_goes_from_the_selection_to_the_document_and_back() {
