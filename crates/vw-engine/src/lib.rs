@@ -211,6 +211,7 @@ pub struct Session {
     group: Option<String>,
     user_name: String,
     log: Vec<LogEntry>,
+    version: u64,
 }
 
 impl Session {
@@ -224,6 +225,7 @@ impl Session {
             group: None,
             user_name: "Tác giả".into(),
             log: Vec::new(),
+            version: 0,
         }
     }
 
@@ -254,7 +256,7 @@ impl Session {
 
     /// A number that is another one after every change to the document, undo and redo too.
     pub fn version(&self) -> u64 {
-        0
+        self.version
     }
 
     /// Whether the document changed since it was opened.
@@ -277,6 +279,7 @@ impl Session {
                 let now = std::mem::replace(&mut self.doc, next);
                 self.undo.push(now);
                 self.dirty = true;
+                self.version += 1;
                 self.group = None;
                 true
             }
@@ -317,6 +320,7 @@ impl Session {
                 let now = std::mem::replace(&mut self.doc, previous);
                 self.redo.push(now);
                 self.dirty = true;
+                self.version += 1;
                 self.group = None;
                 true
             }
@@ -511,6 +515,7 @@ impl Session {
         }
         self.redo.clear();
         self.dirty = true;
+        self.version += 1;
         self.group = group.map(str::to_owned);
     }
 
