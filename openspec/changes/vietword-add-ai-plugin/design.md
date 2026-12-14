@@ -102,13 +102,36 @@ Mọi lời gọi qua `vs-ai-client`. VietWord chỉ khai báo tác vụ (tên, 
 | Lệnh nhạy cảm, kiểm tra `Origin`/`Host` của MCP | `craft-mcp-server` | Có, nếu thiếu |
 | Gói tác vụ | Crate `vs-*` dùng chung | Không |
 
+### D8. Bản cài đặt khác bản phác thảo ở đâu
+
+| Phần | Cách làm | Lý do |
+|---|---|---|
+| Bảng trợ lý | Nằm trong `vw-app` | `vs-ui` chưa có. Phần xử lý tách riêng ở `assistant.rs`, không dính giao diện, để chuyển sang dùng chung sau |
+| Gom ngữ cảnh, chữ ẩn, tác vụ | `vw-agent` | Agent bên ngoài và trợ lý cùng cần lọc chữ ẩn |
+| Cổng MCP | `vw-mcp`: cổng HTTP chỉ gắn vào địa chỉ của máy này, và `vietsoft-mcp` làm cầu nối stdio cho ứng dụng AI | Agent chỉ biết một lệnh để chạy; mã truy cập không nằm trong tệp cài đặt của ứng dụng AI |
+| Giao thức | Trả lời cả bản MCP 2026-07-28 và các bản cũ mở phiên bằng `initialize` | Ứng dụng AI cập nhật không cùng lúc |
+| Hỏi ý người dùng | Lời gọi của agent chờ tối đa 45 giây, rồi trả `needs_user_confirmation` để agent gọi lại | Phần lớn lần hỏi được trả lời ngay trong một lời gọi |
+| Nhiều cửa sổ | Agent vào cửa sổ người dùng dùng sau cùng | Một máy chỉ công bố một cổng |
+| Giá tiền | Người dùng nhập giá bằng đồng cho một triệu token | VietWord không biết giá hiện hành của nhà cung cấp |
+| Gói tác vụ | Đọc trong bộ nhớ, giữ nguyên một tệp, không giải nén ra đĩa | Không có đường cho tệp trong gói thoát ra thư mục khác |
+
+Điểm yếu đã biết:
+
+- Tên agent do ứng dụng tự khai. Giao diện nói rõ điều này; giới hạn số lô tính chung cho mọi tên.
+- VietWord bị tắt đột ngột thì số cổng cũ còn trong tệp `mcp-port`. Một chương trình khác trên cùng máy chiếm đúng cổng đó có thể nhận được mã truy cập từ cầu nối. Mở lại VietWord thì số cổng được ghi mới.
+- Phát hiện chữ ẩn chưa xét màu nền của đoạn và của ô bảng.
+
 ## License của phụ thuộc mới
 
-| Phụ thuộc | License | Ghi chú |
+Đã đọc license bằng `cargo metadata` cho cả cây phụ thuộc: không có GPL, LGPL hay AGPL bắt buộc.
+
+| Phụ thuộc | License | Dùng cho |
 |---|---|---|
-| `toml` (đọc `pack.toml`) | MIT hoặc Apache-2.0 [Cần kiểm chứng] | Kiểm tra với `standards/licences.md` |
-| `zip` (đọc gói) | MIT [Cần kiểm chứng] | Có thể đã có trong cây phụ thuộc của `craft-docx`; dùng lại nếu có |
-| Phụ thuộc của `vs-ai-client` (HTTP client, kho khóa hệ điều hành) | Ghi trong design của AI-T3 | Không thuộc change này |
+| `toml` 1.2 | MIT OR Apache-2.0 | Đọc `pack.toml` (`vs-task-pack`) |
+| `zip` 9.9 | MIT | Đọc gói tác vụ; đã dùng ở `vw-docx` |
+| `getrandom` 0.4 | MIT OR Apache-2.0 | Mã truy cập của cổng MCP (`vw-app`) |
+| `egui_kittest` 0.38 (chỉ để test) | MIT OR Apache-2.0 | Bấm thử cả cửa sổ qua tên nút, không cần màn hình |
+| Phụ thuộc của `vs-ai-client` | Xem [design của change nền tảng](../platform-update-ai-byok-mcp/design.md#license-của-phụ-thuộc-mới) | HTTP, kho khóa, đọc chính sách |
 | Mô hình AI | Không đóng gói | Người dùng tự tải qua Ollama hoặc LM Studio; VietSoft không phân phối lại mô hình (VS-AI-05 §5) |
 
 ## Hiệu năng trên máy chuẩn
@@ -120,6 +143,17 @@ Mọi lời gọi qua `vs-ai-client`. VietWord chỉ khai báo tác vụ (tên, 
 | Quét chữ ẩn tài liệu 80 trang | ≤ 500 ms, chạy luồng nền | Benchmark |
 | Gõ trong lúc kết quả AI đang stream | p95 ≤ 16 ms (PLT-NFR-02) | Công cụ đo độ trễ gõ |
 | RAM thêm khi bảng trợ lý mở | ≤ 50 MB, không tính mô hình trên máy (chạy trong tiến trình Ollama riêng) | Đo khi mở tài liệu 100 trang |
+
+Đo ngày 14/12/2026 trên máy của dev (Core Ultra 7 155H, 32 GB, Windows 11), bản release, báo cáo 81 trang. Máy này nhanh hơn máy chuẩn nên vẫn phải đo lại ở máy chuẩn. Lệnh đo: `cargo run --release -p vw-app --example ai_speed`. Thời gian một khung hình không gồm card đồ họa và màn hình.
+
+| Chỉ tiêu | Đo được |
+|---|---|
+| Mở bảng trợ lý | 9–14 ms |
+| Gom ngữ cảnh dàn ý | p95 1,1–1,3 ms |
+| Gom cả bài và quét chữ ẩn | p95 1,4–1,5 ms, nên không cần luồng nền |
+| Gõ một chữ khi chưa dùng AI | p95 1,7–3,4 ms |
+| Gõ một chữ khi AI đang trả lời | p95 1,9–2,3 ms |
+| RAM thêm | Chưa đo |
 
 ## Risks / Trade-offs
 
@@ -137,6 +171,6 @@ Không có dữ liệu cũ. Khi archive, liên kết "AI viết lại có gắn 
 |---|---|---|---|
 | AIP-Q1 | Ai mở change nền tảng sửa `platform-ai-gateway` theo ADR-0012, và khi nào? | BA + KhoaHLD | Trước Cổng 1 |
 | AIP-Q2 | Pháp chế: chuyển dữ liệu ra nước ngoài khi người dùng tự đưa khóa (PLT-LEG-05, AI-T2) ⚖️ | BA + pháp chế | S1 |
-| AIP-Q3 | Máy chủ MCP upstream đã có xác nhận lệnh nhạy cảm và kiểm tra `Origin`/`Host` chưa? | LamTHH | S1 |
+| AIP-Q3 | ~~Máy chủ MCP upstream đã có xác nhận lệnh nhạy cảm và kiểm tra `Origin`/`Host` chưa?~~ Không còn cần: VietWord tự viết cổng và có cả hai | LamTHH | Xong |
 | AIP-Q4 | Định dạng gói tác vụ có dùng chung cho 8 app không? Ai sở hữu? | BA, Tech Lead | Beta |
 | AIP-Q5 | Mô hình trên máy nào đủ tốt cho tóm tắt tiếng Việt (SPK-AI-02)? | anhpt140 | S2 |

@@ -39,14 +39,20 @@ Dùng bộ đếm token gần đúng theo từng họ mô hình; sai số chấp
 | Bảng trợ lý AI | `vs-ui` |
 | Tài liệu cho agent | `docs/agent/<app>.vi.md`, `.en.md` trong từng repo app |
 
+### D7. Ollama dùng giao thức riêng
+
+D1 tính phủ Ollama bằng OpenAI-compatible. Địa chỉ đó cắt bớt văn bản dài mà không báo, vì không nhận độ dài ngữ cảnh theo từng yêu cầu. `vs-ai-client` vì vậy có thêm bộ chuyển đổi thứ ba cho `/api/chat` của Ollama.
+
 ## License của phụ thuộc mới
 
 | Phụ thuộc | License | Ghi chú |
 |---|---|---|
-| `reqwest` | MIT/Apache-2.0 | HTTP tới nhà cung cấp |
-| `keyring` | MIT/Apache-2.0 | |
-| `regex` | MIT/Apache-2.0 | PII trên máy |
-| SDK MCP cho Rust (`rmcp`) | MIT | Kiểm tra lại license phiên bản chốt |
+| `ureq` 3.6, dùng `native-tls` | MIT OR Apache-2.0 | HTTP tới nhà cung cấp, chứng chỉ của hệ điều hành. Thay `reqwest` vì không cần async. Trên Linux kéo theo `openssl` (Apache-2.0) |
+| `keyring` 4.2 | MIT OR Apache-2.0 | Windows Credential Manager, macOS Keychain, Secret Service |
+| `windows-registry` 0.101 | MIT OR Apache-2.0 | Đọc chính sách tổ chức trên Windows |
+| `proptest` (chỉ để test) | MIT OR Apache-2.0 | Test che dữ liệu cá nhân |
+
+Không dùng `regex` (che PII bằng mã tự viết, xét theo chữ số chứ không theo cách viết) và `rmcp` (cổng MCP cần ít phương thức, tự viết trong `vw-mcp`).
 
 ## Hiệu năng trên máy chuẩn (i5 thế hệ 10, 8 GB RAM)
 
@@ -56,6 +62,8 @@ Dùng bộ đếm token gần đúng theo từng họ mô hình; sai số chấp
 | Ước tính token cho 50.000 ký tự | ≤ 50 ms |
 | Độ trễ cổng MCP thêm vào mỗi lệnh | ≤ 30 ms (p95) |
 | RAM của `vs-mcp` khi chạy nền | ≤ 40 MB |
+
+Đo ngày 14/12/2026 trên máy của dev (Core Ultra 7 155H), chưa phải máy chuẩn: che PII 10.000 ký tự p95 5,3–8,5 ms; ước tính token cho 50.000 ký tự p95 dưới 0,1 ms. Độ trễ cổng và RAM chưa đo.
 
 ## Risks / Trade-offs
 

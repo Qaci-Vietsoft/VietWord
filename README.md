@@ -42,8 +42,21 @@ Các thẻ của bản hiện tại:
 | Tham chiếu | Mục lục từ Đề mục 1–3 có số trang và cập nhật, chú thích cuối trang (Ctrl+Alt+F), chú thích hình và bảng tự đánh số |
 | Xem lại | Đếm từ, bình luận (Ctrl+Alt+M) và ngăn bình luận, theo dõi thay đổi (Ctrl+Shift+E) với tên tác giả, chấp nhận hoặc từ chối ở đoạn hay cả tài liệu |
 | Xem | Ngăn điều hướng theo đề mục, ký tự ẩn, ngăn bình luận, thu phóng, vừa một trang, vừa bề rộng |
+| AI | Viết lại theo 4 giọng văn, tóm tắt, lập dàn ý, hỏi trợ lý, tác vụ mẫu; kết nối mô hình trên máy (Ollama, LM Studio) hoặc khóa API của mình; cho ứng dụng AI bên ngoài làm việc qua MCP, có duyệt và hoàn tác |
 
 Mọi thứ trên được lưu vào .docx và đọc lại được. Chưa có: ô gộp, bảng lồng, chữ bao quanh ảnh, kéo để đổi cỡ ảnh, hướng trang và đầu trang riêng cho từng phần, tham chiếu chéo, kiểm tra chính tả, in và xuất PDF.
+
+### AI và agent
+
+AI tắt sẵn. Cách kết nối, dữ liệu nào được gửi đi và cách duyệt thay đổi của agent: [huong-dan-ai.md](docs/vietsoft/03-ung-dung/vietword/huong-dan-ai.md).
+
+Ứng dụng AI bên ngoài nối tới VietWord qua tệp chạy `vietsoft-mcp`, phải nằm cùng thư mục với `vietword.exe`:
+
+```powershell
+cargo build --release --workspace
+```
+
+Không cần cửa sổ: `vietsoft-mcp --root "D:\bao-cao"` cho agent làm việc trên các tệp .docx trong một thư mục.
 
 ## Quy trình
 

@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | WRD-TDD |
-| Phiên bản | 0.2 |
-| Ngày | 10/12/2026 |
+| Phiên bản | 0.5 |
+| Ngày | 14/12/2026 |
 | PIC | LamTHH |
 | Người duyệt | Tech Lead |
 | Trạng thái | Đang làm; mô tả đúng mã trên nhánh `main` của repo VietWord |
@@ -28,13 +28,15 @@ Tầng dưới không phụ thuộc tầng trên. Crate `vw-*` là của VietWor
 | Tầng | Crate | Việc | Trạng thái |
 |---|---|---|---|
 | L0 | `vs-text-vi` | Gấp dấu để tìm (`fold`, `find`), thứ tự chữ cái tiếng Việt (`collate`), 134 chữ cái có dấu | Có |
-| L1 | `vw-doc` | Mô hình tài liệu: đoạn, bảng, ảnh, ID khối, kiểu đoạn, run định dạng chữ, liên kết, thuộc tính đoạn, thiết lập trang, đầu/chân trang, bình luận, chú thích cuối trang, thay đổi được theo dõi | Có; chưa có ô gộp, bảng lồng, phần (section) |
-| L2 | `vw-docx` | Đọc/ghi .docx, giữ `w14:paraId`, giữ nguyên phần chưa hiểu | Có một phần: đoạn, kiểu, ID, định dạng chữ, thuộc tính đoạn, danh sách, bảng, ảnh inline PNG/JPEG, khổ giấy và lề, đầu/chân trang và số trang, liên kết, `w:ins`/`w:del`, bình luận, chú thích cuối trang, mục lục (`TOC`/`PAGEREF`), chú thích hình (`SEQ`); chưa giữ nguyên phần chưa hiểu |
+| L1 | `vw-doc` | Mô hình tài liệu: đoạn, bảng, ảnh, ID khối, kiểu đoạn, run định dạng chữ, liên kết, thuộc tính đoạn, thiết lập trang, đầu/chân trang, bình luận, chú thích cuối trang, thay đổi được theo dõi, nhãn chữ do AI tạo | Có; chưa có ô gộp, bảng lồng, phần (section) |
+| L2 | `vw-docx` | Đọc/ghi .docx, giữ `w14:paraId`, giữ nguyên phần chưa hiểu | Có một phần: đoạn, kiểu, ID, định dạng chữ, thuộc tính đoạn, danh sách, bảng, ảnh inline PNG/JPEG, khổ giấy và lề, đầu/chân trang và số trang, liên kết, `w:ins`/`w:del`, bình luận, chú thích cuối trang, mục lục (`TOC`/`PAGEREF`), chú thích hình (`SEQ`), thay đổi định dạng và thuộc tính đoạn, nhãn AI; chưa giữ nguyên phần chưa hiểu |
 | L2 | `vw-layout` | Ngắt dòng, ngắt trang, số trang, hộp bao | Chưa |
 | L3 | `vw-engine` | `Session`, lệnh có schema tham số, lô nguyên tử, chạy thử, hoàn tác, nhật ký agent | Có |
-| L4 | `vw-agent` | Dàn ý, đọc có giới hạn và con trỏ, tìm, lọc chữ ẩn | Có |
-| L5 | `vw-mcp`, `vw-cli` | Máy chủ MCP qua stdio; dòng lệnh | Chưa |
-| L6 | `vw-app` | Cửa sổ eframe/egui theo design system VietSoft: 7 thẻ ribbon, trang theo khổ giấy, tìm/thay, ngăn điều hướng và bình luận | Có: Tệp, Trang chủ, Chèn, Bố cục, Tham chiếu, Xem lại, Xem; chưa in, xuất PDF |
+| L4 | `vw-agent` | Dàn ý, đọc có giới hạn và con trỏ, tìm, lọc chữ ẩn, kiểm tra tài liệu, hướng dẫn cho agent, câu lệnh của trợ lý (viết lại, tóm tắt, dàn ý) | Có |
+| L5 | `vw-mcp`, `vw-cli` | Cổng MCP cho agent bên ngoài, tệp chạy `vietsoft-mcp`; dòng lệnh | `vw-mcp` có; `vw-cli` chưa |
+| L6 | `vw-app` | Cửa sổ eframe/egui theo design system VietSoft: 8 thẻ ribbon, trang theo khổ giấy, tìm/thay, ngăn điều hướng và bình luận, bảng trợ lý AI, bảng hoạt động của agent | Có: Tệp, Trang chủ, Chèn, Bố cục, Tham chiếu, Xem lại, Xem, AI; chưa in, xuất PDF |
+| Chung | `vs-ai-client` | Một cửa tới mô hình AI: nhà cung cấp, kho khóa, chính sách tổ chức, đồng ý, che dữ liệu cá nhân, trần chi phí, nhật ký | Có |
+| Chung | `vs-task-pack` | Đọc, kiểm tra và cài gói tác vụ mẫu | Có |
 
 ## 3. Mô hình tài liệu (`vw-doc`)
 
@@ -48,6 +50,7 @@ Tầng dưới không phụ thuộc tầng trên. Crate `vw-*` là của VietWor
 - **Lệnh** khai báo id, mô tả tiếng Việt và tiếng Anh, schema tham số, `batchable`. Tham số sai tên được gợi ý ("Có phải 'style'?"). Lệnh hiện có: `para.set_style`, `text.insert` (kèm `format`), `text.delete`, `text.format` (kèm `link`), `para.split`, `para.merge_next`, `para.set_props` (kèm ngắt trang, giãn đoạn), `para.delete`, `page.setup`, `page.header_footer`, `table.*`, `image.insert`, `image.resize`, `toc.insert`, `toc.update`, `caption.insert`, `note.*`, `comment.add`, `comment.delete`, `review.accept`, `review.reject`, `agent.session.reject`, `agent.session.accept`. Lệnh chưa ghi được thành thay đổi được theo dõi (cấu trúc bảng, ảnh, trang) thì từ chối agent; người dùng vẫn chạy được, không theo dõi.
 - **Nguồn gốc:** `Origin::User` hoặc `Origin::Agent { name, session }`. Thay đổi của agent luôn được theo dõi; của người dùng chỉ khi họ bật theo dõi.
 - **Lô lệnh:** chạy trên bản sao; lỗi ở lệnh nào thì không áp dụng gì và báo chỉ số lệnh; thành công thì là một bước hoàn tác. `dry_run` trả danh sách thay đổi mà tài liệu không đổi.
+- **Số phiên bản:** `Session::version()` đổi sau mỗi thay đổi, kể cả hoàn tác, để giao diện biết kết quả dàn trang còn khớp với tài liệu không.
 - **Hoàn tác, làm lại:** chụp cả tài liệu trước mỗi bước; `run_grouped` gộp các phím gõ liền nhau thành một bước. Đơn giản và đúng; chi phí với tài liệu 300 trang đo ở task 6.3 của change agent-ready.
 - **Nhật ký agent:** nằm trong `Session` (đóng tài liệu là mất), tối đa 1.000 mục, chỉ có thời gian, tên agent, phiên, công cụ, lệnh, ID đối tượng, kết quả; không có chữ của tài liệu.
 
@@ -58,6 +61,25 @@ Tầng dưới không phụ thuộc tầng trên. Crate `vw-*` là của VietWor
 - **Phông:** Be Vietnam Pro đóng gói (OFL); Times New Roman, Arial, Calibri, Cambria, Tahoma, Verdana, Segoe UI lấy từ máy nếu có. Phông tài liệu không có trên máy thì hiện bằng Times New Roman hoặc Be Vietnam Pro.
 - **Gõ tiếng Việt:** nhận chữ từ bàn phím và từ bộ gõ (IME: chữ đang soạn và chữ chốt). Đã thử gõ có dấu qua SendKeys của Windows; ma trận Unikey/EVKey chưa chạy.
 - **Lệch so với mockup:** dùng thanh tiêu đề của hệ điều hành (chưa làm thanh tiêu đề 40px riêng); ribbon hai hàng thay cho thanh công cụ một hàng để đủ chỗ các nút cơ bản (câu hỏi Q4, Q6 gửi viện).
+
+## 4b. AI
+
+Hai đường vào, cùng đi qua lệnh của `vw-engine`:
+
+```mermaid
+flowchart LR
+    N[Người dùng] --> TL[Bảng trợ lý<br/>vw-app] --> AG[Câu lệnh, lọc chữ ẩn<br/>vw-agent] --> AC[vs-ai-client<br/>chính sách, đồng ý, che dữ liệu] --> MH[Mô hình trên máy<br/>hoặc nhà cung cấp]
+    UD[Ứng dụng AI bên ngoài] --> CN[vietsoft-mcp<br/>cầu nối stdio] --> CG[Cổng<br/>vw-mcp] --> EN[vw-engine]
+    TL -- khi người dùng chấp nhận --> EN
+    CG -- tệp ngoài thư mục --> N
+```
+
+- **Trợ lý trong app:** câu trả lời chờ trong bảng, tài liệu chỉ đổi khi người dùng bấm chấp nhận. Chữ đưa vào mang nhãn AI và tên mô hình, nhãn được ghi vào .docx. Tài liệu đổi trong lúc chờ thì đề xuất cũ bị từ chối, không ghi đè.
+- **Agent bên ngoài:** chỉ tạo được thay đổi chờ duyệt. Duyệt, từ chối và chia sẻ không nằm trong danh sách công cụ.
+- **Cổng:** tắt sẵn, chỉ gắn vào địa chỉ của máy này, cần mã truy cập nằm trong kho khóa của hệ điều hành, từ chối yêu cầu có `Origin`. Tối đa 100 lệnh một lô, 30 lô một phút.
+- **Luồng chạy:** gọi mô hình ở luồng riêng. Lời gọi của agent đến từ luồng của cổng và được làm trong khung hình kế tiếp của cửa sổ, nên không có hai nơi cùng sửa tài liệu.
+
+Chi tiết và lý do: [design của change AI](../../../../openspec/changes/vietword-add-ai-plugin/design.md). Cách dùng: [huong-dan-ai.md](huong-dan-ai.md).
 
 ## 5. Tiếng Việt
 
@@ -75,9 +97,9 @@ Tầng dưới không phụ thuộc tầng trên. Crate `vw-*` là của VietWor
 ## 7. Làm tiếp, theo thứ tự
 
 1. `vw-docx`: đã đọc/ghi được đoạn văn, kiểu, `w14:paraId`; còn giữ nguyên XML chưa hiểu, định dạng chữ, bảng; corpus tệp thật (task 1.3, 2.1 change agent-ready).
-2. `vw-mcp`: máy chủ MCP qua stdio với các công cụ ở design D3 của change agent-ready.
-3. `vw-layout`: số trang, tràn lề, để có `word.document.check` (WRD-F14.5).
-4. `vw-app`: pane "Hoạt động của agent"; ô gộp, chữ bao quanh ảnh, kéo đổi cỡ ảnh, phần (section) với hướng trang và đầu trang riêng; tham chiếu chéo; xuất PDF, in.
+2. AI: thử với ứng dụng AI thật và nhà cung cấp trả tiền, đo trên máy chuẩn, đo báo nhầm chữ ẩn trên corpus; bộ tác vụ agent (WRD-NFR-08).
+3. `vw-layout`: số trang và tràn lề khớp với Word, thay phần dàn trang tạm mà `word.document.check` đang dùng (WRD-F14.5).
+4. `vw-app`: ô gộp, chữ bao quanh ảnh, kéo đổi cỡ ảnh, phần (section) với hướng trang và đầu trang riêng; tham chiếu chéo; xuất PDF, in.
 5. Các change soạn thảo (`vietword-add-core-authoring`…) theo thứ tự PO chốt sau khi ước lượng lại.
 
 ## 8. Rủi ro còn mở
@@ -98,3 +120,4 @@ Tầng dưới không phụ thuộc tầng trên. Crate `vw-*` là của VietWor
 | 10/12/2026 | 0.2 | Viết lại theo ADR-0013: kiến trúc tự phát triển, các tầng `vs-*`/`vw-*`, trạng thái mã |
 | 10/12/2026 | 0.3 | Định dạng chữ và đoạn trong `vw-doc`/`vw-docx`, lệnh sửa mới, làm lại; mục 4a giao diện `vw-app` |
 | 11/12/2026 | 0.4 | Bảng, ảnh, trang, đầu/chân trang, liên kết, bình luận, chú thích, mục lục, xóa có theo dõi; thẻ Chèn, Bố cục, Tham chiếu, Xem lại |
+| 14/12/2026 | 0.5 | AI: `vs-ai-client`, `vs-task-pack`, `vw-mcp`, thẻ AI, nhãn AI; mục 4b |

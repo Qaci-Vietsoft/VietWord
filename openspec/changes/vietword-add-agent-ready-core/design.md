@@ -182,6 +182,8 @@ Máy chuẩn: i5 thế hệ 10, RAM 8 GB, GPU tích hợp.
 | `word.document.check` 80 trang, không gồm chính tả | ≤ 2 giây (đề xuất) | Benchmark CI |
 | Độ trễ gõ khi agent đang đọc | p95 ≤ 16 ms (PLT-NFR-02) | Công cụ đo độ trễ gõ |
 
+Đo ngày 14/12/2026 trên máy của dev (Core Ultra 7 155H), chưa phải máy chuẩn, bằng `cargo run --release -p vw-app --example ai_speed`: dàn ý 300 trang p95 0,15 ms; đọc 8.000 ký tự p95 0,16 ms; tìm không dấu 300 trang p95 35 ms; kiểm tra 80 trang p95 0,08 ms. Độ trễ gõ khi agent đang đọc chưa đo riêng.
+
 ## Risks / Trade-offs
 
 - Theo dõi thay đổi bắt buộc làm tài liệu có nhiều thay đổi chờ duyệt. Chấp nhận, vì người dùng cần kiểm soát agent. Có thêm lệnh "Chấp nhận mọi thay đổi của phiên agent".
