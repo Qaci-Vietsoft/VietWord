@@ -1,5 +1,6 @@
-//! How long the assistant's work takes on an 80-page report, for PLT-NFR-02 and the table in
-//! openspec/changes/vietword-add-ai-plugin/design.md:
+//! How long the assistant's work takes on an 80-page report and an agent's reads on a 300-page
+//! one, for PLT-NFR-02 and the tables in the design.md of openspec/changes/vietword-add-ai-plugin
+//! and vietword-add-agent-ready-core:
 //!
 //! ```text
 //! cargo run --release -p vw-app --example ai_speed
@@ -18,8 +19,9 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use vs_ai_client::{Ai, KeyStore, Kind, MemoryKeys, Policy, Provider};
+use vs_ai_client::{Ai, KeyStore, Kind, MemoryKeys, Policy, Provider, Shield, estimate_tokens};
 use vw_agent::assist::{Scope, Task, prompt};
+use vw_agent::{ReadRequest, SearchRequest, check, outline, read, search};
 use vw_app::app::{Setup, VietWordApp};
 use vw_app::assistant::Assistant;
 use vw_doc::Document;
@@ -31,19 +33,48 @@ const LETTERS: usize = 200;
 type Failure = Box<dyn Error>;
 
 fn main() -> Result<(), Failure> {
-    let doc = report();
+    let doc = report(32);
     let words: usize = doc
         .paragraphs()
         .map(|p| p.text().split_whitespace().count())
         .sum();
     println!("Tài liệu: {} đoạn, {words} từ", doc.paragraphs().count());
 
-    let outline = || prompt(&doc, &Task::Outline, &Scope::Document, "");
-    println!("Gom ngữ cảnh dàn ý        {}", times(20, outline));
+    let headings = || prompt(&doc, &Task::Outline, &Scope::Document, "");
+    println!("Gom ngữ cảnh dàn ý        {}", times(20, headings));
     let all = || prompt(&doc, &Task::Summarize, &Scope::Document, "");
     println!("Gom cả bài, quét chữ ẩn   {}", times(20, all));
     let hidden = all().map_err(|e| e.message_vi())?.hidden.len();
     println!("  (thấy {hidden} đoạn có chữ ẩn)");
+
+    let contact = "Liên hệ: 0987 654 321, an.nguyen@example.edu.vn, CCCD 001203004567. ";
+    let text: String = contact.chars().cycle().take(10_000).collect();
+    let mask = || Shield::default().mask(&text);
+    println!("Che dữ liệu, 10.000 ký tự {}", times(20, mask));
+    let text: String = SENTENCE.chars().cycle().take(50_000).collect();
+    let estimate = || estimate_tokens(&text);
+    println!("Ước tính token, 50.000    {}", times(20, estimate));
+
+    let long = report(120);
+    println!("300 trang: {} đoạn", long.paragraphs().count());
+    println!("Agent đọc dàn ý           {}", times(20, || outline(&long)));
+    let start = ReadRequest::default();
+    println!(
+        "Agent đọc 8.000 ký tự     {}",
+        times(20, || read(&long, &start))
+    );
+    let query = SearchRequest {
+        query: "thoi gian cho".to_owned(),
+        ..SearchRequest::default()
+    };
+    println!(
+        "Agent tìm không dấu       {}",
+        times(20, || search(&long, &query))
+    );
+    println!(
+        "Agent kiểm tra 80 trang   {}",
+        times(20, || check(&doc, &[], None))
+    );
 
     let dir = std::env::temp_dir().join(format!("vietword-ai-speed-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
@@ -161,11 +192,11 @@ fn summary(mut spent: Vec<Duration>) -> String {
     )
 }
 
-/// 5 chapters, 32 sections, about 80 pages; one sentence in every twentieth paragraph is white.
-fn report() -> Document {
+/// A chapter every 7 sections; 32 sections are about 80 pages. One sentence in every twentieth paragraph is white.
+fn report(sections: usize) -> Document {
     let mut doc = Document::with_seed(80);
     let mut n = 0;
-    for section in 0..32 {
+    for section in 0..sections {
         if section % 7 == 0 {
             let chapter = section / 7 + 1;
             doc.push_paragraph(&format!("Chương {chapter}. Khảo sát"), Some("Heading1"));
