@@ -629,3 +629,47 @@ fn a_paragraph_that_did_not_change_still_gets_its_new_number() {
     w.key(egui::Key::Z);
     assert!(w.painted().contains(&"Hình 1. Mạng thư viện".to_owned()));
 }
+
+// PLT-NFR-A11Y: every control in the tabs and dialogs has a name a screen reader can say (the
+// harness fails on one without), and Ctrl+Alt+F is not taken for Ctrl+F.
+#[test]
+fn every_tab_and_dialog_names_its_controls() {
+    let desk = Desk::new();
+    let mut w = desk.open(Some(&desk.file(&["Tiếng Việt có dấu."])));
+    for tab in [
+        "Trang chủ",
+        "Chèn",
+        "Bố cục",
+        "Tham chiếu",
+        "Xem lại",
+        "Xem",
+        "AI",
+    ] {
+        w.click(tab);
+    }
+    let alt = egui::Modifiers::COMMAND | egui::Modifiers::ALT;
+    let dialogs = [
+        (
+            egui::Modifiers::COMMAND,
+            egui::Key::K,
+            ["Địa chỉ", "Chữ hiển thị"],
+        ),
+        (alt, egui::Key::M, ["Bình luận mới", "Hủy"]),
+        (alt, egui::Key::F, ["Chú thích cuối trang", "Hủy"]),
+        (egui::Modifiers::COMMAND, egui::Key::H, ["Tìm", "Thay bằng"]),
+    ];
+    for (with, key, names) in dialogs {
+        w.0.key_press_modifiers(with, key);
+        w.0.run_ok();
+        for name in names {
+            assert!(w.has(name), "{name}");
+        }
+        w.0.key_press(egui::Key::Escape);
+        w.0.run_ok();
+    }
+    w.click("Chèn");
+    w.click("Đầu trang");
+    for name in ["Chân trang", "Số trang", "Canh số trang"] {
+        assert!(w.has(name), "{name}");
+    }
+}
