@@ -2301,6 +2301,11 @@ impl VietWordApp {
                         .color(theme::DANGER_FG),
                 );
             }
+            if self.agents.as_ref().is_some_and(Agents::is_on) {
+                ui.label(muted("·".into()));
+                ui.label(muted("Cổng agent đang bật".into()))
+                    .on_hover_text("Ứng dụng AI có mã truy cập đọc và đề xuất sửa được tài liệu này, sau khi bạn cho phép");
+            }
             if self.painter_format.is_some() {
                 ui.label(muted("·".into()));
                 ui.label(

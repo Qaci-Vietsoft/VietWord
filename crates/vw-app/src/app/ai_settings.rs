@@ -7,7 +7,7 @@ use std::time::Duration;
 use eframe::egui::{self, Id, Margin, RichText, Stroke, Ui, vec2};
 use vs_ai_client::{Allowed, Kind, Price, Provider, Secret, Status, group as thousands};
 
-use super::ai::{OFF_BY_POLICY, muted, primary, primary_if};
+use super::ai::{OFF_BY_POLICY, bold, modal, muted, primary, primary_if};
 use super::{VietWordApp, theme};
 use crate::agents::{bridge, setup_text};
 
@@ -73,7 +73,7 @@ fn danger(ui: &mut Ui, text: &str) {
 
 fn section(ui: &mut Ui, title: &str) {
     ui.add_space(8.0);
-    ui.label(RichText::new(title).strong().color(theme::HEADING));
+    ui.label(bold(title));
 }
 
 fn mono(ui: &mut Ui, text: &str) {
@@ -122,9 +122,7 @@ impl VietWordApp {
             return;
         };
         let mut close = false;
-        egui::Modal::new(Id::unique("ai-settings")).show(ctx, |ui| {
-            ui.set_width(740.0);
-            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        modal(ctx, "ai-settings", 760.0, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("Cài đặt AI");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -194,21 +192,25 @@ impl VietWordApp {
         }
         self.connected(ui, st, &status);
         section(ui, "Kết nối mô hình");
+        let way = |ui: &mut Ui, on: bool, text: &str| {
+            let button = egui::Button::new(text).selected(on);
+            ui.add(button.min_size(vec2(160.0, 34.0)).frame_when_inactive(true))
+        };
         ui.horizontal_wrapped(|ui| {
-            let key = ui.selectable_label(st.way == Some(Way::Key), "Khóa API của bạn");
+            let key = way(ui, st.way == Some(Way::Key), "Khóa API của bạn");
             if key.clicked() {
                 st.way = Some(Way::Key);
                 st.message = None;
                 self.assistant.forget_found();
             }
-            let local = ui.selectable_label(st.way == Some(Way::Local), "Mô hình trên máy");
+            let local = way(ui, st.way == Some(Way::Local), "Mô hình trên máy");
             if local.clicked() {
                 st.way = Some(Way::Local);
                 st.message = None;
                 st.url.clear();
                 self.assistant.find_local();
             }
-            if ui.selectable_label(false, "Agent bên ngoài").clicked() {
+            if way(ui, false, "Agent bên ngoài").clicked() {
                 st.tab = Tab::Agents;
             }
         });
@@ -456,11 +458,7 @@ impl VietWordApp {
             }
             Some(Ok(checked)) => checked,
         };
-        ui.label(
-            RichText::new("Kết nối thành công")
-                .strong()
-                .color(theme::SAVED_FG),
-        );
+        ui.label(bold("Kết nối thành công").color(theme::SAVED_FG));
         if checked.models.is_empty() {
             ui.label(match checked.provider.kind {
                 Kind::Ollama => "Ollama đang chạy nhưng chưa có mô hình nào. Tải một mô hình, ví dụ gõ trong cửa sổ lệnh: ollama pull qwen2.5:7b",
@@ -477,6 +475,9 @@ impl VietWordApp {
             let name = ui.label(muted("Lọc theo tên"));
             ui.add(egui::TextEdit::singleline(&mut st.filter).desired_width(320.0))
                 .labelled_by(name.id);
+        }
+        if let [only] = checked.models.as_slice() {
+            st.model.clone_from(&only.id);
         }
         let wanted = st.filter.trim().to_lowercase();
         let shown = checked.models.iter();
@@ -657,7 +658,7 @@ impl VietWordApp {
                 } else {
                     ago(a.last_seen.elapsed())
                 };
-                ui.label(RichText::new(&a.name).strong());
+                ui.label(bold(&a.name));
                 ui.label(muted(format!(
                     "kết nối {}, gọi lần cuối {state}",
                     ago(a.first_seen.elapsed())
@@ -737,7 +738,7 @@ impl VietWordApp {
         for pack in self.assistant.packs() {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new(&pack.name).strong());
+                ui.label(bold(&pack.name));
                 ui.label(muted(format!("{} · bản {}", pack.publisher, pack.version)));
                 if !self.assistant.is_ours(pack) && ui.small_button("Gỡ").clicked() {
                     remove = Some(pack.clone());

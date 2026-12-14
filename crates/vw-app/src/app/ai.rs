@@ -84,10 +84,30 @@ pub(super) struct Panes {
     /// Which hidden place to jump to next.
     next_hidden: usize,
     focus_request: bool,
+    /// A request just started: bring its card into view.
+    show_card: bool,
 }
 
 pub(super) fn muted(text: impl Into<String>) -> RichText {
     RichText::new(text).size(12.5).color(theme::MUTED_FG)
+}
+
+pub(super) fn bold(text: impl Into<String>) -> RichText {
+    RichText::new(text)
+        .family(theme::bold_ui())
+        .color(theme::HEADING)
+}
+
+/// A dialog over everything, with the same room around it as the save prompt.
+pub(super) fn modal(ctx: &egui::Context, id: &str, width: f32, add: impl FnOnce(&mut Ui)) {
+    let frame = egui::Frame::popup(&ctx.global_style()).inner_margin(Margin::same(20));
+    egui::Modal::new(Id::unique(id))
+        .frame(frame)
+        .show(ctx, |ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            add(ui);
+        });
 }
 
 pub(super) fn primary(ui: &mut Ui, text: &str) -> bool {
@@ -116,7 +136,9 @@ fn boxed<R>(ui: &mut Ui, fill: Color32, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 /// Text to read and copy, not to change.
 fn passage(ui: &mut Ui, text: &str) {
-    ui.add(egui::Label::new(RichText::new(text).size(13.5)).wrap());
+    // Columns justify their content; a proposal reads better with a ragged edge.
+    let text = RichText::new(text).size(13.5);
+    ui.add(egui::Label::new(text).wrap().halign(egui::Align::LEFT));
 }
 
 /// The Heading 1 the paragraph is under.
@@ -242,6 +264,7 @@ impl VietWordApp {
             _ => self.editor.sel.head.para,
         };
         self.panes.next_hidden = 0;
+        self.panes.show_card = true;
         self.assistant.ask(
             doc,
             Ask {
@@ -494,7 +517,7 @@ impl VietWordApp {
                         "Cổng: tắt"
                     };
                     big(ui, Icon::Plug, label, true)
-                        .on_hover_text("Cho ứng dụng AI như Claude Desktop điều khiển VietWord")
+                        .on_hover_text("Cho một ứng dụng AI có hỗ trợ MCP điều khiển VietWord")
                         .clicked()
                         .then(|| out.push(Act::Settings(SettingsTab::Agents)));
                 });
@@ -569,6 +592,15 @@ impl VietWordApp {
             let text = format!("{} · {place}", model.id);
             ui.add(egui::Label::new(muted(text)).truncate());
         });
+        // What to do with the proposal stays in sight, however long the proposal is.
+        if let Some(card) = self.assistant.card() {
+            egui::Panel::bottom("assistant-foot")
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(egui::Frame::new().inner_margin(Margin::symmetric(0, 8)))
+                .show(ui, |ui| card_foot(ui, card, &mut out));
+        }
+        let show_card = std::mem::take(&mut self.panes.show_card);
         egui::ScrollArea::vertical()
             .id_salt("assistant-scroll")
             .auto_shrink(false)
@@ -578,7 +610,12 @@ impl VietWordApp {
                     ui.add_space(6.0);
                     let outgoing = self.assistant.outgoing();
                     let hidden = self.panes.next_hidden;
-                    card_view(ui, card, outgoing.as_deref(), hidden, &mut out, acts);
+                    let view = ui.scope(|ui| {
+                        card_view(ui, card, outgoing.as_deref(), hidden, &mut out, acts);
+                    });
+                    if show_card {
+                        view.response.scroll_to_me(Some(egui::Align::TOP));
+                    }
                 }
                 ui.add_space(8.0);
                 ui.label(muted(
@@ -594,11 +631,7 @@ impl VietWordApp {
     fn assistant_off(&mut self, ui: &mut Ui, status: &Status, out: &mut Vec<Act>) {
         ui.add_space(12.0);
         if *status == Status::OffByPolicy {
-            ui.label(
-                RichText::new(format!("{OFF_BY_POLICY}."))
-                    .strong()
-                    .color(theme::HEADING),
-            );
+            ui.label(bold(format!("{OFF_BY_POLICY}.")));
             ui.label(muted("Mọi tính năng soạn thảo khác vẫn dùng được."));
             return;
         }
@@ -608,12 +641,7 @@ impl VietWordApp {
         } else {
             "Chưa chọn được mô hình"
         };
-        ui.label(
-            RichText::new(title)
-                .strong()
-                .size(15.0)
-                .color(theme::HEADING),
-        );
+        ui.label(bold(title).size(15.0));
         ui.label(muted(
             "Kết nối một mô hình để viết lại, tóm tắt và tạo dàn ý ngay trong VietWord. Khi chưa kết nối, VietWord không gửi gì đi.",
         ));
@@ -626,7 +654,7 @@ impl VietWordApp {
         }
         ui.add_space(10.0);
         ui.label(muted(
-            "Hoặc để một ứng dụng AI bạn đang dùng, như Claude Desktop, tự làm việc trong VietWord.",
+            "Hoặc để một ứng dụng AI bạn đang dùng, có hỗ trợ MCP, tự làm việc trong VietWord.",
         ));
         if ui.button("Kết nối agent bên ngoài…").clicked() {
             out.push(Act::Settings(SettingsTab::Agents));
@@ -658,7 +686,7 @@ impl VietWordApp {
         ui.add_space(6.0);
         if let Some((name, about)) = self.panes.task.clone() {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(&name).strong().size(13.0));
+                ui.label(bold(&name).size(13.0));
                 if tool_small(ui, Icon::Close, "Bỏ tác vụ này").clicked() {
                     self.panes.task = None;
                     self.panes.request.clear();
@@ -770,7 +798,7 @@ impl VietWordApp {
                 }
                 for (session, agent) in sessions {
                     boxed(ui, theme::CARD, |ui| {
-                        ui.label(RichText::new(agent).strong().color(theme::HEADING));
+                        ui.label(bold(agent));
                         let n = waiting.get(&session).copied().unwrap_or(0);
                         if n > 0 {
                             ui.label(muted(format!("{n} thay đổi đang chờ bạn duyệt")));
@@ -857,9 +885,7 @@ impl VietWordApp {
     pub(super) fn ai_modals(&mut self, ctx: &egui::Context) {
         if let Some(provider) = self.assistant.consent().cloned() {
             let mut answer = None;
-            egui::Modal::new(Id::unique("ai-consent")).show(ctx, |ui| {
-                ui.set_width(460.0);
-                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            modal(ctx, "ai-consent", 460.0, |ui| {
                 ui.heading("Gửi nội dung ra ngoài máy?");
                 ui.add_space(4.0);
                 ui.label("Đây là lần đầu bạn gửi nội dung tới nhà cung cấp này. Phần văn bản của yêu cầu sẽ đi thẳng từ máy bạn tới họ.");
@@ -881,8 +907,8 @@ impl VietWordApp {
                 if let Some(url) = provider.kind.terms_url() {
                     ui.hyperlink_to("Đọc điều khoản của nhà cung cấp", url);
                 }
-                let mask = self.assistant.ai().settings().mask
-                    || self.assistant.ai().policy().force_mask;
+                let mask =
+                    self.assistant.ai().settings().mask || self.assistant.ai().policy().force_mask;
                 ui.label(muted(if mask {
                     "CCCD, số điện thoại, email, mã số thuế và số tài khoản được che trên máy trước khi gửi."
                 } else {
@@ -911,9 +937,7 @@ impl VietWordApp {
             return;
         };
         let mut answer = None;
-        egui::Modal::new(Id::unique("agent-question")).show(ctx, |ui| {
-            ui.set_width(480.0);
-            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        modal(ctx, "agent-question", 480.0, |ui| {
             ui.heading("Agent xin phép");
             ui.add_space(4.0);
             ui.add(egui::Label::new(question.text_vi()).wrap());
@@ -946,7 +970,7 @@ fn is_edit(e: &LogEntry) -> bool {
 fn pane_head(ui: &mut Ui, title: &str, close: Act, out: &mut Vec<Act>) {
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        ui.label(RichText::new(title).strong().color(theme::HEADING));
+        ui.label(bold(title));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if tool_small(ui, Icon::Close, "Đóng bảng").clicked() {
                 out.push(close);
@@ -973,7 +997,7 @@ fn card_view(
             hidden_warning(ui, card, next_hidden, acts);
         }
         match &card.stage {
-            Stage::Ready => ready_view(ui, card, outgoing, out),
+            Stage::Ready => ready_view(ui, card, outgoing),
             Stage::Failed(why) => failed_view(ui, card, why, out),
             Stage::Working | Stage::Done(_) | Stage::Placed => {
                 let (from, to) = ("Bản gốc", "Đề xuất");
@@ -993,8 +1017,6 @@ fn card_view(
                     ui.label(muted(to));
                     passage(ui, &card.text);
                 }
-                ui.add_space(4.0);
-                end_view(ui, card, out);
             }
         }
     });
@@ -1003,8 +1025,7 @@ fn card_view(
 fn hidden_warning(ui: &mut Ui, card: &Card, next: usize, acts: &mut Vec<Action>) {
     boxed(ui, theme::UNSAVED_BG, |ui| {
         ui.label(
-            RichText::new("Tài liệu có nội dung ẩn")
-                .strong()
+            bold("Tài liệu có nội dung ẩn")
                 .size(13.0)
                 .color(theme::UNSAVED_FG),
         );
@@ -1024,7 +1045,7 @@ fn hidden_warning(ui: &mut Ui, card: &Card, next: usize, acts: &mut Vec<Action>)
     });
 }
 
-fn ready_view(ui: &mut Ui, card: &Card, outgoing: Option<&str>, out: &mut Vec<Act>) {
+fn ready_view(ui: &mut Ui, card: &Card, outgoing: Option<&str>) {
     if let Some(e) = card.estimate {
         ui.label(format!(
             "Khoảng {} token gửi đi, {} token trả về",
@@ -1052,14 +1073,6 @@ fn ready_view(ui: &mut Ui, card: &Card, outgoing: Option<&str>, out: &mut Vec<Ac
                     .show(ui, |ui| passage(ui, text));
             });
     }
-    ui.horizontal(|ui| {
-        if primary(ui, "Gửi đi") {
-            out.push(Act::Send);
-        }
-        if ui.button("Hủy").clicked() {
-            out.push(Act::Discard);
-        }
-    });
 }
 
 fn failed_view(ui: &mut Ui, card: &Card, why: &str, out: &mut Vec<Act>) {
@@ -1073,22 +1086,36 @@ fn failed_view(ui: &mut Ui, card: &Card, why: &str, out: &mut Vec<Act>) {
             }
         }
     }
-    ui.horizontal_wrapped(|ui| {
-        if ui.button("Thử lại").clicked() {
-            out.push(Act::Again);
-        }
-        if ui.button("Cài đặt AI…").clicked() {
-            out.push(Act::Settings(SettingsTab::Model));
-        }
-        if ui.button("Bỏ").clicked() {
-            out.push(Act::Discard);
-        }
-    });
 }
 
-/// What can be done with a proposal, complete or not.
-fn end_view(ui: &mut Ui, card: &Card, out: &mut Vec<Act>) {
+/// What can be done with a request, however far it is.
+fn card_foot(ui: &mut Ui, card: &Card, out: &mut Vec<Act>) {
     let stop = match card.stage {
+        Stage::Ready => {
+            ui.horizontal(|ui| {
+                if primary(ui, "Gửi đi") {
+                    out.push(Act::Send);
+                }
+                if ui.button("Hủy").clicked() {
+                    out.push(Act::Discard);
+                }
+            });
+            return;
+        }
+        Stage::Failed(_) => {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Thử lại").clicked() {
+                    out.push(Act::Again);
+                }
+                if ui.button("Cài đặt AI…").clicked() {
+                    out.push(Act::Settings(SettingsTab::Model));
+                }
+                if ui.button("Bỏ").clicked() {
+                    out.push(Act::Discard);
+                }
+            });
+            return;
+        }
         Stage::Working => {
             ui.horizontal(|ui| {
                 ui.spinner();
@@ -1104,7 +1131,7 @@ fn end_view(ui: &mut Ui, card: &Card, out: &mut Vec<Act>) {
             return;
         }
         Stage::Done(stop) => stop,
-        _ => {
+        Stage::Placed => {
             ui.label(
                 RichText::new(
                     "Đã đưa vào tài liệu, có nhãn \u{201c}do AI tạo\u{201d}. Ctrl+Z để hoàn tác.",
