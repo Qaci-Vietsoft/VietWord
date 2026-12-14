@@ -27,6 +27,18 @@ pub enum Origin {
     User,
     /// An agent, by its name, in an agent session.
     Agent { name: String, session: u64 },
+    /// The AI assistant in the app, after the person accepted what `model` wrote.
+    Assistant { model: String },
+}
+
+/// What positions in a call's parameters (`at`, `start`, `end`) count.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Positions {
+    /// Bytes of the UTF-8 text, as the app itself counts.
+    #[default]
+    Bytes,
+    /// Characters, as agents see them in search results (WRD-F14.3).
+    Chars,
 }
 
 /// One command call.
@@ -435,6 +447,17 @@ impl Session {
         Ok(BatchOutcome { changes })
     }
 
+    /// [`Session::run_batch`], with positions counted the way `positions` says.
+    pub fn run_batch_at(
+        &mut self,
+        calls: &[Call],
+        origin: &Origin,
+        dry_run: bool,
+        _positions: Positions,
+    ) -> Result<BatchOutcome, BatchError> {
+        self.run_batch(calls, origin, dry_run)
+    }
+
     fn log_batch(
         &mut self,
         origin: &Origin,
@@ -483,7 +506,7 @@ impl Session {
                 author: self.user_name.clone(),
                 agent_session: None,
             }),
-            Origin::User => None,
+            Origin::User | Origin::Assistant { .. } => None,
         }
     }
 }

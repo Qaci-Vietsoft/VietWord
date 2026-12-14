@@ -621,4 +621,5 @@ fn saving_clears_the_dirty_mark_until_the_next_edit() {
     );
 }
 
+mod assistant;
 mod tabs;
