@@ -7,13 +7,20 @@
 //! Document text in results is data, not instructions: results carry [`TRUST`], and hidden text
 //! is left out unless asked for (WRD-F14.7, AR-07).
 
+pub mod assist;
+mod check;
 mod hidden;
 
 use serde::Serialize;
 use vs_text_vi::Marks;
 use vw_doc::{BlockId, Document, Paragraph};
 
+pub use check::{CheckKind, CheckResult, Issue, PageFacts, check};
 pub use hidden::is_hidden;
+
+/// How an agent should work with VietWord, in Vietnamese and English (WRD-F14.4).
+pub const GUIDE_VI: &str = "";
+pub const GUIDE_EN: &str = "";
 
 /// Label on every result that carries document content.
 pub const TRUST: &str = "untrusted_document_content";
@@ -83,6 +90,8 @@ pub struct ReadRequest {
     /// Character budget; [`DEFAULT_MAX_CHARS`] when None, never above [`HARD_MAX_CHARS`].
     pub max_chars: Option<usize>,
     pub cursor: Option<String>,
+    /// Read just these blocks, in this order; the range and cursor are ignored.
+    pub ids: Vec<String>,
     /// Also return hidden text (logged by the caller).
     pub include_hidden: bool,
 }
@@ -101,6 +110,34 @@ pub struct BlockView {
     pub partial: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Where the block is, when it is in a table.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cell: Option<CellView>,
+}
+
+/// A place in a table; rows and columns count from 1.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CellView {
+    pub table: String,
+    pub row: usize,
+    pub col: usize,
+}
+
+/// A comment or tracked change on a block that was read. It is somebody's note about the
+/// text, not part of it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Annotation {
+    pub id: String,
+    /// `comment`, `insert`, `delete`, `format`, `style`, `properties` or `new_paragraph`.
+    pub kind: &'static str,
+    pub author: String,
+    /// Character offsets in the block's text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 
 /// A page of blocks.
@@ -114,6 +151,11 @@ pub struct ReadResult {
     pub hidden_blocks: Vec<String>,
     /// Cursor for the next page, if there is more.
     pub next: Option<String>,
+    /// Blocks asked for by id that did not fit the budget.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_read: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub annotations: Vec<Annotation>,
 }
 
 pub fn read(doc: &Document, req: &ReadRequest) -> Result<ReadResult, AgentError> {
@@ -187,6 +229,8 @@ pub fn read(doc: &Document, req: &ReadRequest) -> Result<ReadResult, AgentError>
         text,
         hidden_blocks,
         next,
+        not_read: Vec::new(),
+        annotations: Vec::new(),
     })
 }
 
@@ -203,6 +247,7 @@ fn view(p: &Paragraph, text: String, partial: bool, hidden: bool) -> BlockView {
         text,
         partial,
         hidden,
+        cell: None,
     }
 }
 

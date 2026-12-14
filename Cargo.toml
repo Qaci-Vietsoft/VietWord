@@ -16,6 +16,7 @@ quick-xml = "0.42"
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "x11"] }
 rfd = "0.18"
 arboard = { version = "3.7", default-features = false }
+vw-agent = { path = "crates/vw-agent" }
 vw-engine = { path = "crates/vw-engine" }
 vw-docx = { path = "crates/vw-docx" }
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

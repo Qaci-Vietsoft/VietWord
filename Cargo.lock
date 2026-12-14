@@ -3397,6 +3397,7 @@ dependencies = [
  "serde_json",
  "vs-text-vi",
  "vw-doc",
+ "vw-engine",
 ]
 
 [[package]]
