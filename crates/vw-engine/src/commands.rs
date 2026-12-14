@@ -94,12 +94,13 @@ fn core() -> Vec<CommandInfo> {
         },
         CommandInfo {
             id: "para.insert",
-            description_vi: "Chèn một đoạn mới sau đoạn đích, có chữ `text` và kiểu `style` (ví dụ Heading1).",
-            description_en: "Insert a new paragraph after the target, with `text` and a `style` (for example Heading1).",
+            description_vi: "Chèn một đoạn mới sau đoạn đích, có chữ `text`, kiểu `style` (ví dụ Heading1) và danh sách `list` (bullet, number).",
+            description_en: "Insert a new paragraph after the target, with `text`, a `style` (for example Heading1) and a `list` (bullet, number).",
             params: vec![
                 param("target", ParamKind::Target, true),
                 param("text", ParamKind::String, true),
                 param("style", ParamKind::OptionalString, false),
+                param("list", ParamKind::OptionalString, false),
             ],
             batchable: true,
         },
@@ -282,6 +283,9 @@ pub(crate) fn execute(
                 ..TextFormat::default()
             };
             doc.insert_text_with(new, 0, text, format)?;
+            let mut props = ParaProps::default();
+            apply_props(&mut props, p)?;
+            doc.set_props(new, props)?;
             if let Some(t) = track {
                 let inserted = RevisionKind::Insert {
                     start: 0,

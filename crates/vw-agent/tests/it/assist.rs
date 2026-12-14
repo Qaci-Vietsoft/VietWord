@@ -153,7 +153,7 @@ fn an_outline_from_content_sends_headings_and_first_sentences_only() {
     assert!(!p.user.contains("thứ hai") && !p.user.contains("Đoạn sau nữa"));
     let topic = "ứng dụng quản lý thư viện";
     let p = prompt(&doc, &Task::Outline, &Scope::None, topic).expect("a topic is enough");
-    assert!(p.user.contains(topic) && !p.user.contains("Chương 1"));
+    assert!(p.user.contains(topic) && !p.user.contains("Câu đầu tiên."));
 }
 
 #[test]
@@ -329,5 +329,7 @@ fn a_summary_is_inserted_after_the_paragraph_the_person_is_in() {
     s.run_batch(&calls, &assistant(), false).expect("applies");
     let seen: Vec<String> = texts(&s).into_iter().map(|(t, _)| t).collect();
     assert_eq!(seen, ["Mở đầu.", "Ý một", "Ý hai", "Kết."]);
+    let bullets = s.doc().paragraphs().filter(|p| p.props().list.is_some());
+    assert_eq!(bullets.count(), 2);
     assert_eq!(assist::clean("  "), "");
 }

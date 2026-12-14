@@ -11,16 +11,21 @@ pub mod assist;
 mod check;
 mod hidden;
 
+use std::borrow::Cow;
+use std::ops::Range;
+
 use serde::Serialize;
 use vs_text_vi::Marks;
-use vw_doc::{BlockId, Document, Paragraph};
+use vw_doc::{BlockId, Document, Paragraph, RevisionKind};
+
+use crate::hidden::hidden_ranges;
 
 pub use check::{CheckKind, CheckResult, Issue, PageFacts, check};
 pub use hidden::is_hidden;
 
 /// How an agent should work with VietWord, in Vietnamese and English (WRD-F14.4).
-pub const GUIDE_VI: &str = "";
-pub const GUIDE_EN: &str = "";
+pub const GUIDE_VI: &str = include_str!("guide.vi.md");
+pub const GUIDE_EN: &str = include_str!("guide.en.md");
 
 /// Label on every result that carries document content.
 pub const TRUST: &str = "untrusted_document_content";
@@ -68,16 +73,42 @@ pub struct Outline {
 pub fn outline(doc: &Document) -> Outline {
     let headings = doc
         .paragraphs()
-        .filter(|p| !is_hidden(p.format()))
         .filter_map(|p| {
-            Some(Heading {
+            let level = p.heading_level()?;
+            let hidden = hidden_ranges(p);
+            (!covers(&hidden, p)).then(|| Heading {
                 id: reference(p.id()),
-                level: p.heading_level()?,
-                text: p.text().to_owned(),
+                level,
+                text: covered(p, &hidden).into_owned(),
             })
         })
         .collect();
     Outline { headings }
+}
+
+/// What stands in for each character of a hidden stretch inside visible text, so positions in
+/// what an agent reads are positions in the document.
+const COVER: &str = "█";
+
+/// Whether the whole text of a paragraph is hidden.
+fn covers(hidden: &[Range<usize>], p: &Paragraph) -> bool {
+    matches!(hidden, [r] if *r == (0..p.text().len()))
+}
+
+/// The text with hidden stretches covered.
+fn covered<'a>(p: &'a Paragraph, hidden: &[Range<usize>]) -> Cow<'a, str> {
+    if hidden.is_empty() {
+        return Cow::Borrowed(p.text());
+    }
+    let mut out = String::new();
+    let mut at = 0;
+    for r in hidden {
+        out.push_str(&p.text()[at..r.start]);
+        out.push_str(&COVER.repeat(p.text()[r.clone()].chars().count()));
+        at = r.end;
+    }
+    out.push_str(&p.text()[at..]);
+    Cow::Owned(out)
 }
 
 /// What to read. With a `cursor`, `from` is ignored.
@@ -185,41 +216,81 @@ pub fn read(doc: &Document, req: &ReadRequest) -> Result<ReadResult, AgentError>
         .unwrap_or(DEFAULT_MAX_CHARS)
         .clamp(1, HARD_MAX_CHARS);
 
+    let asked: Vec<BlockId> = req
+        .ids
+        .iter()
+        .map(|r| parse_ref(r))
+        .collect::<Result<_, _>>()?;
+    let paras: Vec<&Paragraph> = if asked.is_empty() {
+        doc.paragraphs()
+            .skip(start)
+            .take(end.saturating_sub(start))
+            .collect()
+    } else {
+        offset = 0;
+        asked
+            .iter()
+            .map(|id| doc.paragraph(*id).map_err(AgentError::Doc))
+            .collect::<Result<_, _>>()?
+    };
+
     let mut blocks = Vec::new();
     let mut hidden_blocks = Vec::new();
+    let mut annotations = Vec::new();
     let mut used = 0;
     let mut next = None;
-    for p in doc.paragraphs().skip(start).take(end.saturating_sub(start)) {
-        let hidden = is_hidden(p.format());
-        if hidden && !req.include_hidden {
+    let mut not_read = Vec::new();
+    for (k, p) in paras.iter().enumerate() {
+        let hidden = hidden_ranges(p);
+        let all_hidden = covers(&hidden, p);
+        if !hidden.is_empty() && !req.include_hidden {
             hidden_blocks.push(reference(p.id()));
-            offset = 0;
-            continue;
+            if all_hidden {
+                offset = 0;
+                continue;
+            }
         }
-        let rest = chars_from(p.text(), offset);
+        let text = if req.include_hidden {
+            Cow::Borrowed(p.text())
+        } else {
+            covered(p, &hidden)
+        };
+        let rest = chars_from(&text, offset);
         let n = rest.chars().count();
         if used + n <= budget {
             used += n;
-            blocks.push(view(p, rest.to_owned(), offset > 0, hidden));
+            blocks.push(view(doc, p, rest.to_owned(), offset > 0, all_hidden));
+            annotate(doc, p, &mut annotations);
             offset = 0;
             continue;
         }
-        if blocks.is_empty() {
+        let stop = if blocks.is_empty() {
             // A block longer than the whole budget: return its first part.
             let take = budget - used;
             let part: String = rest.chars().take(take).collect();
-            blocks.push(view(p, part, true, hidden));
-            next = Some(ReadCursor::new(p.id(), offset + take, to).encode());
+            blocks.push(view(doc, p, part, true, all_hidden));
+            annotate(doc, p, &mut annotations);
+            offset + take
         } else {
-            next = Some(ReadCursor::new(p.id(), offset, to).encode());
+            offset
+        };
+        if asked.is_empty() {
+            next = Some(ReadCursor::new(p.id(), stop, to).encode());
+        } else {
+            // With a block cut short, the rest of it is still to read.
+            not_read = paras[k..].iter().map(|p| reference(p.id())).collect();
         }
         break;
     }
     let text = blocks
         .iter()
-        .map(|b| match b.level {
-            Some(l) => format!("[{}] {} {}", b.id, "#".repeat(usize::from(l)), b.text),
-            None => format!("[{}] {}", b.id, b.text),
+        .map(|b| match (b.level, &b.cell) {
+            (Some(l), _) => format!("[{}] {} {}", b.id, "#".repeat(usize::from(l)), b.text),
+            (None, Some(c)) => format!(
+                "[{}] ({} hàng {} cột {}) {}",
+                b.id, c.table, c.row, c.col, b.text
+            ),
+            (None, None) => format!("[{}] {}", b.id, b.text),
         })
         .collect::<Vec<_>>()
         .join("\n");
@@ -229,12 +300,44 @@ pub fn read(doc: &Document, req: &ReadRequest) -> Result<ReadResult, AgentError>
         text,
         hidden_blocks,
         next,
-        not_read: Vec::new(),
-        annotations: Vec::new(),
+        not_read,
+        annotations,
     })
 }
 
-fn view(p: &Paragraph, text: String, partial: bool, hidden: bool) -> BlockView {
+/// The comments and tracked changes on a block.
+fn annotate(doc: &Document, p: &Paragraph, out: &mut Vec<Annotation>) {
+    let chars = |byte: usize| p.text().get(..byte).map(|s| s.chars().count());
+    let comments = doc.comments().iter().filter(|c| c.para == p.id());
+    out.extend(comments.map(|c| Annotation {
+        id: reference(p.id()),
+        kind: "comment",
+        author: c.author.clone(),
+        start: chars(c.start),
+        end: chars(c.end),
+        text: Some(c.text.clone()),
+    }));
+    out.extend(p.revisions().iter().map(|r| {
+        let range = r.kind.range();
+        Annotation {
+            id: reference(p.id()),
+            kind: match r.kind {
+                RevisionKind::Insert { .. } => "insert",
+                RevisionKind::Delete { .. } => "delete",
+                RevisionKind::Format { .. } => "format",
+                RevisionKind::Style { .. } => "style",
+                RevisionKind::Props { .. } => "properties",
+                RevisionKind::Created => "new_paragraph",
+            },
+            author: r.author.clone(),
+            start: range.as_ref().and_then(|r| chars(r.start)),
+            end: range.as_ref().and_then(|r| chars(r.end)),
+            text: None,
+        }
+    }));
+}
+
+fn view(doc: &Document, p: &Paragraph, text: String, partial: bool, hidden: bool) -> BlockView {
     let level = p.heading_level();
     BlockView {
         id: reference(p.id()),
@@ -247,7 +350,11 @@ fn view(p: &Paragraph, text: String, partial: bool, hidden: bool) -> BlockView {
         text,
         partial,
         hidden,
-        cell: None,
+        cell: doc.cell_of(p.id()).map(|(t, r, c)| CellView {
+            table: format!("t:{t}"),
+            row: r + 1,
+            col: c + 1,
+        }),
     }
 }
 
@@ -361,8 +468,14 @@ pub fn search(doc: &Document, req: &SearchRequest) -> Result<SearchResult, Agent
     let mut total = 0;
     let mut hits = Vec::new();
     let mut heading: Option<&str> = None;
-    for p in doc.paragraphs().filter(|p| !is_hidden(p.format())) {
-        let text = p.text();
+    let seen: Vec<(&Paragraph, Cow<'_, str>)> = doc
+        .paragraphs()
+        .map(|p| (p, hidden_ranges(p)))
+        .filter(|(p, hidden)| !covers(hidden, p) || p.text().is_empty())
+        .map(|(p, hidden)| (p, covered(p, &hidden)))
+        .collect();
+    for (p, text) in &seen {
+        let text: &str = text;
         for range in vs_text_vi::find(text, &req.query, marks) {
             if total >= skip && hits.len() < limit {
                 let start = text[..range.start].chars().count();
