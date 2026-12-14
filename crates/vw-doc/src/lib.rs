@@ -122,7 +122,7 @@ impl fmt::Display for DocError {
 impl std::error::Error for DocError {}
 
 /// A tracked change on a paragraph, shown for review and accepted or rejected later.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Revision {
     pub kind: RevisionKind,
     /// Who made it: the person's name, or "AI (<agent>)" for an agent.
@@ -132,7 +132,7 @@ pub struct Revision {
 }
 
 /// What a tracked change did.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum RevisionKind {
     /// The paragraph style changed from `old` (None: the default style).
     Style { old: Option<String> },
@@ -140,6 +140,16 @@ pub enum RevisionKind {
     Insert { start: usize, end: usize },
     /// Text at this byte range is marked for deletion: it stays until the change is accepted.
     Delete { start: usize, end: usize },
+    /// The character format of this byte range changed; `old` covers the range.
+    Format {
+        start: usize,
+        end: usize,
+        old: Vec<Run>,
+    },
+    /// The paragraph properties (alignment, list, spacing…) changed from `old`.
+    Props { old: ParaProps },
+    /// The whole paragraph is new.
+    Created,
 }
 
 impl RevisionKind {
@@ -148,7 +158,7 @@ impl RevisionKind {
             RevisionKind::Insert { start, end } | RevisionKind::Delete { start, end } => {
                 Some((start, end))
             }
-            RevisionKind::Style { .. } => None,
+            _ => None,
         }
     }
 
@@ -158,7 +168,7 @@ impl RevisionKind {
             RevisionKind::Insert { start, end } | RevisionKind::Delete { start, end } => {
                 Some(*start..*end)
             }
-            RevisionKind::Style { .. } => None,
+            _ => None,
         }
     }
 }
@@ -194,6 +204,9 @@ pub struct TextFormat {
     pub highlight: Option<[u8; 3]>,
     /// The address this text links to (a web address or `mailto:`).
     pub link: Option<String>,
+    /// The AI model or agent that wrote this text, for the "do AI tạo" label (PLT-LEG-20).
+    /// Not a format a command can set: the engine puts it on text an AI wrote.
+    pub ai: Option<String>,
 }
 
 /// A stretch of a paragraph's text with one format; `len` is in bytes.
@@ -359,6 +372,13 @@ impl Paragraph {
                 (start..at, &r.format)
             })
             .collect()
+    }
+    /// The runs of bytes `range` (on character boundaries), cut at its ends.
+    pub fn runs_in(&self, range: Range<usize>) -> Vec<Run> {
+        let mut runs = self.runs.clone();
+        let a = split_runs(&mut runs, range.start);
+        let b = split_runs(&mut runs, range.end);
+        runs.get(a..b).map(<[Run]>::to_vec).unwrap_or_default()
     }
     /// The format text typed at byte `at` gets: the character before's, else the first
     /// character's, else the paragraph's.
@@ -1083,7 +1103,10 @@ impl Document {
                 n += 1;
                 match r.kind {
                     RevisionKind::Style { old } => p.style = old,
-                    RevisionKind::Delete { .. } => {}
+                    RevisionKind::Delete { .. }
+                    | RevisionKind::Format { .. }
+                    | RevisionKind::Props { .. }
+                    | RevisionKind::Created => {}
                     RevisionKind::Insert { start, end } => {
                         let whole = start <= end
                             && p.text.is_char_boundary(start)
