@@ -3973,10 +3973,14 @@ dependencies = [
  "image",
  "rfd",
  "serde_json",
+ "vs-ai-client",
+ "vs-task-pack",
  "vs-text-vi",
+ "vw-agent",
  "vw-doc",
  "vw-docx",
  "vw-engine",
+ "vw-mcp",
 ]
 
 [[package]]
