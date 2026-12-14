@@ -630,7 +630,7 @@ fn a_paragraph_that_did_not_change_still_gets_its_new_number() {
     assert!(w.painted().contains(&"Hình 1. Mạng thư viện".to_owned()));
 }
 
-// PLT-NFR-A11Y: every control in the tabs and dialogs has a name a screen reader can say (the
+// PLT-NFR-41: every control in the tabs and dialogs has a name a screen reader can say (the
 // harness fails on one without), and Ctrl+Alt+F is not taken for Ctrl+F.
 #[test]
 fn every_tab_and_dialog_names_its_controls() {

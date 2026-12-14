@@ -820,6 +820,8 @@ impl VietWordApp {
         let page_focused = ctx.memory(|m| m.focused().is_none_or(|id| id == self.page.id));
         // Most specific first: extra Shift and Alt are ignored when matching.
         let table: Vec<(Modifiers, Key, Action, bool)> = vec![
+            (ca, Key::F, Action::Footnote, true),
+            (ca, Key::M, Action::Comment, true),
             (cs, Key::S, Action::SaveAs, false),
             (cmd, Key::S, Action::Save, false),
             (cmd, Key::O, Action::Open, false),
@@ -857,8 +859,6 @@ impl VietWordApp {
             (cmd, Key::Num5, Action::Spacing(1.5), true),
             (cmd, Key::Num2, Action::Spacing(2.0), true),
             (cmd, Key::K, Action::Link, true),
-            (ca, Key::F, Action::Footnote, true),
-            (ca, Key::M, Action::Comment, true),
             (cs, Key::E, Action::Tracking, true),
         ];
         let mut fired = Vec::new();
@@ -1348,7 +1348,7 @@ impl VietWordApp {
                     if let Some(img) = &in_image {
                         ui.vertical(|ui| {
                             ui.add_space(6.0);
-                            ui.label(RichText::new("Rộng ảnh").size(12.0));
+                            let name = ui.label(RichText::new("Rộng ảnh").size(12.0)).id;
                             let mut w = img.width_pt;
                             let r = ui.add(
                                 egui::DragValue::new(&mut w)
@@ -1356,6 +1356,7 @@ impl VietWordApp {
                                     .speed(1.0)
                                     .suffix(" pt"),
                             );
+                            let r = r.labelled_by(name);
                             if r.changed() {
                                 acts.push(Action::ImageWidth(w));
                             }
@@ -1531,7 +1532,7 @@ impl VietWordApp {
                     .num_columns(2)
                     .spacing(vec2(6.0, 4.0))
                     .show(ui, |ui| {
-                        ui.label(RichText::new("Trước").size(12.5));
+                        let name = ui.label(RichText::new("Trước").size(12.5)).id;
                         let mut before = props.space_before.unwrap_or(0.0);
                         if ui
                             .add(
@@ -1540,13 +1541,14 @@ impl VietWordApp {
                                     .speed(1.0)
                                     .suffix(" pt"),
                             )
+                            .labelled_by(name)
                             .on_hover_text("Khoảng cách trước đoạn")
                             .changed()
                         {
                             acts.push(Action::ParaSpacing(Some(before), None));
                         }
                         ui.end_row();
-                        ui.label(RichText::new("Sau").size(12.5));
+                        let name = ui.label(RichText::new("Sau").size(12.5)).id;
                         let mut after = props.space_after.unwrap_or(6.0);
                         if ui
                             .add(
@@ -1555,6 +1557,7 @@ impl VietWordApp {
                                     .speed(1.0)
                                     .suffix(" pt"),
                             )
+                            .labelled_by(name)
                             .on_hover_text("Khoảng cách sau đoạn")
                             .changed()
                         {
@@ -1801,9 +1804,10 @@ impl VietWordApp {
                     );
                     ui.vertical(|ui| {
                         ui.add_space(6.0);
-                        ui.label(RichText::new("Tên tác giả").size(12.0));
+                        let name = ui.label(RichText::new("Tên tác giả").size(12.0)).id;
                         name_changed = ui
                             .add(egui::TextEdit::singleline(&mut self.user_name).desired_width(110.0))
+                            .labelled_by(name)
                             .changed();
                     });
                 });
@@ -2031,27 +2035,30 @@ impl VietWordApp {
             match &mut d {
                 Dialog::Table { rows, cols } => {
                     egui::Grid::new("dlg-table").num_columns(2).show(ui, |ui| {
-                        ui.label("Số cột");
-                        ui.add(egui::DragValue::new(cols).range(1..=63));
+                        let name = ui.label("Số cột").id;
+                        ui.add(egui::DragValue::new(cols).range(1..=63))
+                            .labelled_by(name);
                         ui.end_row();
-                        ui.label("Số hàng");
-                        ui.add(egui::DragValue::new(rows).range(1..=500));
+                        let name = ui.label("Số hàng").id;
+                        ui.add(egui::DragValue::new(rows).range(1..=500))
+                            .labelled_by(name);
                         ui.end_row();
                     });
                 }
                 Dialog::Link { url, text } => {
                     egui::Grid::new("dlg-link").num_columns(2).show(ui, |ui| {
-                        ui.label("Địa chỉ");
-                        first_field =
-                            Some(ui.add(egui::TextEdit::singleline(url).desired_width(320.0)));
+                        let name = ui.label("Địa chỉ").id;
+                        let field = egui::TextEdit::singleline(url).desired_width(320.0);
+                        first_field = Some(ui.add(field).labelled_by(name));
                         ui.end_row();
-                        ui.label("Chữ hiển thị");
+                        let name = ui.label("Chữ hiển thị").id;
                         ui.add_enabled(
                             sel_empty,
                             egui::TextEdit::singleline(text)
                                 .desired_width(320.0)
                                 .hint_text("Để trống: hiện địa chỉ"),
-                        );
+                        )
+                        .labelled_by(name);
                         ui.end_row();
                     });
                     ui.label(
@@ -2069,20 +2076,17 @@ impl VietWordApp {
                     align,
                     first,
                 } => {
-                    ui.label("Đầu trang");
-                    first_field = Some(ui.add(
-                        egui::TextEdit::multiline(header)
+                    let two_lines = |text| {
+                        egui::TextEdit::multiline(text)
                             .desired_rows(2)
-                            .desired_width(400.0),
-                    ));
-                    ui.label("Chân trang");
-                    ui.add(
-                        egui::TextEdit::multiline(footer)
-                            .desired_rows(2)
-                            .desired_width(400.0),
-                    );
+                            .desired_width(400.0)
+                    };
+                    let name = ui.label("Đầu trang").id;
+                    first_field = Some(ui.add(two_lines(header)).labelled_by(name));
+                    let name = ui.label("Chân trang").id;
+                    ui.add(two_lines(footer)).labelled_by(name);
                     ui.horizontal(|ui| {
-                        ui.label("Số trang");
+                        let name = ui.label("Số trang").id;
                         egui::ComboBox::from_id_salt("dlg-numbers")
                             .selected_text(match numbers {
                                 NumberPlace::None => "Không đánh số",
@@ -2093,7 +2097,10 @@ impl VietWordApp {
                                 ui.selectable_value(numbers, NumberPlace::None, "Không đánh số");
                                 ui.selectable_value(numbers, NumberPlace::Header, "Ở đầu trang");
                                 ui.selectable_value(numbers, NumberPlace::Footer, "Ở chân trang");
-                            });
+                            })
+                            .response
+                            .labelled_by(name);
+                        let name = ui.label("Canh số trang").id;
                         egui::ComboBox::from_id_salt("dlg-align")
                             .selected_text(match align {
                                 ParaAlign::Left => "Trái",
@@ -2104,7 +2111,9 @@ impl VietWordApp {
                                 ui.selectable_value(align, ParaAlign::Left, "Trái");
                                 ui.selectable_value(align, ParaAlign::Center, "Giữa");
                                 ui.selectable_value(align, ParaAlign::Right, "Phải");
-                            });
+                            })
+                            .response
+                            .labelled_by(name);
                     });
                     ui.checkbox(first, "Đánh số cả trang đầu");
                     ui.label(
@@ -2117,14 +2126,15 @@ impl VietWordApp {
                 }
                 Dialog::Margins(m) => {
                     egui::Grid::new("dlg-margins").num_columns(4).show(ui, |ui| {
-                        for (k, name) in ["Trên", "Dưới", "Trái", "Phải"].iter().enumerate() {
-                            ui.label(*name);
+                        for (k, side) in ["Trên", "Dưới", "Trái", "Phải"].iter().enumerate() {
+                            let name = ui.label(*side).id;
                             ui.add(
                                 egui::DragValue::new(&mut m[k])
                                     .range(0.0..=200.0)
                                     .speed(0.5)
                                     .suffix(" mm"),
-                            );
+                            )
+                            .labelled_by(name);
                             if k % 2 == 1 {
                                 ui.end_row();
                             }
@@ -2132,20 +2142,18 @@ impl VietWordApp {
                     });
                 }
                 Dialog::Note(text) => {
-                    ui.label("Nội dung chú thích (ghi nguồn, giải thích thêm)");
-                    first_field = Some(ui.add(
-                        egui::TextEdit::multiline(text)
-                            .desired_rows(3)
-                            .desired_width(400.0),
-                    ));
+                    let name = ui.label("Nội dung chú thích (ghi nguồn, giải thích thêm)").id;
+                    let field = egui::TextEdit::multiline(text)
+                        .desired_rows(3)
+                        .desired_width(400.0);
+                    first_field = Some(ui.add(field).labelled_by(name));
                 }
                 Dialog::Comment(text) => {
-                    ui.label(format!("Bình luận của {author}"));
-                    first_field = Some(ui.add(
-                        egui::TextEdit::multiline(text)
-                            .desired_rows(3)
-                            .desired_width(400.0),
-                    ));
+                    let name = ui.label(format!("Bình luận của {author}")).id;
+                    let field = egui::TextEdit::multiline(text)
+                        .desired_rows(3)
+                        .desired_width(400.0);
+                    first_field = Some(ui.add(field).labelled_by(name));
                 }
                 Dialog::Caption { label, text } => {
                     ui.horizontal(|ui| {
@@ -2160,12 +2168,11 @@ impl VietWordApp {
                             .response
                             .labelled_by(name.id);
                     });
-                    ui.label("Tên hình, bảng");
-                    first_field = Some(ui.add(
-                        egui::TextEdit::singleline(text)
-                            .desired_width(400.0)
-                            .hint_text("Ví dụ: Sơ đồ hệ thống"),
-                    ));
+                    let name = ui.label("Tên hình, bảng").id;
+                    let field = egui::TextEdit::singleline(text)
+                        .desired_width(400.0)
+                        .hint_text("Ví dụ: Sơ đồ hệ thống");
+                    first_field = Some(ui.add(field).labelled_by(name));
                     ui.label(
                         RichText::new("Số thứ tự tự đếm theo nhãn: Hình 1, Hình 2, Bảng 1…")
                             .size(12.0)
@@ -2393,12 +2400,13 @@ impl VietWordApp {
                     .num_columns(2)
                     .spacing(vec2(8.0, 8.0))
                     .show(ui, |ui| {
-                        ui.label("Tìm");
+                        let name = ui.label("Tìm").id;
                         let r = ui.add(
                             egui::TextEdit::singleline(&mut self.find.needle)
                                 .desired_width(240.0)
                                 .hint_text("Gõ chữ cần tìm"),
                         );
+                        let r = r.labelled_by(name);
                         if self.find.focus {
                             r.request_focus();
                             self.find.focus = false;
@@ -2409,11 +2417,12 @@ impl VietWordApp {
                         }
                         ui.end_row();
                         if self.find.replace {
-                            ui.label("Thay bằng");
+                            let name = ui.label("Thay bằng").id;
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.find.with)
                                     .desired_width(240.0),
-                            );
+                            )
+                            .labelled_by(name);
                             ui.end_row();
                         }
                     });
