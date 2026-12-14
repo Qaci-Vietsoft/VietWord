@@ -295,6 +295,12 @@ impl Assistant {
         self.consent = None;
     }
 
+    /// What is about to leave this computer, personal data masked: for the person to look at
+    /// before sending (AI-F05, AI-F06).
+    pub fn outgoing(&self) -> Option<String> {
+        None
+    }
+
     /// Sends the request that is ready.
     pub fn send(&mut self) {
         let Some(prepared) = self.ready.take() else {

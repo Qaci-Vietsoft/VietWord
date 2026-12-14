@@ -3,17 +3,20 @@
 //! edit an action makes goes through the [`Editor`] and so through engine commands.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Id, Key, KeyboardShortcut, Margin,
     Modifiers, Rect, Response, RichText, Sense, Stroke, Ui, Vec2, ViewportCommand, vec2,
 };
 use serde_json::json;
+use vs_ai_client::{Ai, KeyStore, OsKeys, Policy};
 use vs_text_vi::Marks;
 use vw_doc::{Align as ParaAlign, BlockId, ListKind, NumberPlace, TextFormat, VertAlign};
 use vw_docx::BUILTIN_STYLES;
 use vw_engine::{Origin, Session};
 
+use crate::assistant::{Assistant, Wake};
 use crate::editor::{Editor, FONT_SIZES, Pos, blank_document, headings, word_count, word_stats};
 use crate::icons::{self, Icon};
 use crate::page::PageView;
@@ -246,6 +249,27 @@ const HIGHLIGHTS: [[u8; 3]; 15] = [
 
 const SPACINGS: [f32; 6] = [1.0, 1.15, 1.5, 2.0, 2.5, 3.0];
 
+/// What the window takes from the computer it runs on.
+pub struct Setup {
+    /// Where the person's settings are kept.
+    pub dir: PathBuf,
+    /// What the organization allows.
+    pub policy: Policy,
+    /// Opens the store for API keys and the access token.
+    pub keys: Box<dyn Fn() -> Box<dyn KeyStore>>,
+}
+
+impl Setup {
+    /// This person's settings on this computer.
+    pub fn of_this_computer() -> Setup {
+        Setup {
+            dir: vw_mcp::settings_dir().unwrap_or_else(|| std::env::temp_dir().join("VietSoft")),
+            policy: Policy::load(),
+            keys: Box::new(|| Box::new(OsKeys::new(vw_mcp::KEY_SERVICE))),
+        }
+    }
+}
+
 pub struct VietWordApp {
     session: Session,
     editor: Editor,
@@ -271,12 +295,21 @@ pub struct VietWordApp {
     user_name: String,
     view: Vec2,
     page_px: Vec2,
+    assistant: Assistant,
 }
 
 impl VietWordApp {
     pub fn new(cc: &eframe::CreationContext<'_>, path: Option<PathBuf>) -> Self {
-        theme::apply(&cc.egui_ctx);
-        let fonts = theme::install_fonts(&cc.egui_ctx);
+        VietWordApp::with(&cc.egui_ctx, path, Setup::of_this_computer())
+    }
+
+    /// The window with settings, policy and keys from `setup`.
+    pub fn with(ctx: &egui::Context, path: Option<PathBuf>, setup: Setup) -> Self {
+        theme::apply(ctx);
+        let fonts = theme::install_fonts(ctx);
+        let repaint = ctx.clone();
+        let wake: Wake = Arc::new(move || repaint.request_repaint());
+        let ai = Ai::open(&setup.dir, setup.policy, (setup.keys)());
         let session = Session::new(blank_document());
         let editor = Editor::new(session.doc());
         let mut app = VietWordApp {
@@ -304,11 +337,24 @@ impl VietWordApp {
             user_name: "Tác giả".into(),
             view: Vec2::ZERO,
             page_px: Vec2::ZERO,
+            assistant: Assistant::new(ai, setup.dir.join("packs"), wake),
         };
         if let Some(p) = path {
-            app.open_path(&p, cc.egui_ctx.input(|i| i.time));
+            app.open_path(&p, ctx.input(|i| i.time));
         }
         app
+    }
+
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    pub fn assistant(&self) -> &Assistant {
+        &self.assistant
+    }
+
+    pub fn selected_text(&self) -> String {
+        self.editor.selected_text(self.session.doc())
     }
 
     fn doc_name(&self) -> String {

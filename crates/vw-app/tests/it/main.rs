@@ -3,7 +3,9 @@
 
 mod agents;
 mod assistant;
+mod marks;
 mod model;
+mod window;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};

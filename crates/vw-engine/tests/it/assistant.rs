@@ -264,6 +264,37 @@ fn an_agents_new_paragraph_is_tracked_and_goes_when_its_session_is_rejected() {
     assert_eq!(s.doc().paragraphs().count(), 2);
 }
 
+/// A window tells by the version whether the pages it laid out are still of this document.
+#[test]
+fn the_version_changes_with_the_document_and_only_then() {
+    let (mut s, ids) = session(&["Kết quả khảo sát", NFD]);
+    let target = r(&s, ids[1]);
+    let insert = |at: usize| json!({"target": target, "text": "Ồ! ", "at": at});
+    let mut seen = vec![s.version()];
+    s.run("text.insert", &insert(0), &Origin::User)
+        .expect("inserts");
+    seen.push(s.version());
+    s.run_batch(&[call("text.insert", insert(0))], &agent(), false)
+        .expect("applies");
+    seen.push(s.version());
+    assert!(s.undo());
+    seen.push(s.version());
+    assert!(s.redo());
+    seen.push(s.version());
+    let now = s.version();
+    let mut each = seen.clone();
+    each.sort_unstable();
+    each.dedup();
+    assert_eq!(each.len(), seen.len(), "{seen:?}");
+
+    s.run_batch(&[call("text.insert", insert(0))], &agent(), true)
+        .expect("a dry run");
+    s.run("text.insert", &insert(9_999), &Origin::User)
+        .expect_err("past the end");
+    s.mark_saved();
+    assert_eq!(s.version(), now);
+}
+
 // WRD-F14.3 gives agents character positions; the engine works in bytes.
 #[test]
 fn positions_can_be_given_in_characters() {

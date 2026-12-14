@@ -148,6 +148,28 @@ pub fn hex(c: [u8; 3]) -> String {
     format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
 }
 
+/// How a stretch of text shows because of a tracked change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    Added,
+    Removed,
+    /// Only its format changed: the text itself is nobody's addition.
+    Restyled,
+}
+
+/// The tracked change to show on bytes `range` of a paragraph, and who made it.
+pub fn mark_at<'a>(p: &'a Paragraph, range: &Range<usize>) -> Option<(Mark, &'a str)> {
+    let _ = (p, range);
+    None
+}
+
+/// The stretches of a paragraph written by AI, each with the name of the model or agent
+/// (WRD-F12.1, AI-F08).
+pub fn ai_spans(p: &Paragraph) -> Vec<(Range<usize>, String)> {
+    let _ = p;
+    Vec::new()
+}
+
 /// Words in the document: runs of characters between spaces.
 pub fn word_count(doc: &Document) -> usize {
     doc.paragraphs()

@@ -14,6 +14,7 @@ vs-text-vi = { path = "crates/vs-text-vi" }
 vw-doc = { path = "crates/vw-doc" }
 quick-xml = "0.42"
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "x11"] }
+egui_kittest = { version = "0.38", default-features = false, features = ["eframe"] }
 rfd = "0.18"
 arboard = { version = "3.7", default-features = false }
 vw-agent = { path = "crates/vw-agent" }

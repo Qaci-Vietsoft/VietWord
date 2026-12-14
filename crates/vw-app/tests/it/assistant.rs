@@ -228,8 +228,16 @@ fn nothing_goes_out_before_the_person_agrees_and_personal_data_stays() {
     assert!(card.estimate.expect("an estimate").input_tokens > 0);
     assert_eq!(card.masked, 2);
     assert_eq!(server.sent().len(), 0);
+    // The person can read exactly what is about to go, with the numbers masked.
+    let outgoing = a.outgoing().expect("ready to go");
+    assert!(outgoing.contains("CCCD") && !outgoing.contains("001203004567"));
     a.send();
+    assert_eq!(a.outgoing(), None);
     finish(&mut a);
+    let sent_text: serde_json::Value =
+        serde_json::from_str(&server.sent()[0]).expect("a JSON body");
+    let messages = sent_text["messages"].as_array().expect("messages");
+    assert!(messages.iter().any(|m| m["content"] == outgoing.as_str()));
     let sent = server.sent().join("\n");
     for number in ["001203004567", "0987 654 321", "0987654321"] {
         assert!(!sent.contains(number), "{number}");

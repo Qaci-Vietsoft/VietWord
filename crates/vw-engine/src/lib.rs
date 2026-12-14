@@ -252,6 +252,11 @@ impl Session {
         }
     }
 
+    /// A number that is another one after every change to the document, undo and redo too.
+    pub fn version(&self) -> u64 {
+        0
+    }
+
     /// Whether the document changed since it was opened.
     pub fn is_dirty(&self) -> bool {
         self.dirty

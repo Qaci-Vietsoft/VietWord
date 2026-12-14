@@ -16,7 +16,7 @@ use crate::temp_dir;
 
 /// Keys that outlive one window, as the system's key store does.
 #[derive(Clone, Default)]
-struct Shared(Arc<MemoryKeys>);
+pub struct Shared(Arc<MemoryKeys>);
 
 impl KeyStore for Shared {
     fn get(&self, account: &str) -> Result<Option<Secret>, String> {
