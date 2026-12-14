@@ -131,7 +131,7 @@ fn rejecting_tracked_properties_brings_the_first_ones_back() {
 fn rejecting_a_new_paragraph_removes_it_unless_someone_wrote_in_it() {
     let mut doc = Document::with_seed(1);
     let first = doc.push_paragraph("Mở đầu", None);
-    let mut add = |doc: &mut Document, text: &str| {
+    let add = |doc: &mut Document, text: &str| {
         let id = doc.insert_paragraph_after(first, text, None).expect("adds");
         doc.add_revision(id, by("AI (An)", RevisionKind::Created))
             .expect("records");
