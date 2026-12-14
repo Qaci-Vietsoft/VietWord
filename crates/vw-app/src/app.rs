@@ -2149,14 +2149,16 @@ impl VietWordApp {
                 }
                 Dialog::Caption { label, text } => {
                     ui.horizontal(|ui| {
-                        ui.label("Nhãn");
+                        let name = ui.label("Nhãn");
                         egui::ComboBox::from_id_salt("dlg-caption")
                             .selected_text(label.as_str())
                             .show_ui(ui, |ui| {
                                 for l in CAPTION_LABELS {
                                     ui.selectable_value(label, l.to_owned(), l);
                                 }
-                            });
+                            })
+                            .response
+                            .labelled_by(name.id);
                     });
                     ui.label("Tên hình, bảng");
                     first_field = Some(ui.add(

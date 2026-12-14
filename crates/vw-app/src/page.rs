@@ -15,7 +15,8 @@ use eframe::egui::{
     vec2,
 };
 use vw_doc::{
-    Align as ParaAlign, Block, BlockId, Document, ListKind, NumberPlace, Paragraph, VertAlign,
+    Align as ParaAlign, Block, BlockId, Document, Footnote, ListKind, NumberPlace, Paragraph,
+    VertAlign,
 };
 use vw_engine::{CmdError, Session};
 
@@ -318,24 +319,33 @@ fn para_job(p: &Paragraph, fonts: &Fonts, z: f32, width: f32, extras: &[Extra]) 
 }
 
 /// What the layout needs from the document beyond each paragraph.
-struct Numbers {
-    /// Footnote numbers by note id.
-    notes: HashMap<u32, usize>,
+struct Numbers<'a> {
+    /// Each paragraph's footnotes in order, with their numbers.
+    notes: HashMap<BlockId, Vec<(usize, &'a Footnote)>>,
     captions: HashMap<String, u32>,
+}
+
+impl<'a> Numbers<'a> {
+    fn of(doc: &'a Document) -> Numbers<'a> {
+        let mut notes: HashMap<BlockId, Vec<(usize, &Footnote)>> = HashMap::new();
+        for (i, n) in doc.notes_in_order().into_iter().enumerate() {
+            notes.entry(n.para).or_default().push((i + 1, n));
+        }
+        Numbers {
+            notes,
+            captions: HashMap::new(),
+        }
+    }
+
+    fn notes_of(&self, id: BlockId) -> &[(usize, &'a Footnote)] {
+        self.notes.get(&id).map_or(&[], Vec::as_slice)
+    }
 }
 
 impl Layout {
     fn build(painter: &Painter, doc: &Document, fonts: &Fonts, z: f32) -> Layout {
         let geo = Geo::of(doc);
-        let mut numbers = Numbers {
-            notes: doc
-                .notes_in_order()
-                .iter()
-                .enumerate()
-                .map(|(i, n)| (n.id, i + 1))
-                .collect(),
-            captions: HashMap::new(),
-        };
+        let mut numbers = Numbers::of(doc);
         let mut l = Layout {
             geo,
             paras: Vec::new(),
@@ -353,7 +363,6 @@ impl Layout {
                 Block::Para(p) => {
                     l.body_para(
                         painter,
-                        doc,
                         fonts,
                         p,
                         &mut numbers,
@@ -375,7 +384,7 @@ impl Layout {
                             let mut h = 0.0;
                             for p in cell.paragraphs() {
                                 let width = (col_w - 2.0 * CELL_PAD * z).max(10.0);
-                                let (extras, virt) = extras_of(doc, p, fonts, z, &mut numbers);
+                                let (extras, virt) = extras_of(p, fonts, z, &mut numbers);
                                 let galley =
                                     painter.layout_job(para_job(p, fonts, z, width, &extras));
                                 let gh = galley
@@ -426,7 +435,7 @@ impl Layout {
                                     ),
                                 });
                                 l.page_of.insert(v.id, page);
-                                l.cell_notes(painter, doc, fonts, z, v.id, page, &numbers);
+                                l.cell_notes(painter, fonts, z, v.id, page, &numbers);
                                 l.paras.push(v);
                             }
                         }
@@ -484,19 +493,16 @@ impl Layout {
     fn cell_notes(
         &mut self,
         painter: &Painter,
-        doc: &Document,
         fonts: &Fonts,
         z: f32,
         id: BlockId,
         page: usize,
-        numbers: &Numbers,
+        numbers: &Numbers<'_>,
     ) {
         let width = self.geo.content_w() * z;
-        for n in doc.notes_in_order().into_iter().filter(|n| n.para == id) {
-            if let Some(k) = numbers.notes.get(&n.id) {
-                let g = Self::note_galley(painter, fonts, z, width, *k, &n.text);
-                self.add_note(page, g, z);
-            }
+        for (k, n) in numbers.notes_of(id) {
+            let g = Self::note_galley(painter, fonts, z, width, *k, &n.text);
+            self.add_note(page, g, z);
         }
     }
 
@@ -504,10 +510,9 @@ impl Layout {
     fn body_para(
         &mut self,
         painter: &Painter,
-        doc: &Document,
         fonts: &Fonts,
         p: &Paragraph,
-        numbers: &mut Numbers,
+        numbers: &mut Numbers<'_>,
         counters: &mut [u32; 9],
         page: &mut usize,
         y: &mut f32,
@@ -541,7 +546,7 @@ impl Layout {
             0.0
         };
         let width = (content_w - left - reserve).max(40.0 * z);
-        let (extras, virt) = extras_of(doc, p, fonts, z, numbers);
+        let (extras, virt) = extras_of(p, fonts, z, numbers);
         let galley = painter.layout_job(para_job(p, fonts, z, width, &extras));
         let before_pt = props
             .space_before
@@ -614,14 +619,7 @@ impl Layout {
                     .map(|(_, n)| n)
                     .sum::<usize>()
         };
-        for n in doc
-            .notes_in_order()
-            .into_iter()
-            .filter(|n| n.para == p.id())
-        {
-            let Some(k) = numbers.notes.get(&n.id) else {
-                continue;
-            };
+        for (k, n) in numbers.notes_of(p.id()) {
             let c = view_for_disp(n.at).saturating_sub(1);
             let row = galley
                 .layout_from_cursor(CCursor {
@@ -953,11 +951,10 @@ impl Layout {
 
 /// Shown-only text of a paragraph: a caption's label and number, footnote marks.
 fn extras_of(
-    doc: &Document,
     p: &Paragraph,
     fonts: &Fonts,
     z: f32,
-    numbers: &mut Numbers,
+    numbers: &mut Numbers<'_>,
 ) -> (Vec<Extra>, Vec<(usize, usize)>) {
     let mut extras = Vec::new();
     if let Some(label) = &p.props().caption {
@@ -972,12 +969,7 @@ fn extras_of(
             format: f,
         });
     }
-    let mut notes: Vec<_> = doc.notes().iter().filter(|n| n.para == p.id()).collect();
-    notes.sort_by_key(|n| n.at);
-    for n in notes {
-        let Some(k) = numbers.notes.get(&n.id) else {
-            continue;
-        };
+    for (k, n) in numbers.notes_of(p.id()) {
         let e = effective_format(p.style(), &p.format_at(n.at));
         let mut f = text_format(&e, fonts, z, p.props().line_spacing.unwrap_or(DEFAULT_LINE));
         f.font_id.size *= 0.65;
