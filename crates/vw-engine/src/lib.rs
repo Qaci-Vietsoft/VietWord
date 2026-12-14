@@ -65,6 +65,11 @@ impl Change {
     }
 }
 
+/// Every command, with its parameters and descriptions.
+pub fn command_list() -> Vec<CommandInfo> {
+    commands::all()
+}
+
 /// What a batch did.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct BatchOutcome {

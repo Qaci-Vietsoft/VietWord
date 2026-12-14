@@ -17,6 +17,7 @@ eframe = { version = "0.38", default-features = false, features = ["accesskit", 
 rfd = "0.18"
 arboard = { version = "3.7", default-features = false }
 vw-agent = { path = "crates/vw-agent" }
+vw-mcp = { path = "crates/vw-mcp" }
 vw-engine = { path = "crates/vw-engine" }
 vw-docx = { path = "crates/vw-docx" }
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
@@ -26,6 +27,7 @@ ureq = { version = "3.6", default-features = false, features = ["native-tls-no-d
 windows-registry = "0.101"
 vs-ai-client = { path = "crates/vs-ai-client" }
 serde_json = "1"
+getrandom = "0.4"
 toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 vs-task-pack = { path = "crates/vs-task-pack" }
 unicode-normalization = "0.1.26"

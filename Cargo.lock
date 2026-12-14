@@ -4004,6 +4004,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "vw-mcp"
+version = "0.1.0"
+dependencies = [
+ "getrandom",
+ "serde_json",
+ "vs-ai-client",
+ "vw-agent",
+ "vw-doc",
+ "vw-docx",
+ "vw-engine",
+ "zip",
+]
+
+[[package]]
 name = "wait-timeout"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
