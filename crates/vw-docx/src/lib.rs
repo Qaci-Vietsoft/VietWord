@@ -5,12 +5,13 @@
 //! [`Loaded::remapped`]. Read and written: paragraphs with their style and properties
 //! (alignment, lists, indent, spacing, page breaks), character formatting and links, tables,
 //! inline PNG and JPEG images, page size and margins, header and footer with page numbers,
-//! tracked insertions and deletions, comments, footnotes, the table of contents and captions.
+//! tracked changes (text, formats, properties, new paragraphs), the "do AI tạo" label, comments, footnotes, the table of contents and captions.
 //! Anything else is not kept yet: that comes with the pass-through work (task 2.1).
 //!
 //! Elements are matched by the prefixes Word writes (`w:`, `w14:`, `r:`, `wp:`, `a:`). A table
 //! inside a table cell is read as paragraphs of that cell.
 
+mod ai;
 mod read;
 mod write;
 
@@ -59,7 +60,7 @@ impl DocxError {
     /// Message for the user, in Vietnamese.
     pub fn message_vi(&self) -> String {
         match self {
-            DocxError::NotDocx => "Tệp này không phải tài liệu Word (.docx).".into(),
+            DocxError::NotDocx => "Tệp này không phải tài liệu .docx.".into(),
             DocxError::BadXml(d) => format!("Tài liệu bị hỏng, không đọc được nội dung ({d})."),
             DocxError::Write(d) => format!("Không ghi được tệp ({d})."),
         }
@@ -110,7 +111,14 @@ pub fn read(bytes: &[u8]) -> Result<Loaded, DocxError> {
             _ => {}
         }
     }
-    read::document(&document, &parts)
+    let mut loaded = read::document(&document, &parts)?;
+    // A damaged property part costs the label, not the document.
+    if let Ok(Some(xml)) = part(&mut zip, ai::PART)
+        && let Ok(Some(ranges)) = read::custom_property(&xml, ai::RANGES)
+    {
+        ai::apply(&mut loaded.doc, &ranges);
+    }
+    Ok(loaded)
 }
 
 /// The part a relationship of the main part points at, as a name in the package.

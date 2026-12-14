@@ -11,7 +11,7 @@ use vw_doc::{
 };
 use zip::write::SimpleFileOptions;
 
-use crate::{DOCUMENT, DocxError, NUMBERING, WriteOptions};
+use crate::{DOCUMENT, DocxError, NUMBERING, WriteOptions, ai};
 
 const NS_W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const NS_W14: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
@@ -123,7 +123,7 @@ pub const BUILTIN_STYLES: [BuiltinStyle; 5] = [
     },
 ];
 
-fn escape(s: &str) -> String {
+pub(crate) fn escape(s: &str) -> String {
     quick_xml::escape::escape(s).into_owned()
 }
 
@@ -300,7 +300,8 @@ impl<'a> Out<'a> {
 
     fn paragraph(&mut self, xml: &mut String, p: &Paragraph) {
         let _ = write!(xml, r#"<w:p w14:paraId="{}">"#, p.id());
-        let ppr = paragraph_props(p.style(), p.props());
+        let mut ppr = paragraph_props(p.style(), p.props());
+        self.paragraph_changes(&mut ppr, p);
         if !ppr.is_empty() {
             let _ = write!(xml, "<w:pPr>{ppr}</w:pPr>");
         }
@@ -347,6 +348,43 @@ impl<'a> Out<'a> {
         xml.push_str("</w:p>");
     }
 
+    /// The marks of a tracked new paragraph and of tracked properties, the last children of
+    /// `w:pPr`. Word keeps one property change for style and properties together.
+    fn paragraph_changes(&mut self, ppr: &mut String, p: &Paragraph) {
+        let (mut style, mut props) = (p.style(), p.props());
+        let mut changed: Option<&str> = None;
+        for r in p.revisions().iter().rev() {
+            match &r.kind {
+                RevisionKind::Created => {
+                    let mark = self.mark();
+                    let _ = write!(
+                        ppr,
+                        r#"<w:rPr><w:ins w:id="{mark}" w:author="{}"/></w:rPr>"#,
+                        escape(&r.author)
+                    );
+                }
+                RevisionKind::Style { old } => {
+                    style = old.as_deref();
+                    changed.get_or_insert(&r.author);
+                }
+                RevisionKind::Props { old } => {
+                    props = old;
+                    changed.get_or_insert(&r.author);
+                }
+                _ => {}
+            }
+        }
+        if let Some(author) = changed {
+            let mark = self.mark();
+            let _ = write!(
+                ppr,
+                r#"<w:pPrChange w:id="{mark}" w:author="{}"><w:pPr>{}</w:pPr></w:pPrChange>"#,
+                escape(author),
+                paragraph_props(style, props)
+            );
+        }
+    }
+
     /// The text of a paragraph, cut where format, tracked changes, comments or footnotes
     /// start or end.
     fn runs(&mut self, xml: &mut String, p: &Paragraph) {
@@ -363,6 +401,23 @@ impl<'a> Out<'a> {
                 .filter_map(|r| r.kind.range())
                 .flat_map(|r| [r.start, r.end]),
         );
+        // Where the format before a tracked change changed.
+        let olds: Vec<(usize, &TextFormat, &str)> = p
+            .revisions()
+            .iter()
+            .filter_map(|r| match &r.kind {
+                RevisionKind::Format { start, old, .. } => Some((*start, old, r.author.as_str())),
+                _ => None,
+            })
+            .flat_map(|(start, old, author)| {
+                let mut at = start;
+                old.iter().map(move |run| {
+                    at += run.len;
+                    (at, &run.format, author)
+                })
+            })
+            .collect();
+        points.extend(olds.iter().map(|(end, ..)| *end));
         points.extend(comments.iter().flat_map(|c| [c.start, c.end]));
         points.extend(notes.iter().map(|n| n.at));
         points.retain(|x| *x <= len && p.text().is_char_boundary(*x));
@@ -398,15 +453,15 @@ impl<'a> Out<'a> {
                 .find(|(r, _)| r.contains(&x))
                 .map(|(_, f)| (*f).clone())
                 .unwrap_or_default();
-            let revision = p
-                .revisions()
-                .iter()
-                .filter(|r| {
-                    r.kind
-                        .range()
-                        .is_some_and(|r| r.start <= x && next <= r.end)
-                })
-                .min_by_key(|r| !matches!(r.kind, RevisionKind::Delete { .. }));
+            let revision =
+                p.revisions()
+                    .iter()
+                    .filter(|r| match r.kind {
+                        RevisionKind::Insert { start, end }
+                        | RevisionKind::Delete { start, end } => start <= x && next <= end,
+                        _ => false,
+                    })
+                    .min_by_key(|r| !matches!(r.kind, RevisionKind::Delete { .. }));
             let link = format.link.as_deref().map(|u| self.link(u));
             if let Some(id) = &link {
                 let _ = write!(xml, r#"<w:hyperlink r:id="{id}">"#);
@@ -425,6 +480,22 @@ impl<'a> Out<'a> {
             let mut rpr = run_props(&format);
             if link.is_some() {
                 rpr.insert_str(0, r#"<w:rStyle w:val="Hyperlink"/>"#);
+            }
+            let reformatted = p
+                .revisions()
+                .iter()
+                .any(|r| matches!(r.kind, RevisionKind::Format { start, end, .. } if start <= x && next <= end));
+            // The run of the old format that ends first after `x` covers it.
+            let old = olds.iter().filter(|(end, ..)| *end >= next);
+            if let (true, Some((_, old, author))) = (reformatted, old.min_by_key(|(end, ..)| *end))
+            {
+                let mark = self.mark();
+                let _ = write!(
+                    rpr,
+                    r#"<w:rPrChange w:id="{mark}" w:author="{}"><w:rPr>{}</w:rPr></w:rPrChange>"#,
+                    escape(author),
+                    run_props(old)
+                );
             }
             if !rpr.is_empty() {
                 let _ = write!(xml, "<w:rPr>{rpr}</w:rPr>");
@@ -708,6 +779,15 @@ pub(crate) fn package(doc: &Document, options: &WriteOptions) -> Result<Vec<u8>,
             r#"<Override PartName="{name}" ContentType="{MAIN}.{kind}"/>"#
         );
     }
+    let custom = ai::part(doc);
+    if custom.is_some() {
+        let _ = write!(
+            types,
+            r#"<Override PartName="/{}" ContentType="{}"/>"#,
+            ai::PART,
+            ai::CONTENT_TYPE
+        );
+    }
     types.push_str("</Types>");
     let mut rels = String::from(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -729,7 +809,20 @@ pub(crate) fn package(doc: &Document, options: &WriteOptions) -> Result<Vec<u8>,
     }
     rels.push_str("</Relationships>");
     parts.push(("[Content_Types].xml".into(), types.into_bytes()));
-    parts.push(("_rels/.rels".into(), PACKAGE_RELS.as_bytes().to_vec()));
+    let mut package_rels = PACKAGE_RELS.to_owned();
+    if let Some(custom) = custom {
+        package_rels = package_rels.replace(
+            "</Relationships>",
+            &format!(
+                r#"<Relationship Id="rId2" Type="{}" Target="{}"/></Relationships>"#,
+                ai::REL,
+                ai::PART
+            ),
+        );
+        // Before the three that are moved to the front below.
+        parts.insert(0, (ai::PART.into(), custom.into_bytes()));
+    }
+    parts.push(("_rels/.rels".into(), package_rels.into_bytes()));
     parts.push((DOCUMENT_RELS.into(), rels.into_bytes()));
 
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));

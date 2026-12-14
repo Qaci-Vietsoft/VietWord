@@ -87,6 +87,10 @@ fn the_ai_label_is_in_the_files_properties_and_comes_back() {
         "a person can read it: {custom}"
     );
     assert!(custom.contains(MODEL));
+    let bytes = vw_docx::write(&doc).expect("writes");
+    let zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("a zip");
+    let first = zip.name_for_index(0).expect("a part").expect("a name");
+    assert_eq!(first, "[Content_Types].xml", "as packages usually start");
     assert_eq!(labelled(&reopen(&doc)), labelled(&doc));
 }
 
