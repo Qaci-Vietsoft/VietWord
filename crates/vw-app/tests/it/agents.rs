@@ -175,3 +175,22 @@ fn the_window_used_last_is_the_one_agents_reach() {
     assert_eq!(announced(&dir), one);
     assert_eq!(call(&mut first, door(&dir, &keys)), "ok");
 }
+
+/// WRD-F14.8: every reason an agent can get for a call that did not go through, the person gets
+/// too, in plain words.
+#[test]
+fn every_error_code_has_words_for_the_person() {
+    let rows = vw_agent::GUIDE_VI.lines().filter(|l| l.starts_with("| `"));
+    let cells = rows.filter_map(|l| l.split('|').nth(1));
+    let codes: Vec<&str> = cells
+        .flat_map(|c| c.split(','))
+        .map(|c| c.trim().trim_matches('`'))
+        .filter(|c| c.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
+        .collect();
+    assert!(codes.contains(&"user_only"), "{codes:?}");
+    let unknown = vw_app::agents::refusal_vi("no_such_code");
+    for code in codes {
+        let words = vw_app::agents::refusal_vi(code);
+        assert!(!words.contains(code) && words != unknown, "{code}: {words}");
+    }
+}

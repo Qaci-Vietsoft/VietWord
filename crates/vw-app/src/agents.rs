@@ -199,6 +199,11 @@ fn cannot_save(e: &io::Error) -> String {
     format!("Không lưu được cài đặt: {e}")
 }
 
+/// Why an agent's call did not go through, for the person reading the list of calls.
+pub fn refusal_vi(code: &str) -> String {
+    format!("lỗi {code}")
+}
+
 /// The program agents start, next to VietWord's own.
 pub fn bridge() -> Option<PathBuf> {
     let name = format!("vietsoft-mcp{}", std::env::consts::EXE_SUFFIX);

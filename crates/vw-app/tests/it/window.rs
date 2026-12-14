@@ -410,6 +410,18 @@ fn call_and(
     client.join().expect("an answer").map_err(|e| e.code)
 }
 
+/// The person opens the gate and lets the agent into the document.
+fn let_in(w: &mut Window<'_>, desk: &Desk) {
+    w.open_ai_tab();
+    w.click("Cổng: tắt");
+    w.click("Cho phép AI điều khiển VietSoft");
+    w.click("Đóng");
+    call_and(w, desk, tools::OUTLINE, &json!({}), |w| {
+        w.click("Cho phép lần này");
+    })
+    .expect("allowed");
+}
+
 // AI-F10, Scenario: Tệp ngoài thư mục cho phép; AR-06: the person answers in the window.
 #[test]
 fn an_agent_waits_for_the_person_to_allow_it() {
@@ -451,15 +463,7 @@ fn an_agent_waits_for_the_person_to_allow_it() {
 fn what_an_agent_did_is_listed_and_undone_as_one() {
     let desk = Desk::new();
     let mut w = desk.open(Some(&desk.file(&["Mở đầu", PLAIN])));
-    w.open_ai_tab();
-    w.click("Cổng: tắt");
-    w.click("Cho phép AI điều khiển VietSoft");
-    w.click("Đóng");
-    let outline = json!({});
-    call_and(&mut w, &desk, tools::OUTLINE, &outline, |w| {
-        w.click("Cho phép lần này");
-    })
-    .expect("allowed");
+    let_in(&mut w, &desk);
     let target = {
         let doc = w.app().session().doc();
         let second = doc.block_ids().nth(1).expect("two paragraphs");
@@ -482,8 +486,65 @@ fn what_an_agent_did_is_listed_and_undone_as_one() {
     // Cut off by hand: the next call is refused.
     w.click("Cổng: bật");
     w.click("Ngắt kết nối");
-    let refused = call(&mut w, &desk, tools::OUTLINE, &outline).expect_err("cut off");
+    let refused = call(&mut w, &desk, tools::OUTLINE, &json!({})).expect_err("cut off");
     assert_eq!(refused, "disconnected");
+}
+
+// WRD-F14.8, AI-F10: a call that was refused says why in the person's words, not in a code.
+#[test]
+fn a_refused_call_is_explained_to_the_person() {
+    let desk = Desk::new();
+    let mut w = desk.open(Some(&desk.file(&["Mở đầu", PLAIN])));
+    let_in(&mut w, &desk);
+    let accept = json!({"command": "review.accept", "params": {}});
+    let refused = call(&mut w, &desk, tools::RUN, &accept).expect_err("the person's to do");
+    assert_eq!(refused, "user_only");
+    w.click("Hoạt động của agent");
+    assert!(w.shows("chỉ bạn làm được"), "{}", w.everything());
+    assert!(!w.shows("user_only"));
+}
+
+// WRD-F14.8: what is said about an agent's change leaves the zoom controls usable, whatever the
+// length of the agent's name.
+#[test]
+fn a_long_note_does_not_cover_the_zoom_controls() {
+    let desk = Desk::new();
+    let mut w = desk.open(Some(&desk.file(&["Mở đầu", PLAIN])));
+    let_in(&mut w, &desk);
+    w.click("Hoạt động của agent");
+    let target = {
+        let doc = w.app().session().doc();
+        let second = doc.block_ids().nth(1).expect("two paragraphs");
+        doc.reference(second).expect("known")
+    };
+    let commands = json!([
+        {"command": "text.insert", "params": {"target": target, "text": "Nhìn chung, ", "at": 0}},
+    ]);
+    let batch = json!({"commands": commands});
+    call(&mut w, &desk, tools::BATCH, &batch).expect("applies");
+    w.wait("the note", |w| w.shows("vừa đề xuất thay đổi"));
+    let zoom = w.0.get_by_label("Thu nhỏ").rect();
+    let note = w.0.get_by_label_contains("vừa đề xuất thay đổi").rect();
+    assert!(note.right() <= zoom.left(), "{note} covers {zoom}");
+}
+
+// AI-F10: with two windows open, agents reach the one the person used last.
+#[test]
+fn agents_reach_the_window_used_last() {
+    let desk = Desk::new();
+    let file = desk.file(&[PLAIN]);
+    let mut first = desk.open(Some(&file));
+    let_in(&mut first, &desk);
+    let one = announced(&desk.dir);
+    let second = desk.open(None);
+    assert!(second.has("Trang chủ"));
+    assert_ne!(announced(&desk.dir), one, "the new window is in front");
+    first.0.event(egui::Event::WindowFocused(false));
+    first.0.run_ok();
+    assert_ne!(announced(&desk.dir), one, "left, not come back to");
+    first.0.event(egui::Event::WindowFocused(true));
+    first.0.run_ok();
+    assert_eq!(announced(&desk.dir), one);
 }
 
 // AI-F05, Scenario: Xóa nhật ký

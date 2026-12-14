@@ -16,6 +16,7 @@ use vw_mcp::{Host, tools};
 
 use super::ai_settings::Tab as SettingsTab;
 use super::{Action, VietWordApp, big, big_on, group, theme, tool_small};
+use crate::agents;
 use crate::assistant::{Ask, Card, Place, Stage};
 use crate::icons::Icon;
 
@@ -843,7 +844,8 @@ impl VietWordApp {
             text.push_str(" · chạy thử");
         }
         if e.outcome != "ok" {
-            text.push_str(&format!(" · lỗi {}", e.outcome));
+            text.push_str(" · ");
+            text.push_str(&agents::refusal_vi(&e.outcome));
         }
         let color = if e.outcome == "ok" {
             theme::FG
