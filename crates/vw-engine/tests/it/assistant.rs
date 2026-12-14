@@ -260,6 +260,8 @@ fn an_agents_new_paragraph_is_tracked_and_goes_when_its_session_is_rejected() {
     )
     .expect("rejects");
     assert_eq!(s.doc().paragraphs().count(), 1);
+    assert!(s.undo(), "the decision can be undone");
+    assert_eq!(s.doc().paragraphs().count(), 2);
 }
 
 // WRD-F14.3 gives agents character positions; the engine works in bytes.

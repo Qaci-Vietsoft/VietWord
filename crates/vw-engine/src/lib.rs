@@ -2,7 +2,8 @@
 //!
 //! The UI, shortcuts, CLI and MCP all call [`Session::run`] or [`Session::run_batch`], so an
 //! agent can do whatever a person can (AR-01). Each call carries an [`Origin`]: changes from an
-//! agent are always tracked, under "AI (<agent>)" (WRD-F14.6, AR-05).
+//! agent are always tracked, under "AI (<agent>)" (WRD-F14.6, AR-05), and text an agent or the
+//! assistant writes is labelled with its name (WRD-F12.1, PLT-LEG-20).
 
 mod base64;
 pub use base64::{decode_base64, encode_base64};
@@ -417,15 +418,35 @@ impl Session {
         origin: &Origin,
         dry_run: bool,
     ) -> Result<BatchOutcome, BatchError> {
+        self.run_batch_at(calls, origin, dry_run, Positions::Bytes)
+    }
+
+    /// [`Session::run_batch`], with positions counted the way `positions` says.
+    pub fn run_batch_at(
+        &mut self,
+        calls: &[Call],
+        origin: &Origin,
+        dry_run: bool,
+        positions: Positions,
+    ) -> Result<BatchOutcome, BatchError> {
         let track = self.track(origin);
         let mut work = self.doc.clone();
         let mut changes = Vec::new();
         for (index, call) in calls.iter().enumerate() {
             let done = commands::check_batchable(&call.command).and_then(|()| {
+                let in_bytes;
+                let params = match positions {
+                    Positions::Bytes => &call.params,
+                    // Counted in the text the calls before this one left.
+                    Positions::Chars => {
+                        in_bytes = commands::to_bytes(&work, &call.params)?;
+                        &in_bytes
+                    }
+                };
                 commands::execute(
                     &mut work,
                     &call.command,
-                    &call.params,
+                    params,
                     track.as_ref(),
                     origin,
                     &self.user_name,
@@ -445,17 +466,6 @@ impl Session {
             self.commit(before, &changes, None);
         }
         Ok(BatchOutcome { changes })
-    }
-
-    /// [`Session::run_batch`], with positions counted the way `positions` says.
-    pub fn run_batch_at(
-        &mut self,
-        calls: &[Call],
-        origin: &Origin,
-        dry_run: bool,
-        _positions: Positions,
-    ) -> Result<BatchOutcome, BatchError> {
-        self.run_batch(calls, origin, dry_run)
     }
 
     fn log_batch(
@@ -504,6 +514,12 @@ impl Session {
             }),
             Origin::User if self.tracking => Some(Track {
                 author: self.user_name.clone(),
+                agent_session: None,
+            }),
+            // The person accepted the text, so their tracking setting decides; the mark names
+            // the model (AI-F08).
+            Origin::Assistant { model } if self.tracking => Some(Track {
+                author: format!("AI ({model})"),
                 agent_session: None,
             }),
             Origin::User | Origin::Assistant { .. } => None,
