@@ -82,9 +82,6 @@ impl Agents {
 
     /// Opens the gate and remembers the choice. The error is in Vietnamese.
     pub fn turn_on(&mut self) -> Result<(), String> {
-        if !self.is_on() {
-            return Err("chưa làm".to_owned());
-        }
         if !self.allowed {
             return Err(NOT_ALLOWED.to_owned());
         }
@@ -211,9 +208,6 @@ pub fn bridge() -> Option<PathBuf> {
 
 /// What to put in an AI app's MCP settings so it starts the bridge.
 pub fn setup_text(bridge: &Path) -> String {
-    if bridge.is_absolute() {
-        return String::new();
-    }
     let setup = json!({"mcpServers": {"VietSoft": {"command": bridge.to_string_lossy()}}});
     serde_json::to_string_pretty(&setup).unwrap_or_default()
 }

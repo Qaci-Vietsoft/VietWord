@@ -258,9 +258,6 @@ impl Assistant {
     }
 
     fn prepare(&self, doc: &Document, card: &mut Card) -> Result<Prepared, Refusal> {
-        if card.model.is_empty() {
-            return Err(Refusal::Message("chưa làm".to_owned()));
-        }
         let ask = &card.ask;
         let prompt = assist::prompt(doc, &ask.task, &ask.scope, &ask.request)?;
         if card.title.is_empty() {
@@ -449,10 +446,6 @@ impl Assistant {
     }
 
     fn probe_with(&mut self, look: impl FnOnce() -> Result<Checked, AiError> + Send + 'static) {
-        if self.probe.is_none() {
-            self.found = Some(Err("chưa làm".to_owned()));
-            return;
-        }
         let (sender, receiver) = mpsc::channel();
         let wake = Arc::clone(&self.wake);
         let started = thread::Builder::new()
@@ -513,9 +506,6 @@ impl Assistant {
 
     /// Installs a pack file. Returns the pack's name.
     pub fn install(&mut self, path: &Path) -> Result<String, String> {
-        if self.packs.len() < usize::MAX {
-            return Err("chưa làm".to_owned());
-        }
         let pack = vs_task_pack::read(path)
             .and_then(|bytes| vs_task_pack::install(&bytes, &self.packs_dir))
             .map_err(|e| e.message_vi())?;
