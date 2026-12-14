@@ -11,7 +11,7 @@ use eframe::egui;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
-use vs_ai_client::{Ai, Allowed, KeyStore, Kind, MemoryKeys, Policy, Provider, Secret};
+use vs_ai_client::{Ai, Allowed, KeyStore, Kind, Policy, Provider, Secret};
 use vw_app::app::{Setup, VietWordApp};
 use vw_app::assistant::{Assistant, Stage};
 use vw_doc::{Document, TextFormat};
@@ -82,7 +82,7 @@ impl Desk {
         let file = file.map(Path::to_owned);
         let mut window = Harness::builder()
             .with_size([1366.0, 860.0])
-            .with_max_steps(64)
+            .with_max_steps(6)
             .build_eframe(move |cc| VietWordApp::with(&cc.egui_ctx, file, setup));
         window.run_ok();
         Window(window)
@@ -302,7 +302,7 @@ fn the_first_send_names_the_provider_and_shows_the_size() {
     assert!(server.sent().is_empty(), "the person sends it");
     let card = w.app().assistant().card().expect("a card");
     assert_eq!(card.stage, Stage::Ready);
-    w.click("Gửi yêu cầu");
+    w.click("Gửi đi");
     w.wait("the summary", |w| w.shows("Ý chính"));
     assert_eq!(server.sent().len(), 1);
     assert!(!server.sent()[0].contains("0987 654 321"));
@@ -328,7 +328,7 @@ fn hidden_text_is_warned_about_and_found() {
     w.open_ai_tab();
     w.click("Tóm tắt bài");
     w.click("Cả tài liệu");
-    w.wait("the summary", |w| w.has("Chèn"));
+    w.wait("the summary", |w| w.has("Chèn vào tài liệu"));
     assert!(w.shows("Tài liệu có nội dung ẩn"));
     w.click("Tới chỗ có chữ ẩn");
     assert_eq!(w.app().selected_text(), order);
@@ -376,8 +376,21 @@ fn a_pack_task_is_read_and_changed_before_it_is_sent() {
     assert!(server.sent()[0].contains("nhắc tên cô Hà"));
 }
 
+type Outcome = Result<Value, String>;
+
 /// How a call from an agent ends, while the window runs.
-fn call(w: &mut Window<'_>, desk: &Desk, tool: &str, args: &Value) -> Result<Value, String> {
+fn call(w: &mut Window<'_>, desk: &Desk, tool: &str, args: &Value) -> Outcome {
+    call_and(w, desk, tool, args, |_| {})
+}
+
+/// The same; meanwhile the person does `then`.
+fn call_and(
+    w: &mut Window<'_>,
+    desk: &Desk,
+    tool: &str,
+    args: &Value,
+    then: impl FnOnce(&mut Window<'_>),
+) -> Outcome {
     let call = ToolCall {
         agent: "Claude Desktop".into(),
         tool: tool.into(),
@@ -389,6 +402,7 @@ fn call(w: &mut Window<'_>, desk: &Desk, tool: &str, args: &Value) -> Result<Val
         token: token.expose().to_owned(),
     });
     let client = thread::spawn(move || stdio::forward(&call, door));
+    then(w);
     while !client.is_finished() {
         w.0.run_ok();
         thread::sleep(Duration::from_millis(2));
@@ -408,24 +422,26 @@ fn an_agent_waits_for_the_person_to_allow_it() {
     w.click("Đóng");
     assert!(w.has("Cổng: bật"));
 
-    let asked = call(&mut w, &desk, tools::OUTLINE, &json!({}));
-    assert_eq!(asked.expect_err("not yet"), "needs_user_confirmation");
-    assert!(w.shows("Claude Desktop muốn đọc và sửa tài liệu đang mở"));
-    assert!(w.shows("Báo cáo.docx"));
-    w.click("Cho phép lần này");
-    call(&mut w, &desk, tools::OUTLINE, &json!({})).expect("allowed");
+    // The agent's call waits for the answer, and goes through with it.
+    let outline = json!({});
+    call_and(&mut w, &desk, tools::OUTLINE, &outline, |w| {
+        w.wait("the question", |w| w.has("Cho phép lần này"));
+        assert!(w.shows("Claude Desktop muốn đọc và sửa tài liệu đang mở"));
+        assert!(w.shows("Báo cáo.docx"));
+        w.click("Cho phép lần này");
+    })
+    .expect("allowed");
+    call(&mut w, &desk, tools::OUTLINE, &outline).expect("not asked again");
 
     // Let in for this document only: another file outside the folders is asked about again.
     let other = desk.dir.join("Bảng điểm.docx");
     let bytes = vw_docx::write(&Document::with_seed(1)).expect("a docx");
     std::fs::write(&other, bytes).expect("written");
     let args = json!({"path": other.to_str()});
-    let asked = call(&mut w, &desk, tools::OPEN, &args);
-    assert_eq!(asked.expect_err("not yet"), "needs_user_confirmation");
-    w.click("Từ chối");
-    let refused = call(&mut w, &desk, tools::OPEN, &args).expect_err("refused");
-    assert_eq!(refused, "outside_agent_folder");
-    assert!(!w.has("Từ chối"), "not asked over and over");
+    let refused = call_and(&mut w, &desk, tools::OPEN, &args, |w| w.click("Từ chối"));
+    assert_eq!(refused.expect_err("refused"), "outside_agent_folder");
+    let again = call(&mut w, &desk, tools::OPEN, &args).expect_err("refused");
+    assert_eq!(again, "outside_agent_folder", "not asked over and over");
     assert_eq!(w.texts(), [PLAIN]);
 }
 
@@ -440,8 +456,10 @@ fn what_an_agent_did_is_listed_and_undone_as_one() {
     w.click("Cho phép AI điều khiển VietSoft");
     w.click("Đóng");
     let outline = json!({});
-    let _ = call(&mut w, &desk, tools::OUTLINE, &outline);
-    w.click("Cho phép lần này");
+    call_and(&mut w, &desk, tools::OUTLINE, &outline, |w| {
+        w.click("Cho phép lần này");
+    })
+    .expect("allowed");
     let target = {
         let doc = w.app().session().doc();
         let second = doc.block_ids().nth(1).expect("two paragraphs");
@@ -477,7 +495,7 @@ fn the_ai_log_is_read_and_cleared() {
     w.open_ai_tab();
     w.click("Tóm tắt bài");
     w.click("Cả tài liệu");
-    w.wait("the summary", |w| w.has("Chèn"));
+    w.wait("the summary", |w| w.has("Chèn vào tài liệu"));
     w.click("Cài đặt AI");
     w.click("Nhật ký AI");
     assert!(w.shows(MODEL) && w.shows("Tóm tắt"));
