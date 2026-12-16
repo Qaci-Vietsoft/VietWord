@@ -30,6 +30,7 @@ ADR-0005 giả định mọi lời gọi AI đi qua AI Gateway của VietSoft, d
 5. Mỗi app mở **cổng MCP**, dùng lại máy chủ MCP của upstream nếu có, gom thành một mục "VietSoft". Agent bên ngoài, kể cả Claude Desktop đăng nhập bằng gói của chính người dùng, điều khiển app qua cổng này. Thiết kế lõi theo 10 nguyên tắc AR-01..AR-10.
 6. Tổ chức (trường, công ty) được tắt AI hoặc giới hạn nhà cung cấp bằng cấu hình quản trị (AI-F12).
 7. *Bổ sung 17/12/2026.* Để người dùng không phải chép khóa, app có **kết nối một chạm** qua cổng OpenRouter theo chuẩn OAuth PKCE mà cổng này mở cho ứng dụng bên ngoài: người dùng vào tài khoản OpenRouter của họ trên trình duyệt, bấm cho phép, app nhận một khóa của tài khoản đó qua `http://localhost:<cổng>/callback`. Vẫn là BYOK (khóa và chi phí của người dùng, yêu cầu đi thẳng từ máy), không phải đăng nhập Claude.ai hay ChatGPT, nên phương án D vẫn bị loại.
+8. *Bổ sung 17/12/2026.* Phía client của cổng AI tổ chức (ADR-0005) có sẵn: khi chính sách đặt cổng, thẻ "Tài khoản tổ chức" cho người dùng đăng nhập bằng tài khoản của trường, công ty và dùng ngay mô hình tổ chức chọn; khóa nằm trên cổng (giống phương án A của QACI Duo). Giao diện cổng phải làm: [giao-dien-cong-ai-to-chuc.md](../giao-dien-cong-ai-to-chuc.md).
 
 ## 4. Hệ quả
 

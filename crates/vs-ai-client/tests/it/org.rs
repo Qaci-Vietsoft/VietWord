@@ -73,8 +73,10 @@ fn a_session_at_the_gateway_uses_the_organizations_model() {
         }
         Reply::json(404, "{}")
     });
-    let mut policy = Policy::default();
-    policy.gateway = Some(gateway(&mock.url));
+    let policy = Policy {
+        gateway: Some(gateway(&mock.url)),
+        ..Policy::default()
+    };
     let (provider, _) = policy.gateway_provider().expect("a gateway");
     let session = Some(vs_ai_client::Secret::new("phien-dang-nhap-cua-sinh-vien"));
     let checked = check(&provider, session).expect("models");

@@ -473,7 +473,12 @@ impl Assistant {
             Some((Provider::new(Kind::OpenRouter), page.to_owned()))
         });
         let (provider, page) = gateway.ok_or("Chưa có cổng kết nối một chạm.")?;
-        let sign = SignIn::start(provider.clone(), &page).map_err(|e| e.message_vi())?;
+        self.sign_in_at(provider, &page)
+    }
+
+    /// Starts signing in at a page, such as the organization's: as [`Self::sign_in`].
+    pub fn sign_in_at(&mut self, provider: Provider, page: &str) -> Result<String, String> {
+        let sign = SignIn::start(provider.clone(), page).map_err(|e| e.message_vi())?;
         let url = sign.url().to_owned();
         let cancel = Cancel::default();
         let stop = cancel.clone();

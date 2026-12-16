@@ -61,6 +61,8 @@ impl Tab {
 /// The form for connecting a model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Way {
+    /// Signing in with the organization's account at its own gateway.
+    Org,
     /// Connecting in one step through the gateway.
     Gateway,
     Key,
@@ -230,6 +232,7 @@ impl VietWordApp {
                 return;
             }
             match st.way {
+                Some(Way::Org) => self.org_form(ui, st),
                 Some(Way::Gateway) => self.gateway_form(ui, st),
                 Some(Way::Key) => self.key_form(ui, st),
                 Some(Way::Local) => self.local_form(ui, st),
@@ -243,7 +246,8 @@ impl VietWordApp {
             "Nhanh nhất là thẻ đầu tiên: vào tài khoản trên trình duyệt rồi bấm cho phép. Các thẻ khác dùng khóa API của chính bạn, hoặc mô hình chạy trên máy.",
         ));
         ui.add_space(2.0);
-        if let Some(pick) = ai_accounts::cards(ui, None, 2) {
+        let picks = self.picks();
+        if let Some(pick) = ai_accounts::cards(ui, &picks, None, 2) {
             self.pick(st, pick);
         }
     }
@@ -253,6 +257,18 @@ impl VietWordApp {
         st.message = None;
         st.model.clear();
         match pick {
+            Pick::Key(Kind::Gateway) => {
+                st.way = Some(Way::Org);
+                st.message = None;
+                let org = self.assistant.ai().policy().gateway_provider();
+                match org.map(|(provider, page)| self.assistant.sign_in_at(provider, &page)) {
+                    Some(Ok(url)) => st.open = Some(url),
+                    Some(Err(why)) => st.message = Some((why, true)),
+                    None => {
+                        st.message = Some(("Tổ chức của bạn chưa đặt cổng AI.".into(), true));
+                    }
+                }
+            }
             Pick::Gateway => {
                 st.way = Some(Way::Gateway);
                 if self.kinds_allowed().contains(&Kind::OpenRouter) {
@@ -494,6 +510,80 @@ impl VietWordApp {
                 ui.label(muted(
                     "Chi phí tính vào tài khoản OpenRouter của bạn theo lượng dùng; nạp tiền tại openrouter.ai. VietWord không thấy mật khẩu của bạn; khóa được cất trong kho khóa của hệ điều hành.",
                 ));
+            });
+    }
+
+    /// Signing in with the organization's account: its page is open in the browser; once the
+    /// person is signed in, the organization's model is used at once.
+    fn org_form(&mut self, ui: &mut Ui, st: &mut Settings) {
+        if let Some(url) = st.open.take() {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+        }
+        let Some(org) = self.assistant.ai().policy().gateway.clone() else {
+            danger(ui, "Tổ chức của bạn chưa đặt cổng AI.");
+            return;
+        };
+        let name = org.name.clone();
+        egui::Frame::new()
+            .fill(theme::BG)
+            .corner_radius(10)
+            .inner_margin(Margin::same(12))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(bold(format!("Đăng nhập tài khoản {name}")));
+                let found = self.assistant.found().map(|f| {
+                    f.as_ref()
+                        .map(|c| c.models.iter().map(|m| m.id.clone()).collect::<Vec<_>>())
+                        .map_err(Clone::clone)
+                });
+                match found {
+                    Some(Ok(models)) => {
+                        let wanted = org.model.filter(|m| models.contains(m));
+                        let Some(model) = wanted.or_else(|| models.first().cloned()) else {
+                            danger(ui, &format!("Cổng AI của {name} chưa có mô hình nào cho bạn. Hãy hỏi người quản lý."));
+                            return;
+                        };
+                        match self.assistant.connect(&model) {
+                            Ok(()) => {
+                                st.message = Some((
+                                    format!("Đã đăng nhập {name}. Trợ lý AI đang dùng {model}."),
+                                    false,
+                                ));
+                                st.way = None;
+                                self.assistant.forget_found();
+                            }
+                            Err(why) => st.message = Some((why, true)),
+                        }
+                    }
+                    Some(Err(why)) => {
+                        danger(ui, &why);
+                        if primary(ui, "Đăng nhập lại") {
+                            self.pick(st, Pick::Key(Kind::Gateway));
+                        }
+                    }
+                    None => {
+                        ui.label(format!("Trang đăng nhập của {name} đã mở trong trình duyệt. Đăng nhập bằng tài khoản của bạn ở đó."));
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(muted("VietWord đang chờ trình duyệt…"));
+                        });
+                        ui.horizontal(|ui| {
+                            let url = self.assistant.sign_in_url().map(str::to_owned);
+                            if let Some(url) = url
+                                && ui.button("Mở lại trang").on_hover_text(&url).clicked()
+                            {
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                            }
+                            if ui.button("Hủy").clicked() {
+                                self.assistant.forget_found();
+                                st.way = None;
+                            }
+                        });
+                    }
+                }
+                ui.label(muted(format!(
+                    "Khóa của Claude, OpenAI nằm trên cổng của {name}, không nằm trên máy bạn. VietWord chỉ giữ phiên đăng nhập, trong kho khóa của hệ điều hành."
+                )));
             });
     }
 

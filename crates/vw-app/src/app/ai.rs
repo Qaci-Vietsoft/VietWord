@@ -919,7 +919,8 @@ impl VietWordApp {
             .id_salt("assistant-accounts")
             .auto_shrink(false)
             .show(ui, |ui| {
-                if let Some(pick) = ai_accounts::cards(ui, None, 1) {
+                let picks = self.picks();
+                if let Some(pick) = ai_accounts::cards(ui, &picks, None, 1) {
                     out.push(Act::Connect(pick));
                 }
             });

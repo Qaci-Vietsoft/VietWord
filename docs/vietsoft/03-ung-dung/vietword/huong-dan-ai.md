@@ -15,6 +15,10 @@ Bấm **Trợ lý AI** ở cạnh phải cửa sổ. Khi chưa kết nối, ngă
 | Khóa API của bạn | Cần câu trả lời tốt hơn, chấp nhận trả tiền cho nhà cung cấp | Gửi tới nhà cung cấp bạn chọn |
 | Agent bên ngoài | Bạn đã dùng sẵn một ứng dụng AI có hỗ trợ MCP | Ứng dụng đó đọc qua VietWord, xem mục 5 |
 
+### Tài khoản tổ chức
+
+Nếu trường hoặc công ty của bạn có cổng AI riêng, thẻ đầu tiên là **Tài khoản tổ chức**. Bấm vào, trình duyệt mở trang đăng nhập của tổ chức (thường là tài khoản Microsoft của trường, công ty). Đăng nhập xong, quay lại VietWord là Trợ lý AI dùng được ngay với mô hình tổ chức chọn sẵn. Bạn không cần khóa và không trả tiền; khóa Claude, OpenAI nằm trên cổng của tổ chức. Thẻ này chỉ có khi người quản lý máy đã đặt cổng (mục 7).
+
 ### Kết nối một chạm: Claude, ChatGPT, Gemini
 
 1. Bấm thẻ đầu tiên, **Claude, ChatGPT, Gemini**.
@@ -130,10 +134,16 @@ Trên Windows, đặt chính sách trong `HKLM\SOFTWARE\Policies\VietSoft\AI`:
 | `Providers` | Chuỗi | Danh sách cách nhau bằng dấu phẩy: `anthropic`, `open_ai`, `gemini`, `open_router`, `custom`, `ollama`, `lm_studio` |
 | `ForceMask` | DWORD | `1`: luôn che dữ liệu cá nhân khi gửi ra ngoài máy |
 | `AllowAgents` | DWORD | `0`: không cho mở cổng cho agent bên ngoài |
+| `GatewayName` | Chuỗi | Tên tổ chức hiện trên thẻ "Tài khoản tổ chức", ví dụ `Trường Đại học Việt Nhật` |
+| `GatewayUrl` | Chuỗi | Địa chỉ cổng AI của tổ chức, tương thích OpenAI, phải là `https`, ví dụ `https://ai.truong.edu.vn/v1` |
+| `GatewayLoginPage` | Chuỗi | Trang đăng nhập cho VietSoft, phải là `https` |
+| `GatewayModel` | Chuỗi | Mô hình dùng ngay sau khi đăng nhập; bỏ trống thì dùng mô hình đầu tiên cổng trả về |
 
 `Mode` viết sai thì AI bị tắt, để lỗi gõ không vô tình mở giới hạn.
 
-Trên macOS và Linux, dùng tệp JSON `/Library/Application Support/VietSoft/ai-policy.json` hoặc `/etc/vietsoft/ai-policy.json`, với các tên `mode`, `providers`, `force_mask`, `allow_agents`.
+Trên macOS và Linux, dùng tệp JSON `/Library/Application Support/VietSoft/ai-policy.json` hoặc `/etc/vietsoft/ai-policy.json`, với các tên `mode`, `providers`, `force_mask`, `allow_agents`, và cổng AI trong mục `gateway` (`name`, `url`, `login_page`, `model`).
+
+Cổng của tổ chức luôn được dùng khi đã đặt, kể cả khi `Mode` là `only` với danh sách khác; chỉ `off` và `local` chặn nó. Cổng cần làm theo [giao diện cổng AI cho ứng dụng VietSoft](../../02-nen-tang-chung/giao-dien-cong-ai-to-chuc.md).
 
 Ví dụ cho phòng thi:
 

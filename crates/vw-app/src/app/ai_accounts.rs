@@ -155,12 +155,17 @@ pub(super) fn card(ui: &mut Ui, pick: Pick, selected: bool, width: f32) -> Respo
 }
 
 /// The cards in rows of `per_row`; returns the one clicked.
-pub(super) fn cards(ui: &mut Ui, selected: Option<Pick>, per_row: usize) -> Option<Pick> {
+pub(super) fn cards(
+    ui: &mut Ui,
+    picks: &[Pick],
+    selected: Option<Pick>,
+    per_row: usize,
+) -> Option<Pick> {
     let gap = 8.0;
     let per_row = per_row.max(1);
     let width = ((ui.available_width() - gap * (per_row as f32 - 1.0)) / per_row as f32).max(160.0);
     let mut clicked = None;
-    for row in Pick::ALL.chunks(per_row) {
+    for row in picks.chunks(per_row) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             for &pick in row {
@@ -180,6 +185,17 @@ pub(super) enum Ask {
 }
 
 impl VietWordApp {
+    /// The ways to connect: the organization's own account first, when it has a gateway.
+    pub(super) fn picks(&self) -> Vec<Pick> {
+        let org = self.assistant.ai().policy().gateway_provider().is_some();
+        let mut out = Vec::with_capacity(Pick::ALL.len() + 1);
+        if org {
+            out.push(Pick::Key(Kind::Gateway));
+        }
+        out.extend(Pick::ALL);
+        out
+    }
+
     /// The accounts connected so far: the one in use, the others to move to or remove.
     pub(super) fn account_rows(&self, ui: &mut Ui) -> Option<Ask> {
         let ai = self.assistant.ai();
