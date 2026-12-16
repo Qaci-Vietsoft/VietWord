@@ -4,6 +4,9 @@
 #
 #   powershell -ExecutionPolicy Bypass -File tools\interop\check-in-word.ps1
 #
+# A second pass saves each file with the Design tab's watermark, page colour and page border and
+# its first picture cropped beside the text, and asks Word what it sees (WRD-F4.4, WRD-F3.2).
+#
 # Needs Microsoft Word on Windows and cargo. Writes target\interop\report.md and the saved files
 # next to it. Word runs hidden and is closed at the end.
 
@@ -44,6 +47,7 @@ $word.Visible = $false
 $word.DisplayAlerts = 0
 $version = $word.Version
 $lines = @('| Tệp | Word mở tệp đã lưu | Chữ sửa và đoạn thêm | Khác bản gốc |', '|---|---|---|---|')
+$designLines = @('| Tệp | Word mở | Hình mờ trong đầu trang | Màu trang | Viền trang | Hình nổi |', '|---|---|---|---|---|---|')
 $details = @()
 try {
     foreach ($f in Get-ChildItem -Recurse -Filter *.docx $corpus) {
@@ -82,13 +86,41 @@ try {
         $details += '|---|---|---|'
         foreach ($k in $before.Keys) { $details += "| $k | $($before[$k]) | $($after[$k]) |" }
         $details += ''
+
+        $styled = Join-Path $out ($f.BaseName + '.design.docx')
+        & $tool $f.FullName $styled --design | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            $designLines += "| $($f.Name) | VietWord không lưu được | — | — | — | — |"
+            continue
+        }
+        try {
+            $c = $word.Documents.Open($styled, $false, $true, $false)
+        }
+        catch {
+            $designLines += "| $($f.Name) | **Lỗi**: $($_.Exception.Message) | — | — | — | — |"
+            continue
+        }
+        $mark = 'không'
+        foreach ($s in $c.Sections(1).Headers(1).Shapes) {
+            $t = $null
+            try { $t = $s.TextEffect.Text } catch {}
+            if ($t) { $mark = $t.Trim() }
+        }
+        $fill = $c.Background.Fill.ForeColor.RGB
+        # Word gives colours as 0xBBGGRR.
+        $paper = if ($c.Background.Fill.Visible) { '#{0:X2}{1:X2}{2:X2}' -f ($fill -band 0xFF), (($fill -shr 8) -band 0xFF), (($fill -shr 16) -band 0xFF) } else { 'không' }
+        $border = $c.Sections(1).Borders(1)
+        $line = if ($c.Sections(1).Borders.Enable) { "kiểu $($border.LineStyle)" } else { 'không' }
+        $floats = $c.Shapes.Count
+        $c.Close([ref]0)
+        $designLines += "| $($f.Name) | mở được | $mark | $paper | $line | $floats |"
     }
 }
 finally {
     $word.Quit([ref]0)
     [System.Runtime.InteropServices.Marshal]::ReleaseComObject($word) | Out-Null
 }
-$report = @("# Kiểm tra mở lại bằng Microsoft Word", '', "Word $version, $(Get-Date -Format 'yyyy-MM-dd HH:mm')", '') + $lines + @('', '"Đoạn" của bản đã lưu được so với bản gốc cộng một đoạn VietWord thêm.', '') + $details
+$report = @("# Kiểm tra mở lại bằng Microsoft Word", '', "Word $version, $(Get-Date -Format 'yyyy-MM-dd HH:mm')", '') + $lines + @('', '"Đoạn" của bản đã lưu được so với bản gốc cộng một đoạn VietWord thêm.', '', '## Tab Thiết kế và ảnh nổi', '', 'Mỗi tệp được lưu thêm một bản có hình mờ "BẢN NHÁP", màu trang #FFF2CC, viền đôi, và ảnh đầu tiên (nếu có) cắt 10 % bên trái, bao chữ vuông. "Hình nổi" là số hình Word thấy trong thân bài; "kiểu 7" là viền đôi của Word.', '') + $designLines + @('') + $details
 $path = Join-Path $out 'report.md'
 [IO.File]::WriteAllLines($path, $report, (New-Object System.Text.UTF8Encoding $false))
 Write-Output "Báo cáo: $path"
