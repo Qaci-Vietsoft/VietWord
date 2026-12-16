@@ -182,8 +182,9 @@ impl Window<'_> {
         out
     }
 
-    fn open_ai_tab(&mut self) {
-        self.click("AI");
+    /// Opens the assistant's pane from the bar on the window's right edge.
+    fn open_assistant(&mut self) {
+        self.click("Trợ lý AI");
     }
 }
 
@@ -191,8 +192,7 @@ impl Window<'_> {
 #[test]
 fn the_assistant_first_asks_for_a_model_in_three_ways() {
     let mut w = Desk::new().open(None);
-    w.open_ai_tab();
-    w.click("Bảng trợ lý");
+    w.open_assistant();
     assert!(w.shows("AI đang tắt"));
     w.click("Kết nối mô hình");
     for way in ["Khóa API của bạn", "Mô hình trên máy", "Agent bên ngoài"] {
@@ -209,7 +209,7 @@ fn a_key_is_tried_then_only_its_end_shows() {
     let server = Server::start(reply("ok"));
     let desk = Desk::new();
     let mut w = desk.open(None);
-    w.open_ai_tab();
+    w.open_assistant();
     w.click("Cài đặt AI");
     w.click("Khóa API của bạn");
     w.click("Nhà cung cấp");
@@ -289,7 +289,7 @@ fn a_rewrite_goes_from_the_selection_to_the_document_and_back() {
     let server = Server::start(reply(ACADEMIC));
     let desk = Desk::with_model(Kind::Custom, &server);
     let mut w = desk.open(Some(&desk.file(&[PLAIN])));
-    w.open_ai_tab();
+    w.open_assistant();
     assert!(w.disabled("Viết lại"), "nothing is selected");
     w.key(egui::Key::A);
     w.click("Viết lại");
@@ -312,8 +312,9 @@ fn the_policy_switches_the_buttons_off_and_editing_goes_on() {
     desk.policy = Policy::off();
     let mut w = desk.open(Some(&desk.file(&[PLAIN])));
     w.key(egui::Key::A);
-    w.open_ai_tab();
-    for button in ["Bảng trợ lý", "Viết lại", "Tóm tắt bài", "Dàn ý"] {
+    w.open_assistant();
+    assert!(w.shows("Tổ chức của bạn đã tắt tính năng AI"), "the pane says why");
+    for button in ["Viết lại", "Tóm tắt", "Tóm tắt bài", "Dàn ý", "Tác vụ mẫu"] {
         assert!(w.disabled(button), "{button}");
     }
     w.click("Cài đặt AI");
@@ -325,13 +326,56 @@ fn the_policy_switches_the_buttons_off_and_editing_goes_on() {
     assert_eq!(w.texts(), ["Đã sửa"]);
 }
 
+// AI-F07 "bảng trợ lý bên phải": the pane opens beside the page from the bar on the right edge
+// or with Ctrl+Alt+I, so one works and talks to the assistant at once; what was asked earlier
+// stays in sight, Enter sends, and a new conversation starts clean.
+#[test]
+fn the_assistant_sits_beside_the_page_and_keeps_the_conversation() {
+    let server = Server::start(reply(ACADEMIC));
+    let desk = Desk::with_model(Kind::Custom, &server);
+    let mut w = desk.open(Some(&desk.file(&[PLAIN])));
+    let pane = egui::Modifiers::COMMAND | egui::Modifiers::ALT;
+    w.0.key_press_modifiers(pane, egui::Key::I);
+    w.0.run_ok();
+    assert!(w.has("Gửi yêu cầu"), "Ctrl+Alt+I opens the pane");
+    let send = w.0.get_by_label("Gửi yêu cầu").rect();
+    let write = w.0.get_by_label("Viết lại").rect();
+    let width = w.0.ctx.content_rect().width();
+    assert!(send.left() > width / 2.0 && write.left() > width / 2.0, "on the right");
+
+    w.key(egui::Key::A);
+    w.click("Viết lại");
+    w.click("Học thuật");
+    w.wait("the proposal", |w| w.has("Chấp nhận"));
+    w.click("Chấp nhận");
+    assert_eq!(w.texts(), [ACADEMIC]);
+    w.0.event(egui::Event::Text(" Hết.".into()));
+    w.0.run_ok();
+    assert!(w.texts()[0].ends_with("Hết."), "the page still takes the keys");
+
+    let question = "Gợi ý một tiêu đề cho đoạn này";
+    w.type_in("Yêu cầu cho trợ lý", question);
+    w.0.key_press(egui::Key::Enter);
+    w.0.run_ok();
+    w.wait("the answer", |_| server.sent().len() == 2);
+    assert!(server.sent()[1].contains(question));
+    assert!(w.shows(question), "what was asked is in the conversation");
+    assert!(w.shows("Đã đưa vào tài liệu"), "the earlier turn stays in sight");
+
+    w.click("Cuộc trò chuyện mới");
+    assert!(!w.shows("Đã đưa vào tài liệu") && !w.shows(question));
+    w.0.key_press_modifiers(pane, egui::Key::I);
+    w.0.run_ok();
+    assert!(!w.has("Gửi yêu cầu"), "Ctrl+Alt+I closes it again");
+}
+
 // platform-ai-gateway, Scenario: Chỉ cho mô hình trên máy
 #[test]
 fn a_provider_the_organization_does_not_allow_is_not_offered() {
     let mut desk = Desk::new();
     desk.policy.allowed = Allowed::LocalOnly;
     let mut w = desk.open(None);
-    w.open_ai_tab();
+    w.open_assistant();
     w.click("Cài đặt AI");
     w.click("Khóa API của bạn");
     assert!(w.shows("Tổ chức của bạn chỉ cho dùng mô hình trên máy"));
@@ -344,7 +388,7 @@ fn the_first_send_names_the_provider_and_shows_the_size() {
     let server = Server::start(reply("- Ý chính"));
     let desk = Desk::with_model(Kind::OpenAi, &server);
     let mut w = desk.open(Some(&desk.file(&["SĐT 0987 654 321", PLAIN])));
-    w.open_ai_tab();
+    w.open_assistant();
     w.click("Tóm tắt bài");
     w.click("Cả tài liệu");
     for part in [
@@ -389,7 +433,7 @@ fn hidden_text_is_warned_about_and_found() {
     doc.insert_text_with(hidden, 0, order, white)
         .expect("inserts");
     let mut w = desk.open(Some(&desk.save(&doc)));
-    w.open_ai_tab();
+    w.open_assistant();
     w.click("Tóm tắt bài");
     w.click("Cả tài liệu");
     w.wait("the summary", |w| w.has("Chèn vào tài liệu"));
@@ -406,7 +450,7 @@ fn the_page_takes_keys_while_an_answer_comes() {
     let desk = Desk::with_model(Kind::Custom, &server);
     let mut w = desk.open(Some(&desk.file(&[PLAIN])));
     w.key(egui::Key::A);
-    w.open_ai_tab();
+    w.open_assistant();
     w.click("Tóm tắt");
     w.wait("the start", |w| w.shows("Ý một"));
     assert!(w.has("Dừng"));
@@ -426,7 +470,7 @@ fn a_pack_task_is_read_and_changed_before_it_is_sent() {
     let mut w = desk.open(Some(&desk.file(&[PLAIN])));
     let pack = vs_task_pack::Pack::sample().expect("our pack");
     let task = &pack.tasks[0];
-    w.open_ai_tab();
+    w.open_assistant();
     w.click("Tác vụ mẫu");
     w.click(&task.name);
     assert!(w.shows(task.prompt.trim()));
@@ -476,7 +520,7 @@ fn call_and(
 
 /// The person opens the gate and lets the agent into the document.
 fn let_in(w: &mut Window<'_>, desk: &Desk) {
-    w.open_ai_tab();
+    w.open_assistant();
     w.click("Cổng: tắt");
     w.click("Cho phép AI điều khiển VietSoft");
     w.click("Đóng");
@@ -491,7 +535,7 @@ fn let_in(w: &mut Window<'_>, desk: &Desk) {
 fn an_agent_waits_for_the_person_to_allow_it() {
     let desk = Desk::new();
     let mut w = desk.open(Some(&desk.file(&[PLAIN])));
-    w.open_ai_tab();
+    w.open_assistant();
     w.click("Cổng: tắt");
     w.click("Cho phép AI điều khiển VietSoft");
     assert!(announced(&desk.dir).is_some());
@@ -617,7 +661,7 @@ fn the_ai_log_is_read_and_cleared() {
     let server = Server::start(reply("- Ý chính"));
     let desk = Desk::with_model(Kind::Custom, &server);
     let mut w = desk.open(Some(&desk.file(&[PLAIN])));
-    w.open_ai_tab();
+    w.open_assistant();
     w.click("Tóm tắt bài");
     w.click("Cả tài liệu");
     w.wait("the summary", |w| w.has("Chèn vào tài liệu"));
