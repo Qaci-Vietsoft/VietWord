@@ -6,7 +6,7 @@ VietWord cài xong thì AI đang tắt. Khi chưa kết nối mô hình nào, Vi
 
 ## 1. Kết nối một mô hình AI
 
-Mở thẻ **AI**, bấm **Cài đặt AI**, rồi chọn một trong ba cách.
+Bấm **Trợ lý AI** ở cạnh phải cửa sổ. Khi chưa kết nối, ngăn trợ lý hiện danh sách tài khoản AI để chọn: Claude, OpenAI, Google Gemini, OpenRouter, mô hình trên máy, máy chủ khác, và ứng dụng AI bạn đang dùng. Danh sách này cũng có trong **Cài đặt AI**, mục **Mô hình**. Có ba cách:
 
 | Cách | Hợp khi | Chữ trong tài liệu đi đâu |
 |---|---|---|
@@ -25,13 +25,20 @@ Mô hình nhỏ viết tiếng Việt kém hơn và chậm hơn trên máy yếu
 
 ### Khóa API của bạn
 
-1. Vào trang của nhà cung cấp (Anthropic, OpenAI, Google Gemini hoặc OpenRouter), tạo một khóa API. Đây là dịch vụ trả tiền theo lượng dùng, tách khỏi gói chat hằng tháng.
-2. Trong VietWord, chọn **Khóa API của bạn**, chọn nhà cung cấp, dán khóa, bấm **Kiểm tra kết nối**.
-3. Chọn mô hình, bấm **Dùng mô hình này**.
+1. Bấm thẻ của nhà cung cấp, ví dụ **Claude (Anthropic)**.
+2. Bấm **Mở trang lấy khóa**. Trình duyệt mở trang khóa API của nhà cung cấp (Claude Console, OpenAI Platform, Google AI Studio hoặc OpenRouter). Đăng nhập bằng tài khoản của bạn ở đó và tạo một khóa. Đây là dịch vụ trả tiền theo lượng dùng, tách khỏi gói chat hằng tháng như Claude Pro hay ChatGPT Plus.
+3. Chép khóa, dán vào ô **Khóa API**, bấm **Bước 3. Kết nối**. Dán nhầm khóa của hãng khác thì VietWord báo ngay và chưa gửi khóa đi đâu.
+4. Chọn mô hình, bấm **Dùng mô hình này**.
 
-Khóa nằm trong kho mật khẩu của hệ điều hành (trên Windows là Credential Manager). VietWord không ghi khóa vào tệp nào và chỉ hiện 4 ký tự cuối. Muốn xóa khóa, bấm **Gỡ kết nối này**.
+Khóa nằm trong kho mật khẩu của hệ điều hành (trên Windows là Credential Manager). VietWord không ghi khóa vào tệp nào và chỉ hiện 4 ký tự cuối.
 
-Trường có máy chủ AI riêng thì chọn **Địa chỉ tự nhập** và điền địa chỉ người quản lý đưa.
+Muốn dùng gói chat bạn đang trả tiền hằng tháng, chọn thẻ **Ứng dụng AI bạn đang dùng** (mục 5): ứng dụng đó, ví dụ Claude Desktop, làm việc trong VietWord bằng gói của bạn. Nhà cung cấp không cho ứng dụng khác dùng đăng nhập của gói chat, nên VietWord không có nút đăng nhập Claude.ai hay ChatGPT.
+
+Trường có máy chủ AI riêng thì chọn **Máy chủ khác** và điền địa chỉ người quản lý đưa.
+
+### Nhiều tài khoản
+
+VietWord nhớ mọi tài khoản đã kết nối. Dòng tên mô hình ở đầu ngăn trợ lý là một menu: bấm vào để chuyển sang tài khoản khác mà không phải dán lại khóa, hoặc bấm **Thêm tài khoản…**. Trong **Cài đặt AI**, mục **Tài khoản AI của bạn**, bấm **Dùng** để chuyển, **Gỡ** để xóa khóa của một tài khoản; các tài khoản khác giữ nguyên.
 
 ## 2. Viết lại, tóm tắt, lập dàn ý
 

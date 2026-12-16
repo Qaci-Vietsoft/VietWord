@@ -243,12 +243,31 @@ impl Kind {
 impl Kind {
     /// The page where the person signs in to their own account at the provider and makes a
     /// key, or downloads the program.
+    /// Never the chat product's sign-in, which other apps may not use (ADR-0012).
     pub fn sign_in_url(self) -> Option<&'static str> {
-        None
+        match self {
+            Kind::Anthropic => Some("https://platform.claude.com/settings/keys"),
+            Kind::OpenAi => Some("https://platform.openai.com/api-keys"),
+            Kind::Gemini => Some("https://aistudio.google.com/apikey"),
+            Kind::OpenRouter => Some("https://openrouter.ai/settings/keys"),
+            Kind::Ollama => Some("https://ollama.com/download"),
+            Kind::LmStudio => Some("https://lmstudio.ai"),
+            Kind::Custom => None,
+        }
     }
 
     /// The provider a pasted key comes from, by how its keys begin.
-    pub fn from_key(_key: &str) -> Option<Kind> {
-        None
+    pub fn from_key(key: &str) -> Option<Kind> {
+        let key = key.trim();
+        // The longer beginnings first: every one of these also starts with `sk-`.
+        [
+            ("sk-ant-", Kind::Anthropic),
+            ("sk-or-", Kind::OpenRouter),
+            ("AIza", Kind::Gemini),
+            ("sk-", Kind::OpenAi),
+        ]
+        .into_iter()
+        .find(|(start, _)| key.starts_with(start))
+        .map(|(_, kind)| kind)
     }
 }

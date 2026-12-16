@@ -51,12 +51,13 @@ Người dùng SHALL kết nối được nhà cung cấp theo hai chuẩn giao 
 - **THEN** không tìm thấy chuỗi khóa
 
 ### Requirement: Danh sách tài khoản AI (AI-F01, AI-F02)
-Khi người dùng bấm "Kết nối mô hình", ứng dụng SHALL hiện danh sách nhà cung cấp để chọn: Claude, OpenAI, Gemini, OpenRouter, Ollama, LM Studio, máy chủ tự nhập, kèm lối dùng gói chat có sẵn của người dùng qua agent MCP; với nhà cung cấp cần khóa, ứng dụng SHALL có nút mở trang của nhà cung cấp trong trình duyệt để người dùng đăng nhập tài khoản API của chính họ và tạo khóa, rồi dán khóa vào app; ứng dụng SHALL nhận ra khóa dán nhầm nhà cung cấp trước khi gửi đi đâu; ứng dụng SHALL nhớ mọi tài khoản đã kết nối và cho chuyển giữa chúng mà không nhập lại khóa; gỡ một tài khoản SHALL xóa khóa của tài khoản đó và giữ nguyên các tài khoản khác. Trang mở ra SHALL là trang quản lý khóa API, không phải trang đăng nhập của sản phẩm chat (claude.ai, chatgpt.com).
+Khi người dùng mở ngăn Trợ lý AI lúc chưa kết nối, hoặc mở Cài đặt AI, ứng dụng SHALL hiện danh sách nhà cung cấp để chọn: Claude, OpenAI, Gemini, OpenRouter, Ollama, LM Studio, máy chủ tự nhập, kèm lối dùng gói chat có sẵn của người dùng qua agent MCP; với nhà cung cấp cần khóa, ứng dụng SHALL có nút mở trang của nhà cung cấp trong trình duyệt để người dùng đăng nhập tài khoản API của chính họ và tạo khóa, rồi dán khóa vào app; ứng dụng SHALL nhận ra khóa dán nhầm nhà cung cấp trước khi gửi đi đâu; ứng dụng SHALL nhớ mọi tài khoản đã kết nối và cho chuyển giữa chúng mà không nhập lại khóa; gỡ một tài khoản SHALL xóa khóa của tài khoản đó và giữ nguyên các tài khoản khác. Trang mở ra SHALL là trang quản lý khóa API, không phải trang đăng nhập của sản phẩm chat (claude.ai, chatgpt.com).
 
 #### Scenario: Chọn nhà cung cấp từ danh sách
-- **WHEN** người dùng bấm "Kết nối mô hình" trong ngăn Trợ lý AI
+- **WHEN** người dùng mở ngăn Trợ lý AI khi chưa kết nối tài khoản nào
 - **THEN** ứng dụng hiện danh sách nhà cung cấp kèm mô tả ngắn về chi phí và nơi dữ liệu đi tới
-- **AND** chọn "Claude" thì có nút mở trang tạo khóa của Claude Console trong trình duyệt
+- **AND** chọn "Claude (Anthropic)" thì có nút mở trang tạo khóa của Claude Console trong trình duyệt
+- **AND** không có nút đăng nhập Claude.ai hay ChatGPT
 
 #### Scenario: Nhận ra khóa
 - **GIVEN** người dùng đang ở mục OpenAI

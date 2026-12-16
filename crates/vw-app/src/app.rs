@@ -3,6 +3,7 @@
 //! edit an action makes goes through the [`Editor`] and so through engine commands.
 
 mod ai;
+mod ai_accounts;
 mod ai_settings;
 
 use std::path::{Path, PathBuf};

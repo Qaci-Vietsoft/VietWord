@@ -54,7 +54,7 @@ fn the_accounts_are_remembered_after_the_app_closes() {
     let one = models("mot");
     let two = models("hai");
     let dir = temp_dir();
-    let (p1, p2) = (at(Kind::Ollama, &one), at(Kind::LmStudio, &two));
+    let (p1, p2) = (at(Kind::Custom, &one), at(Kind::LmStudio, &two));
     {
         let mut ai = open(&dir, Policy::default());
         for (p, m) in [(&p1, "mot"), (&p2, "hai")] {

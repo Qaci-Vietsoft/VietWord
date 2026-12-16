@@ -12,7 +12,7 @@
 - [x] 1.6 Nhật ký AI trên máy, nút xóa; test "Xóa nhật ký" — *nhánh `feat/ai-plugin`*
 - [x] 1.7 Che PII trên máy kèm proptest các dạng số; test các scenario của AI-F06 (2) — *nhánh `feat/ai-plugin`*
 - [x] 1.8 Đọc chính sách tổ chức; test "Tổ chức tắt AI", "Chỉ cho mô hình trên máy", "Chưa kết nối mô hình nào" — *nhánh `feat/ai-plugin`*
-- [ ] 1.9 Danh sách tài khoản AI: chọn nhà cung cấp, mở trang lấy khóa, nhận ra khóa dán nhầm, nhớ nhiều tài khoản và chuyển qua lại; test các scenario của "Danh sách tài khoản AI" (4)
+- [x] 1.9 Danh sách tài khoản AI: chọn nhà cung cấp, mở trang lấy khóa, nhận ra khóa dán nhầm, nhớ nhiều tài khoản và chuyển qua lại; test các scenario của "Danh sách tài khoản AI" (4) — *nhánh `feat/ai-accounts`*
 
 ## 2. `vs-mcp`
 

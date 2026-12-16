@@ -237,6 +237,9 @@ impl Ai {
             if provider.is_local() {
                 s.local = Some(provider.clone());
             }
+            if !s.accounts.contains(&provider) {
+                s.accounts.push(provider.clone());
+            }
             s.provider = Some(provider);
             s.enabled = true;
         })
@@ -244,12 +247,38 @@ impl Ai {
 
     /// The providers connected so far, in the order they were connected.
     pub fn accounts(&self) -> Vec<Provider> {
-        Vec::new()
+        let s = &self.settings;
+        // Settings saved before the list existed name only the ones in use.
+        let older = [s.provider.as_ref(), s.local.as_ref()]
+            .into_iter()
+            .flatten();
+        let mut all: Vec<Provider> = Vec::new();
+        for p in s.accounts.iter().chain(older) {
+            if !all.contains(p) && s.model(p).is_some() {
+                all.push(p.clone());
+            }
+        }
+        all
     }
 
     /// Moves to a provider connected before; its key stays where it is.
-    pub fn use_account(&mut self, _provider: &Provider) -> Result<(), AiError> {
-        Err(AiError::NotConnected)
+    pub fn use_account(&mut self, provider: &Provider) -> Result<(), AiError> {
+        if !self.accounts().contains(provider) {
+            return Err(AiError::NotConnected);
+        }
+        if self.policy.allowed == Allowed::Nothing {
+            return Err(AiError::OffByPolicy);
+        }
+        if !self.policy.allows(provider) {
+            return Err(AiError::NotAllowed(provider.kind));
+        }
+        self.update(|s| {
+            if provider.is_local() {
+                s.local = Some(provider.clone());
+            }
+            s.provider = Some(provider.clone());
+            s.enabled = true;
+        })
     }
 
     /// The saved key of a provider, for testing the connection again.
@@ -263,6 +292,7 @@ impl Ai {
         removed.map_err(AiError::Storage)?;
         self.update(|s| {
             s.models.remove(provider.url());
+            s.accounts.retain(|p| p != provider);
             s.consents
                 .retain(|c| c.kind != provider.kind || c.host != provider.host());
             for slot in [&mut s.provider, &mut s.local] {

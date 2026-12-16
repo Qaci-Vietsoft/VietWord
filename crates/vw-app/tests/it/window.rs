@@ -188,16 +188,21 @@ impl Window<'_> {
     }
 }
 
-// platform-ai-gateway, Scenario: Chưa kết nối mô hình nào; AI-F07, Scenario: Chưa kết nối mô hình
+// platform-ai-gateway, Scenario: Chưa kết nối mô hình nào; AI-F07, Scenario: Chưa kết nối mô hình;
+// AI-F01, Scenario: Chọn nhà cung cấp từ danh sách
 #[test]
 fn the_assistant_first_asks_for_a_model_in_three_ways() {
     let mut w = Desk::new().open(None);
     w.open_assistant();
     assert!(w.shows("AI đang tắt"));
-    w.click("Kết nối mô hình");
-    for way in ["Khóa API của bạn", "Mô hình trên máy", "Agent bên ngoài"] {
+    for way in [
+        "Claude (Anthropic)",
+        "Mô hình trên máy",
+        "Ứng dụng AI bạn đang dùng",
+    ] {
         assert!(w.has(way), "{way}");
     }
+    w.click("Cài đặt AI");
     // AI-F02: nobody signs in with a chat subscription here.
     let all = w.everything().to_lowercase();
     assert!(!all.contains("đăng nhập") && !all.contains("claude.ai"));
@@ -211,9 +216,7 @@ fn a_key_is_tried_then_only_its_end_shows() {
     let mut w = desk.open(None);
     w.open_assistant();
     w.click("Cài đặt AI");
-    w.click("Khóa API của bạn");
-    w.click("Nhà cung cấp");
-    w.click(Kind::Custom.label());
+    w.click("Máy chủ khác");
     w.type_in("Địa chỉ", &server.url());
     w.type_in("Khóa API", "sk-khoa-da-thu-hoi");
     w.click("Kiểm tra kết nối");
@@ -233,6 +236,50 @@ fn a_key_is_tried_then_only_its_end_shows() {
         let bytes = std::fs::read(f.path()).unwrap_or_default();
         assert!(!String::from_utf8_lossy(&bytes).contains(KEY));
     }
+}
+
+// AI-F01, Scenario: Nhận ra khóa
+#[test]
+fn a_key_pasted_under_another_provider_is_caught_before_it_is_sent() {
+    let mut w = Desk::new().open(None);
+    w.open_assistant();
+    w.click("Cài đặt AI");
+    w.click("OpenAI");
+    assert!(w.has("Mở trang lấy khóa OpenAI"));
+    w.type_in("Khóa API", "sk-ant-api03-khoa-cua-toi");
+    assert!(w.shows("Khóa này có vẻ là của Claude (Anthropic)"));
+    assert!(w.disabled("Bước 3. Kết nối"));
+    w.click("Chuyển sang Claude (Anthropic)");
+    assert!(w.shows("Kết nối Claude (Anthropic)"));
+    assert!(!w.shows("Khóa này có vẻ là của"));
+}
+
+// AI-F01, Scenario: Chuyển tài khoản
+#[test]
+fn a_second_account_is_one_click_away_in_the_assistant() {
+    let first = Server::start(reply("một"));
+    let second = Server::start(reply("hai"));
+    let desk = Desk::with_model(Kind::Custom, &first);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Cài đặt AI");
+    w.click("Máy chủ khác");
+    w.type_in("Địa chỉ", &second.url());
+    w.click("Kiểm tra kết nối");
+    w.wait("success", |w| w.shows("Kết nối thành công"));
+    w.click(MODEL);
+    w.click("Dùng mô hình này");
+    assert!(w.shows("Đang dùng"));
+    w.click("Đóng");
+    let host = |s: &Server| Provider::at(Kind::Custom, &s.url()).expect("an address");
+    let using = |w: &Window| w.app().assistant().ai().settings().provider.clone();
+    assert_eq!(using(&w), Some(host(&second)));
+
+    w.click(&format!("{MODEL} · chạy trên máy, không gửi đi đâu · Đổi"));
+    let back = format!("Mô hình trên máy · {MODEL} · {}", host(&first).host());
+    w.click(&back);
+    assert_eq!(using(&w), Some(host(&first)));
+    assert!(w.shows("Trợ lý AI đang dùng Mô hình trên máy"));
 }
 
 /// Every file under a folder, as text.
@@ -791,7 +838,7 @@ fn a_provider_the_organization_does_not_allow_is_not_offered() {
     let mut w = desk.open(None);
     w.open_assistant();
     w.click("Cài đặt AI");
-    w.click("Khóa API của bạn");
+    w.click("Claude (Anthropic)");
     assert!(w.shows("Tổ chức của bạn chỉ cho dùng mô hình trên máy"));
     assert!(!w.has("Khóa API"));
 }

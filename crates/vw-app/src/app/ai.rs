@@ -7,13 +7,14 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Color32, Id, Margin, Response, RichText, Stroke, Ui, vec2};
 use serde_json::json;
-use vs_ai_client::{Status, Stop, group as thousands};
+use vs_ai_client::{Provider, Status, Stop, group as thousands};
 use vw_agent::PageFacts;
 use vw_agent::assist::{Scope, Selection, Task, Tone};
 use vw_doc::{BlockId, Document};
 use vw_engine::{LogEntry, Origin, Session};
 use vw_mcp::{Host, tools};
 
+use super::ai_accounts::{self, Pick};
 use super::ai_settings::Tab as SettingsTab;
 use super::{Action, VietWordApp, theme, tool_small};
 use crate::agents;
@@ -73,6 +74,9 @@ pub(super) enum Act {
     Export,
     Labels,
     Settings(SettingsTab),
+    /// Opens the settings at a card of the list of accounts.
+    Connect(Pick),
+    UseAccount(Provider),
 }
 
 /// The panes' own state.
@@ -518,6 +522,20 @@ impl VietWordApp {
             Act::Export => self.export_log(ctx),
             Act::Labels => self.page.show_ai = !self.page.show_ai,
             Act::Settings(tab) => self.open_settings(tab),
+            Act::Connect(pick) => {
+                self.open_settings(SettingsTab::Model);
+                if let Some(mut st) = self.settings.take() {
+                    self.pick(&mut st, pick);
+                    self.settings = Some(st);
+                }
+            }
+            Act::UseAccount(provider) => match self.assistant.ai_mut().use_account(&provider) {
+                Ok(()) => {
+                    let name = Pick::of(&provider).title();
+                    self.say(ctx, format!("Trợ lý AI đang dùng {name}."), false);
+                }
+                Err(e) => self.say(ctx, e.message_vi(), true),
+            },
         }
     }
 
@@ -697,7 +715,7 @@ impl VietWordApp {
         } else {
             format!("gửi tới {}", provider.host())
         };
-        ui.add(egui::Label::new(muted(format!("{} · {place}", model.id))).truncate());
+        self.account_menu(ui, &provider, &format!("{} · {place}", model.id), &mut out);
         // What to do with the proposal and the request box stay in sight at the bottom.
         egui::Panel::bottom("assistant-foot")
             .resizable(false)
@@ -879,23 +897,57 @@ impl VietWordApp {
             "Chưa chọn được mô hình"
         };
         ui.label(bold(title).size(15.0));
-        ui.label(muted(
-            "Kết nối một mô hình để viết lại, tóm tắt và tạo dàn ý ngay trong VietWord. Khi chưa kết nối, VietWord không gửi gì đi.",
-        ));
-        ui.add_space(6.0);
-        if primary(ui, "Kết nối mô hình") {
-            out.push(Act::Settings(SettingsTab::Model));
-        }
         if was && *status == Status::Off && ui.button("Bật lại AI").clicked() {
             let _ = self.assistant.ai_mut().update(|s| s.enabled = true);
         }
-        ui.add_space(10.0);
-        ui.label(muted(
-            "Hoặc để một ứng dụng AI bạn đang dùng, có hỗ trợ MCP, tự làm việc trong VietWord.",
-        ));
-        if ui.button("Kết nối agent bên ngoài…").clicked() {
-            out.push(Act::Settings(SettingsTab::Agents));
+        let accounts = self.assistant.ai().accounts();
+        if !accounts.is_empty() {
+            ui.label(muted("Dùng một tài khoản đã kết nối:"));
+            for provider in accounts {
+                let text = ai_accounts::line(self.assistant.ai(), &provider);
+                if ui.button(text).clicked() {
+                    out.push(Act::UseAccount(provider));
+                }
+            }
+            ui.add_space(8.0);
         }
+        ui.label(bold("Chọn tài khoản AI").size(13.5));
+        ui.label(muted(
+            "Trợ lý viết lại, tóm tắt và tạo dàn ý ngay trong VietWord. Khi chưa kết nối, VietWord không gửi gì đi.",
+        ));
+        egui::ScrollArea::vertical()
+            .id_salt("assistant-accounts")
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                if let Some(pick) = ai_accounts::cards(ui, None, 1) {
+                    out.push(Act::Connect(pick));
+                }
+            });
+    }
+
+    /// The model in use; a click lists the other accounts to move to.
+    fn account_menu(&self, ui: &mut Ui, using: &Provider, line: &str, out: &mut Vec<Act>) {
+        let accounts = self.assistant.ai().accounts();
+        let button = egui::Button::new(muted(format!("{line} · Đổi")))
+            .frame(false)
+            .truncate();
+        let (resp, _) = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
+            ui.label(bold("Tài khoản AI").size(13.0));
+            for provider in &accounts {
+                let text = ai_accounts::line(self.assistant.ai(), provider);
+                let on = provider == using;
+                if ui.add(egui::Button::selectable(on, text)).clicked() && !on {
+                    out.push(Act::UseAccount(provider.clone()));
+                    ui.close();
+                }
+            }
+            ui.separator();
+            if ui.button("Thêm tài khoản…").clicked() {
+                out.push(Act::Settings(SettingsTab::Model));
+                ui.close();
+            }
+        });
+        resp.on_hover_text("Đổi tài khoản AI");
     }
 
     fn composer(&mut self, ui: &mut Ui, out: &mut Vec<Act>) {
