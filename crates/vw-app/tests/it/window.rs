@@ -313,7 +313,10 @@ fn the_policy_switches_the_buttons_off_and_editing_goes_on() {
     let mut w = desk.open(Some(&desk.file(&[PLAIN])));
     w.key(egui::Key::A);
     w.open_assistant();
-    assert!(w.shows("Tổ chức của bạn đã tắt tính năng AI"), "the pane says why");
+    assert!(
+        w.shows("Tổ chức của bạn đã tắt tính năng AI"),
+        "the pane says why"
+    );
     for button in ["Viết lại", "Tóm tắt", "Tóm tắt bài", "Dàn ý", "Tác vụ mẫu"] {
         assert!(w.disabled(button), "{button}");
     }
@@ -341,17 +344,25 @@ fn the_assistant_sits_beside_the_page_and_keeps_the_conversation() {
     let send = w.0.get_by_label("Gửi yêu cầu").rect();
     let write = w.0.get_by_label("Viết lại").rect();
     let width = w.0.ctx.content_rect().width();
-    assert!(send.left() > width / 2.0 && write.left() > width / 2.0, "on the right");
+    assert!(
+        send.left() > width / 2.0 && write.left() > width / 2.0,
+        "on the right"
+    );
 
     w.key(egui::Key::A);
     w.click("Viết lại");
     w.click("Học thuật");
     w.wait("the proposal", |w| w.has("Chấp nhận"));
+    let first = w.app().assistant().card().expect("a card").title.clone();
     w.click("Chấp nhận");
     assert_eq!(w.texts(), [ACADEMIC]);
     w.0.event(egui::Event::Text(" Hết.".into()));
     w.0.run_ok();
-    assert!(w.texts()[0].ends_with("Hết."), "the page still takes the keys");
+    assert!(
+        w.texts()[0].ends_with("Hết."),
+        "the page still takes the keys: {:?}",
+        w.texts()
+    );
 
     let question = "Gợi ý một tiêu đề cho đoạn này";
     w.type_in("Yêu cầu cho trợ lý", question);
@@ -360,10 +371,10 @@ fn the_assistant_sits_beside_the_page_and_keeps_the_conversation() {
     w.wait("the answer", |_| server.sent().len() == 2);
     assert!(server.sent()[1].contains(question));
     assert!(w.shows(question), "what was asked is in the conversation");
-    assert!(w.shows("Đã đưa vào tài liệu"), "the earlier turn stays in sight");
+    assert!(w.shows(&first), "the earlier turn stays in sight");
 
     w.click("Cuộc trò chuyện mới");
-    assert!(!w.shows("Đã đưa vào tài liệu") && !w.shows(question));
+    assert!(!w.shows(&first) && !w.shows(question));
     w.0.key_press_modifiers(pane, egui::Key::I);
     w.0.run_ok();
     assert!(!w.has("Gửi yêu cầu"), "Ctrl+Alt+I closes it again");
@@ -735,7 +746,7 @@ fn every_tab_and_dialog_names_its_controls() {
         "Tham chiếu",
         "Xem lại",
         "Xem",
-        "AI",
+        "Trợ lý AI",
     ] {
         w.click(tab);
     }

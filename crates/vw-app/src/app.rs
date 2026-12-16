@@ -35,11 +35,10 @@ enum Tab {
     References,
     Review,
     View,
-    Ai,
 }
 
 impl Tab {
-    const ALL: [Tab; 8] = [
+    const ALL: [Tab; 7] = [
         Tab::File,
         Tab::Home,
         Tab::Insert,
@@ -47,7 +46,6 @@ impl Tab {
         Tab::References,
         Tab::Review,
         Tab::View,
-        Tab::Ai,
     ];
 
     fn label(self) -> &'static str {
@@ -59,7 +57,6 @@ impl Tab {
             Tab::References => "Tham chiếu",
             Tab::Review => "Xem lại",
             Tab::View => "Xem",
-            Tab::Ai => "AI",
         }
     }
 }
@@ -822,6 +819,7 @@ impl VietWordApp {
         let table: Vec<(Modifiers, Key, Action, bool)> = vec![
             (ca, Key::F, Action::Footnote, true),
             (ca, Key::M, Action::Comment, true),
+            (ca, Key::I, Action::Ai(ai::Act::Pane), false),
             (cs, Key::S, Action::SaveAs, false),
             (cmd, Key::S, Action::Save, false),
             (cmd, Key::O, Action::Open, false),
@@ -929,7 +927,6 @@ impl VietWordApp {
             Tab::References => self.references_ribbon(ui, &mut acts),
             Tab::Review => self.review_ribbon(ui, &mut acts),
             Tab::View => self.view_ribbon(ui, &mut acts),
-            Tab::Ai => self.ai_ribbon(ui, &mut acts),
         }
         acts
     }
@@ -2598,7 +2595,7 @@ impl eframe::App for VietWordApp {
             self.confirm = Some(Then::Exit);
         }
         let title = format!(
-            "{}{} — VietWord",
+            "VietWord - {}{}",
             self.doc_name(),
             if self.session.is_dirty() { " •" } else { "" }
         );
@@ -2649,6 +2646,17 @@ impl eframe::App for VietWordApp {
                 )
                 .show(ui, |ui| self.nav_pane(ui, &mut side_acts));
         }
+        // A narrow bar on the right edge opens the side panes, as in a code editor.
+        egui::Panel::right("bar")
+            .exact_size(48.0)
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::CARD)
+                    .stroke(Stroke::new(1.0, theme::BORDER))
+                    .inner_margin(Margin::symmetric(5, 8)),
+            )
+            .show(ui, |ui| self.pane_bar(ui, &mut side_acts));
         if self.show_comments {
             egui::Panel::right("comments")
                 .default_size(280.0)
