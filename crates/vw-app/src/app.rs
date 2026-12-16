@@ -14,7 +14,7 @@ use eframe::egui::{
     Modifiers, Rect, Response, RichText, Sense, Stroke, Ui, Vec2, ViewportCommand, vec2,
 };
 use serde_json::json;
-use vs_ai_client::{Ai, KeyStore, OsKeys, Policy};
+use vs_ai_client::{Ai, KeyStore, OsKeys, Policy, Provider};
 use vs_text_vi::Marks;
 use vw_doc::{
     Align as ParaAlign, BlockId, BorderLine, Image, ListKind, NumberPlace, TextFormat, VertAlign,
@@ -373,6 +373,9 @@ pub struct Setup {
     pub policy: Policy,
     /// Opens the store for API keys and the access token.
     pub keys: Box<dyn Fn() -> Box<dyn KeyStore>>,
+    /// Where connecting in one step goes: the gateway and its page for allowing the app.
+    /// `None` is OpenRouter's own.
+    pub gateway: Option<(Provider, String)>,
 }
 
 impl Setup {
@@ -382,6 +385,7 @@ impl Setup {
             dir: vw_mcp::settings_dir().unwrap_or_else(|| std::env::temp_dir().join("VietSoft")),
             policy: Policy::load(),
             keys: Box::new(|| Box::new(OsKeys::new(vw_mcp::KEY_SERVICE))),
+            gateway: None,
         }
     }
 }

@@ -19,7 +19,7 @@ use vw_mcp::stdio::{self, Door};
 use vw_mcp::{KEY_ACCOUNT, ToolCall, announced, tools};
 
 use crate::agents::Shared;
-use crate::model::{KEY, MODEL, Server, reply, slow};
+use crate::model::{CLAUDE, KEY, MODEL, Server, reply, slow};
 use crate::temp_dir;
 
 const PLAIN: &str = "Mình thấy cái app này chạy cũng ok, dữ liệu thì chưa nhiều lắm.";
@@ -30,6 +30,8 @@ struct Desk {
     dir: PathBuf,
     keys: Shared,
     policy: Policy,
+    /// The gateway for connecting in one step, at this address.
+    gateway: Option<String>,
 }
 
 impl Desk {
@@ -38,6 +40,7 @@ impl Desk {
             dir: temp_dir(),
             keys: Shared::default(),
             policy: Policy::default(),
+            gateway: None,
         }
     }
 
@@ -78,6 +81,10 @@ impl Desk {
             dir: self.dir.clone(),
             policy: self.policy.clone(),
             keys: Box::new(move || Box::new(keys.clone())),
+            gateway: self.gateway.as_ref().map(|url| {
+                let provider = Provider::at(Kind::OpenRouter, url).expect("an address");
+                (provider, format!("{url}/auth"))
+            }),
         };
         let file = file.map(Path::to_owned);
         let mut window = Harness::builder()
@@ -206,6 +213,73 @@ fn the_assistant_first_asks_for_a_model_in_three_ways() {
     // AI-F02: nobody signs in with a chat subscription here.
     let all = w.everything().to_lowercase();
     assert!(!all.contains("đăng nhập") && !all.contains("claude.ai"));
+}
+
+/// A query parameter of an address, decoded.
+fn query_param(url: &str, name: &str) -> Option<String> {
+    let query = url.split_once('?')?.1;
+    let (_, value) = query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .find(|(n, _)| *n == name)?;
+    let bytes = value.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// The person allows the app on the gateway's page; the browser opens the callback address.
+fn allow_in_browser(page: &str) {
+    use std::io::{Read, Write};
+    let callback = query_param(page, "callback_url").expect("a callback");
+    let state = query_param(page, "state").expect("a state");
+    let rest = callback
+        .strip_prefix("http://localhost:")
+        .expect("on this computer");
+    let (port, path) = rest.split_once('/').expect("a path");
+    let (port, path): (u16, String) = (port.parse().expect("a port"), path.to_owned());
+    thread::spawn(move || {
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).expect("the app listens");
+        let get = format!(
+            "GET /{path}?code=ma-cho-phep&state={state} HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        );
+        s.write_all(get.as_bytes()).expect("sent");
+        let mut page = String::new();
+        let _ = s.read_to_string(&mut page);
+    });
+}
+
+// platform-ai-gateway, Scenario: Kết nối một chạm rồi dùng Claude
+#[test]
+fn one_card_one_allow_in_the_browser_then_claude_is_ready() {
+    let server = Server::start(reply(ACADEMIC));
+    let mut desk = Desk::new();
+    desk.gateway = Some(server.url());
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Claude, ChatGPT, Gemini – một tài khoản");
+    let page = w.app().assistant().sign_in_url().map(str::to_owned);
+    let page = page.expect("the gateway's page is open in the browser");
+    allow_in_browser(&page);
+    w.wait("Dùng Claude", |w| w.has("Dùng Claude"));
+    assert!(w.has("Dùng ChatGPT") && w.has("Dùng Gemini"));
+    assert!(!w.has("Khóa API"), "nothing to paste");
+    w.click("Dùng Claude");
+    let ready = match w.app().assistant().ai().status() {
+        vs_ai_client::Status::Ready { model, .. } => Some(model.id),
+        _ => None,
+    };
+    assert_eq!(ready.as_deref(), Some(CLAUDE));
 }
 
 // AI-F01, Scenarios: Nhập khóa Claude; Khóa sai

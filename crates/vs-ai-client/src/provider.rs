@@ -256,6 +256,12 @@ impl Kind {
         }
     }
 
+    /// The page where the person allows this app on their account and the key comes back by
+    /// itself (OAuth PKCE): only the gateway that offers it to other apps.
+    pub fn sign_in_page(self) -> Option<&'static str> {
+        None
+    }
+
     /// The provider a pasted key comes from, by how its keys begin.
     pub fn from_key(key: &str) -> Option<Kind> {
         let key = key.trim();

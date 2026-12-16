@@ -487,6 +487,11 @@ impl Assistant {
         self.ai.connect(checked, model).map_err(|e| e.message_vi())
     }
 
+    /// The page of a one-step connection under way, to open again.
+    pub fn sign_in_url(&self) -> Option<&str> {
+        None
+    }
+
     /// The saved key of a provider, with only its last four characters.
     pub fn key_hint(&self, provider: &Provider) -> Option<String> {
         let key = self.ai.key(provider).ok().flatten()?;

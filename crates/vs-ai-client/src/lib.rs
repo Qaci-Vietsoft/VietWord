@@ -17,6 +17,7 @@ mod policy;
 mod provider;
 mod settings;
 mod shield;
+mod sign_in;
 mod wire;
 
 use std::path::{Path, PathBuf};
@@ -30,6 +31,7 @@ pub use policy::{Allowed, Policy};
 pub use provider::{Kind, Model, Provider};
 pub use settings::{Consent, Price, Settings};
 pub use shield::{Restorer, Shield};
+pub use sign_in::{Family, SignIn, featured};
 pub use wire::{Answer, Cancel, Message, Role, Stop};
 
 /// A task for a model, as the app describes it.

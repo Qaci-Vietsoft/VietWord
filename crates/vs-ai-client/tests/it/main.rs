@@ -5,6 +5,7 @@ mod accounts;
 mod gate;
 mod mock;
 mod shield;
+mod sign_in;
 mod wire;
 
 use std::path::{Path, PathBuf};

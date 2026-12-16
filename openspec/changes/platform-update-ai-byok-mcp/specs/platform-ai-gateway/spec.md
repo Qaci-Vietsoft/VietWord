@@ -76,6 +76,23 @@ Khi người dùng mở ngăn Trợ lý AI lúc chưa kết nối, hoặc mở C
 - **THEN** khóa OpenAI bị xóa khỏi kho khóa
 - **AND** Claude vẫn dùng được
 
+### Requirement: Kết nối một chạm (AI-F01, AI-F02)
+Đứng đầu danh sách tài khoản AI, ứng dụng SHALL có thẻ "Claude, ChatGPT, Gemini – một tài khoản". Bấm thẻ, ứng dụng SHALL mở trong trình duyệt trang cho phép ứng dụng của một cổng nhiều mô hình (OpenRouter, theo chuẩn OAuth PKCE), nơi người dùng vào tài khoản của chính họ và bấm cho phép; ứng dụng SHALL tự nhận khóa qua địa chỉ `http://localhost:<cổng>/callback` mà người dùng không phải chép hay dán gì, rồi SHALL hiện các nút "Dùng Claude", "Dùng ChatGPT", "Dùng Gemini" để dùng ngay. Ứng dụng SHALL chỉ nhận mã có `state` khớp với lần bấm đó, SHALL không mở cổng nào ngoài `127.0.0.1`, và SHALL thôi chờ khi người dùng bấm Hủy hoặc sau 10 phút. Khóa nhận được là khóa của tài khoản người dùng, cất trong kho khóa của hệ điều hành như mọi khóa khác. Đây không phải đăng nhập Claude.ai hay ChatGPT (ADR-0012): chi phí tính vào tài khoản cổng của người dùng.
+
+#### Scenario: Kết nối một chạm rồi dùng Claude
+- **GIVEN** người dùng chưa kết nối tài khoản AI nào
+- **WHEN** người dùng bấm thẻ "Claude, ChatGPT, Gemini – một tài khoản", vào tài khoản trên trang mở ra và bấm cho phép
+- **THEN** ứng dụng tự nhận khóa, không có ô dán khóa nào phải điền
+- **AND** bấm "Dùng Claude" thì Trợ lý AI dùng được ngay với một mô hình Claude
+
+#### Scenario: Mã trả về không khớp lần bấm
+- **WHEN** địa chỉ callback nhận một mã kèm `state` khác với lần bấm
+- **THEN** ứng dụng không đổi mã lấy khóa và báo lỗi bằng tiếng Việt
+
+#### Scenario: Người dùng bấm Hủy khi đang chờ
+- **WHEN** người dùng bấm Hủy lúc ứng dụng đang chờ trình duyệt
+- **THEN** ứng dụng thôi chờ và đóng cổng đã mở
+
 ### Requirement: Mô hình chạy trên máy (AI-F01, AI-F03)
 Ứng dụng SHALL tự dò Ollama tại `http://localhost:11434` và LM Studio tại `http://127.0.0.1:1234/v1` khi người dùng chọn "Mô hình trên máy", không cần khóa; mỗi tác vụ AI SHALL khai báo năng lực tối thiểu (gọi công cụ, độ dài ngữ cảnh, đọc ảnh) và tác vụ vượt năng lực mô hình đang chọn SHALL bị làm mờ kèm lý do.
 

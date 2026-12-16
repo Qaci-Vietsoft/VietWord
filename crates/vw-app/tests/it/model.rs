@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 
 pub const MODEL: &str = "mo-hinh-thu";
 pub const KEY: &str = "sk-gia-dung-cho-test-9f3a";
+/// A Claude model, as a gateway lists it.
+pub const CLAUDE: &str = "anthropic/claude-sonnet-thu";
 
 /// What the model writes, in pieces, for the body of a request. `None` waits a little.
 type Says = dyn Fn(&str) -> Vec<Option<String>> + Send + Sync;
@@ -108,8 +110,15 @@ fn serve(stream: &TcpStream, says: &Says, log: &Mutex<Vec<String>>) -> Option<()
         let body = json!({"error": {"message": "Incorrect API key"}}).to_string();
         return respond(out, "401 Unauthorized", &body);
     }
+    if first.contains("/auth/keys") {
+        // A gateway gives the person's key for the code their browser brought.
+        return respond(out, "200 OK", &json!({"key": KEY}).to_string());
+    }
     if first.starts_with("GET") {
-        let models = json!({"data": [{"id": "mo-hinh-khac"}, {"id": MODEL}]});
+        let models = json!({"data": [
+            {"id": "mo-hinh-khac"}, {"id": MODEL}, {"id": CLAUDE},
+            {"id": "openai/gpt-thu"}, {"id": "google/gemini-thu"},
+        ]});
         return respond(out, "200 OK", &models.to_string());
     }
     let body = String::from_utf8(body).ok()?;

@@ -92,6 +92,7 @@ fn window(dir: &std::path::Path, doc: &Document) -> Result<(), Failure> {
         dir: dir.to_owned(),
         policy: Policy::default(),
         keys: Box::new(move || Box::new(SharedKeys(Arc::clone(&keys)))),
+        gateway: None,
     };
     let start = Instant::now();
     let mut w = Harness::builder()
