@@ -21,6 +21,8 @@ vw-agent = { path = "crates/vw-agent" }
 vw-mcp = { path = "crates/vw-mcp" }
 vw-engine = { path = "crates/vw-engine" }
 vw-docx = { path = "crates/vw-docx" }
+vw-layout = { path = "crates/vw-layout" }
+epaint = { version = "0.38", default-features = false, features = ["default_fonts"] }
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 serde = { version = "1", features = ["derive"] }
 keyring = "4.2"

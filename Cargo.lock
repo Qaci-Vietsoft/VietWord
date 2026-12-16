@@ -4036,6 +4036,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vw-layout"
+version = "0.1.0"
+dependencies = [
+ "epaint",
+ "vw-doc",
+ "vw-docx",
+]
+
+[[package]]
 name = "vw-mcp"
 version = "0.1.0"
 dependencies = [

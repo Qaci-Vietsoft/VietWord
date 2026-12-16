@@ -1,0 +1,15 @@
+[package]
+name = "vw-layout"
+description = "VietWord page layout: line and page breaks, page numbers, and where each piece of text sits, without a window (L2)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+vw-doc = { workspace = true }
+vw-docx = { workspace = true }
+epaint = { workspace = true }
+
+[lints]
+workspace = true

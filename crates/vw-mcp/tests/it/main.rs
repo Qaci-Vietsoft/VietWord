@@ -4,6 +4,7 @@
 mod gate;
 mod http;
 mod injection;
+mod pages;
 mod stdio;
 
 use std::fs;
