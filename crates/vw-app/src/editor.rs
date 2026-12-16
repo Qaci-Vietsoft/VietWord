@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use serde_json::{Map, Value, json};
 use vs_text_vi::Marks;
-use vw_doc::{Align, BlockId, Document, ListKind, Paragraph, TextFormat, VertAlign};
+use vw_doc::{Align, BlockId, Document, ListKind, Paragraph, RevisionKind, TextFormat, VertAlign};
 use vw_docx::{BUILTIN_STYLES, BuiltinStyle, DEFAULT_FONT, DEFAULT_SIZE_PT};
 use vw_engine::{Call, CmdError, FormatPatch, Origin, Session, TOC_TITLE_STYLE, encode_base64};
 
@@ -146,6 +146,51 @@ pub fn format_patch(f: &TextFormat) -> Map<String, Value> {
 /// `#RRGGBB` for a colour.
 pub fn hex(c: [u8; 3]) -> String {
     format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
+}
+
+/// How a stretch of text shows because of a tracked change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    Added,
+    Removed,
+    /// Only its format changed: the text itself is nobody's addition.
+    Restyled,
+}
+
+/// The tracked change to show on bytes `range` of a paragraph, and who made it.
+pub fn mark_at<'a>(p: &'a Paragraph, range: &Range<usize>) -> Option<(Mark, &'a str)> {
+    let on = p.revisions().iter().filter_map(|r| {
+        let covered = r.kind.range()?;
+        let mark = match r.kind {
+            RevisionKind::Delete { .. } => Mark::Removed,
+            RevisionKind::Insert { .. } => Mark::Added,
+            _ => Mark::Restyled,
+        };
+        (covered.start <= range.start && range.end <= covered.end)
+            .then_some((mark, r.author.as_str()))
+    });
+    // What was added and then deleted is on its way out; a format matters least.
+    on.min_by_key(|(mark, _)| match mark {
+        Mark::Removed => 0,
+        Mark::Added => 1,
+        Mark::Restyled => 2,
+    })
+}
+
+/// The stretches of a paragraph written by AI, each with the name of the model or agent
+/// (WRD-F12.1, AI-F08).
+pub fn ai_spans(p: &Paragraph) -> Vec<(Range<usize>, String)> {
+    let mut out: Vec<(Range<usize>, String)> = Vec::new();
+    for (range, format) in p.spans() {
+        let Some(name) = &format.ai else {
+            continue;
+        };
+        match out.last_mut() {
+            Some((last, by)) if last.end == range.start && by == name => last.end = range.end,
+            _ => out.push((range, name.clone())),
+        }
+    }
+    out
 }
 
 /// Words in the document: runs of characters between spaces.

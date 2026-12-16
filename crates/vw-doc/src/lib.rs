@@ -122,7 +122,7 @@ impl fmt::Display for DocError {
 impl std::error::Error for DocError {}
 
 /// A tracked change on a paragraph, shown for review and accepted or rejected later.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Revision {
     pub kind: RevisionKind,
     /// Who made it: the person's name, or "AI (<agent>)" for an agent.
@@ -132,7 +132,7 @@ pub struct Revision {
 }
 
 /// What a tracked change did.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum RevisionKind {
     /// The paragraph style changed from `old` (None: the default style).
     Style { old: Option<String> },
@@ -140,25 +140,35 @@ pub enum RevisionKind {
     Insert { start: usize, end: usize },
     /// Text at this byte range is marked for deletion: it stays until the change is accepted.
     Delete { start: usize, end: usize },
+    /// The character format of this byte range changed; `old` covers the range.
+    Format {
+        start: usize,
+        end: usize,
+        old: Vec<Run>,
+    },
+    /// The paragraph properties (alignment, list, spacing…) changed from `old`.
+    Props { old: ParaProps },
+    /// The whole paragraph is new.
+    Created,
 }
 
 impl RevisionKind {
     fn range_mut(&mut self) -> Option<(&mut usize, &mut usize)> {
         match self {
-            RevisionKind::Insert { start, end } | RevisionKind::Delete { start, end } => {
-                Some((start, end))
-            }
-            RevisionKind::Style { .. } => None,
+            RevisionKind::Insert { start, end }
+            | RevisionKind::Delete { start, end }
+            | RevisionKind::Format { start, end, .. } => Some((start, end)),
+            _ => None,
         }
     }
 
-    /// The byte range of an insert or deletion.
+    /// The byte range of an insert, a deletion or a format change.
     pub fn range(&self) -> Option<Range<usize>> {
         match self {
-            RevisionKind::Insert { start, end } | RevisionKind::Delete { start, end } => {
-                Some(*start..*end)
-            }
-            RevisionKind::Style { .. } => None,
+            RevisionKind::Insert { start, end }
+            | RevisionKind::Delete { start, end }
+            | RevisionKind::Format { start, end, .. } => Some(*start..*end),
+            _ => None,
         }
     }
 }
@@ -194,6 +204,9 @@ pub struct TextFormat {
     pub highlight: Option<[u8; 3]>,
     /// The address this text links to (a web address or `mailto:`).
     pub link: Option<String>,
+    /// The AI model or agent that wrote this text, for the "do AI tạo" label (PLT-LEG-20).
+    /// Not a format a command can set: the engine puts it on text an AI wrote.
+    pub ai: Option<String>,
 }
 
 /// A stretch of a paragraph's text with one format; `len` is in bytes.
@@ -360,16 +373,24 @@ impl Paragraph {
             })
             .collect()
     }
+    /// The runs of bytes `range` (on character boundaries), cut at its ends.
+    pub fn runs_in(&self, range: Range<usize>) -> Vec<Run> {
+        let mut runs = self.runs.clone();
+        let a = split_runs(&mut runs, range.start);
+        let b = split_runs(&mut runs, range.end);
+        runs.get(a..b).map(<[Run]>::to_vec).unwrap_or_default()
+    }
     /// The format text typed at byte `at` gets: the character before's, else the first
-    /// character's, else the paragraph's.
+    /// character's, else the paragraph's. Never the AI label: that is for what an AI wrote.
     pub fn format_at(&self, at: usize) -> TextFormat {
         let probe = at.saturating_sub(1);
         let spans = self.spans();
-        spans
+        let format = spans
             .iter()
             .find(|(r, _)| r.contains(&probe))
             .or_else(|| spans.first())
-            .map_or_else(|| self.format.clone(), |(_, f)| (*f).clone())
+            .map_or_else(|| self.format.clone(), |(_, f)| (*f).clone());
+        TextFormat { ai: None, ..format }
     }
     pub fn id(&self) -> BlockId {
         self.id
@@ -411,6 +432,19 @@ impl Paragraph {
 
     fn shift_revisions_for_remove(&mut self, start: usize, end: usize) {
         for r in &mut self.revisions {
+            if let RevisionKind::Format {
+                start: s,
+                end: e,
+                old,
+            } = &mut r.kind
+            {
+                let (a, b) = (start.max(*s), end.min(*e));
+                if a < b {
+                    let a = split_runs(old, a - *s);
+                    let b = split_runs(old, b - *s);
+                    old.drain(a..b);
+                }
+            }
             if let Some((s, e)) = r.kind.range_mut() {
                 *s = shift_for_remove(*s, start, end);
                 *e = shift_for_remove(*e, start, end);
@@ -418,6 +452,28 @@ impl Paragraph {
         }
         self.revisions
             .retain(|r| r.kind.range().is_none_or(|x| !x.is_empty()));
+    }
+
+    /// Puts back the formats `old` had on bytes `start..`; the AI label stays as it is now.
+    fn restore_formats(&mut self, start: usize, old: Vec<Run>) {
+        let len: usize = old.iter().map(|r| r.len).sum();
+        let now = self.runs_in(start..start + len);
+        if now.iter().map(|r| r.len).sum::<usize>() != len {
+            return;
+        }
+        let a = split_runs(&mut self.runs, start);
+        let b = split_runs(&mut self.runs, start + len);
+        self.runs.splice(a..b, old);
+        let mut at = start;
+        for label in now {
+            let a = split_runs(&mut self.runs, at);
+            let b = split_runs(&mut self.runs, at + label.len);
+            for r in &mut self.runs[a..b] {
+                r.format.ai = label.format.ai.clone();
+            }
+            at += label.len;
+        }
+        normalize(&mut self.runs);
     }
 
     /// Removes bytes `start..end` from text and runs (no checks: the range is on boundaries).
@@ -796,10 +852,10 @@ impl Document {
         let mut moved = Vec::new();
         for r in std::mem::take(&mut first.revisions) {
             match r.kind.range() {
-                Some(x) if x.start >= at => moved.push(with_range(&r, x.start - at, x.end - at)),
+                Some(x) if x.start >= at => moved.push(part(&r, x.clone(), x.start - at)),
                 Some(x) if x.end > at => {
-                    first.revisions.push(with_range(&r, x.start, at));
-                    moved.push(with_range(&r, 0, x.end - at));
+                    first.revisions.push(part(&r, x.start..at, x.start));
+                    moved.push(part(&r, at..x.end, 0));
                 }
                 _ => first.revisions.push(r),
             }
@@ -851,12 +907,11 @@ impl Document {
         p.text.push_str(&next.text);
         p.runs.extend(next.runs);
         normalize(&mut p.runs);
-        p.revisions
-            .extend(next.revisions.into_iter().filter_map(|r| {
-                r.kind
-                    .range()
-                    .map(|x| with_range(&r, x.start + len, x.end + len))
-            }));
+        p.revisions.extend(
+            next.revisions
+                .into_iter()
+                .filter_map(|r| r.kind.range().map(|x| part(&r, x.clone(), x.start + len))),
+        );
         for c in self.comments.iter_mut().filter(|c| c.para == next.id) {
             c.para = id;
             c.start += len;
@@ -1036,7 +1091,9 @@ impl Document {
 
     /// Records a tracked change on a paragraph.
     /// An insert that touches an insert by the same author and session grows it instead, so
-    /// letters typed one by one make one change.
+    /// letters typed one by one make one change. In the same way a second change to the
+    /// properties, or to the format of the same text, joins the first: rejecting it brings back
+    /// what was there before both.
     pub fn add_revision(&mut self, id: BlockId, revision: Revision) -> Result<(), DocError> {
         let p = self.para_mut(id)?;
         if let RevisionKind::Insert { start, end } = revision.kind {
@@ -1051,7 +1108,20 @@ impl Document {
                 return Ok(());
             }
         }
-        p.revisions.push(revision);
+        let joined = p.revisions.iter().any(|r| {
+            r.author == revision.author
+                && r.agent_session == revision.agent_session
+                && match (&r.kind, &revision.kind) {
+                    (RevisionKind::Props { .. }, RevisionKind::Props { .. }) => true,
+                    (a @ RevisionKind::Format { .. }, b @ RevisionKind::Format { .. }) => {
+                        a.range() == b.range()
+                    }
+                    _ => false,
+                }
+        });
+        if !joined {
+            p.revisions.push(revision);
+        }
         Ok(())
     }
 
@@ -1083,7 +1153,17 @@ impl Document {
                 n += 1;
                 match r.kind {
                     RevisionKind::Style { old } => p.style = old,
+                    RevisionKind::Props { old } => p.props = old,
+                    RevisionKind::Format { start, old, .. } => p.restore_formats(start, old),
                     RevisionKind::Delete { .. } => {}
+                    RevisionKind::Created => {
+                        // Someone else's text in it keeps the paragraph, as does being the
+                        // only block there is.
+                        let empty = p.text.is_empty() && p.image.is_none();
+                        if empty && self.blocks.len() > 1 {
+                            let _ = self.remove(id);
+                        }
+                    }
                     RevisionKind::Insert { start, end } => {
                         let whole = start <= end
                             && p.text.is_char_boundary(start)
@@ -1471,11 +1551,17 @@ fn after_of(loc: Loc) -> Loc {
     }
 }
 
-fn with_range(r: &Revision, start: usize, end: usize) -> Revision {
+/// The part of a tracked change that covers bytes `keep` of the text, moved to start at `at`.
+fn part(r: &Revision, keep: Range<usize>, at: usize) -> Revision {
     let mut r = r.clone();
+    if let RevisionKind::Format { start, old, .. } = &mut r.kind {
+        let a = split_runs(old, keep.start.saturating_sub(*start));
+        let b = split_runs(old, keep.end.saturating_sub(*start));
+        *old = old.get(a..b).map(<[Run]>::to_vec).unwrap_or_default();
+    }
     if let Some((s, e)) = r.kind.range_mut() {
-        *s = start;
-        *e = end;
+        *s = at;
+        *e = at + keep.len();
     }
     r
 }
@@ -1487,13 +1573,13 @@ fn shift_for_insert(r: Revision, at: usize, len: usize) -> Vec<Revision> {
         return vec![r];
     };
     if at <= x.start {
-        vec![with_range(&r, x.start + len, x.end + len)]
+        vec![part(&r, x.clone(), x.start + len)]
     } else if at >= x.end {
         vec![r]
     } else {
         vec![
-            with_range(&r, x.start, at),
-            with_range(&r, at + len, x.end + len),
+            part(&r, x.start..at, x.start),
+            part(&r, at..x.end, at + len),
         ]
     }
 }

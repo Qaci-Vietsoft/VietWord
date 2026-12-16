@@ -2,18 +2,25 @@
 //! find and replace, and the save prompt. Buttons and shortcuts produce [`Action`]s; every
 //! edit an action makes goes through the [`Editor`] and so through engine commands.
 
+mod ai;
+mod ai_settings;
+
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Id, Key, KeyboardShortcut, Margin,
     Modifiers, Rect, Response, RichText, Sense, Stroke, Ui, Vec2, ViewportCommand, vec2,
 };
 use serde_json::json;
+use vs_ai_client::{Ai, KeyStore, OsKeys, Policy};
 use vs_text_vi::Marks;
 use vw_doc::{Align as ParaAlign, BlockId, ListKind, NumberPlace, TextFormat, VertAlign};
 use vw_docx::BUILTIN_STYLES;
 use vw_engine::{Origin, Session};
 
+use crate::agents::Agents;
+use crate::assistant::{Assistant, Wake};
 use crate::editor::{Editor, FONT_SIZES, Pos, blank_document, headings, word_count, word_stats};
 use crate::icons::{self, Icon};
 use crate::page::PageView;
@@ -28,10 +35,11 @@ enum Tab {
     References,
     Review,
     View,
+    Ai,
 }
 
 impl Tab {
-    const ALL: [Tab; 7] = [
+    const ALL: [Tab; 8] = [
         Tab::File,
         Tab::Home,
         Tab::Insert,
@@ -39,6 +47,7 @@ impl Tab {
         Tab::References,
         Tab::Review,
         Tab::View,
+        Tab::Ai,
     ];
 
     fn label(self) -> &'static str {
@@ -50,6 +59,7 @@ impl Tab {
             Tab::References => "Tham chiếu",
             Tab::Review => "Xem lại",
             Tab::View => "Xem",
+            Tab::Ai => "AI",
         }
     }
 }
@@ -118,10 +128,13 @@ enum Action {
     DeleteComment,
     DeleteCommentId(u32),
     GoTo(BlockId, usize),
+    /// Goes to a paragraph and selects it.
+    Select(BlockId),
     // View
     Nav,
     Comments,
     ShowMarks,
+    Ai(ai::Act),
 }
 
 /// A dialog the ribbon opened.
@@ -246,6 +259,27 @@ const HIGHLIGHTS: [[u8; 3]; 15] = [
 
 const SPACINGS: [f32; 6] = [1.0, 1.15, 1.5, 2.0, 2.5, 3.0];
 
+/// What the window takes from the computer it runs on.
+pub struct Setup {
+    /// Where the person's settings are kept.
+    pub dir: PathBuf,
+    /// What the organization allows.
+    pub policy: Policy,
+    /// Opens the store for API keys and the access token.
+    pub keys: Box<dyn Fn() -> Box<dyn KeyStore>>,
+}
+
+impl Setup {
+    /// This person's settings on this computer.
+    pub fn of_this_computer() -> Setup {
+        Setup {
+            dir: vw_mcp::settings_dir().unwrap_or_else(|| std::env::temp_dir().join("VietSoft")),
+            policy: Policy::load(),
+            keys: Box::new(|| Box::new(OsKeys::new(vw_mcp::KEY_SERVICE))),
+        }
+    }
+}
+
 pub struct VietWordApp {
     session: Session,
     editor: Editor,
@@ -271,12 +305,33 @@ pub struct VietWordApp {
     user_name: String,
     view: Vec2,
     page_px: Vec2,
+    assistant: Assistant,
+    /// Away only while it serves agents, who need the rest of the window.
+    agents: Option<Agents>,
+    panes: ai::Panes,
+    settings: Option<ai_settings::Settings>,
+    /// Counts the documents opened in this window, so an agent let into one is not let into
+    /// the next.
+    opened: u64,
+    /// The document as the page last laid it out: its number and version.
+    laid_out: (u64, u64),
 }
 
 impl VietWordApp {
     pub fn new(cc: &eframe::CreationContext<'_>, path: Option<PathBuf>) -> Self {
-        theme::apply(&cc.egui_ctx);
-        let fonts = theme::install_fonts(&cc.egui_ctx);
+        VietWordApp::with(&cc.egui_ctx, path, Setup::of_this_computer())
+    }
+
+    /// The window with settings, policy and keys from `setup`.
+    pub fn with(ctx: &egui::Context, path: Option<PathBuf>, setup: Setup) -> Self {
+        theme::apply(ctx);
+        let fonts = theme::install_fonts(ctx);
+        let repaint = ctx.clone();
+        let wake: Wake = Arc::new(move || repaint.request_repaint());
+        let agents_wake = Arc::clone(&wake);
+        let allowed = setup.policy.allow_agents;
+        let agents = Agents::open(&setup.dir, (setup.keys)(), allowed, agents_wake);
+        let ai = Ai::open(&setup.dir, setup.policy, (setup.keys)());
         let session = Session::new(blank_document());
         let editor = Editor::new(session.doc());
         let mut app = VietWordApp {
@@ -304,11 +359,29 @@ impl VietWordApp {
             user_name: "Tác giả".into(),
             view: Vec2::ZERO,
             page_px: Vec2::ZERO,
+            assistant: Assistant::new(ai, setup.dir.join("packs"), wake),
+            agents: Some(agents),
+            panes: ai::Panes::default(),
+            settings: None,
+            opened: 1,
+            laid_out: (0, 0),
         };
         if let Some(p) = path {
-            app.open_path(&p, cc.egui_ctx.input(|i| i.time));
+            app.open_path(&p, ctx.input(|i| i.time));
         }
         app
+    }
+
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    pub fn assistant(&self) -> &Assistant {
+        &self.assistant
+    }
+
+    pub fn selected_text(&self) -> String {
+        self.editor.selected_text(self.session.doc())
     }
 
     fn doc_name(&self) -> String {
@@ -329,10 +402,27 @@ impl VietWordApp {
     // ---- files
 
     fn new_document(&mut self) {
-        self.session = Session::new(blank_document());
+        self.set_document(blank_document(), None);
+    }
+
+    fn set_document(&mut self, doc: vw_doc::Document, path: Option<PathBuf>) {
+        self.session = Session::new(doc);
         self.editor = Editor::new(self.session.doc());
-        self.path = None;
+        self.path = path;
+        self.opened += 1;
+        // A proposal for the old document has no place in this one.
+        self.assistant.discard();
         self.page.reveal_caret();
+    }
+
+    /// Which document is open, and how it is now.
+    fn version(&self) -> (u64, u64) {
+        (self.opened, self.session.version())
+    }
+
+    /// Whether something waits for the person over the page.
+    fn is_asking(&self) -> bool {
+        self.confirm.is_some() || self.dialog.is_some() || self.settings.is_some() || self.ai_asks()
     }
 
     fn open_dialog(&mut self, ctx: &egui::Context) {
@@ -346,21 +436,8 @@ impl VietWordApp {
     }
 
     fn open_path(&mut self, p: &Path, now: f64) {
-        let result = std::fs::read(p)
-            .map_err(|e| format!("Không đọc được tệp: {e}"))
-            .and_then(|bytes| vw_docx::read(&bytes).map_err(|e| e.message_vi()));
-        let (text, error) = match result {
-            Ok(loaded) => {
-                let mut doc = loaded.doc;
-                if doc.paragraphs().next().is_none() {
-                    doc.push_paragraph("", None);
-                }
-                self.session = Session::new(doc);
-                self.editor = Editor::new(self.session.doc());
-                self.path = Some(p.to_owned());
-                self.page.reveal_caret();
-                (format!("Đã mở {}", p.display()), false)
-            }
+        let (text, error) = match self.load(p) {
+            Ok(()) => (format!("Đã mở {}", p.display()), false),
             Err(e) => (e, true),
         };
         self.note = Some(Note {
@@ -368,6 +445,31 @@ impl VietWordApp {
             error,
             at: now,
         });
+    }
+
+    /// Opens a file in place of the document, whoever asked. The error is in Vietnamese, and
+    /// then nothing changed.
+    fn load(&mut self, p: &Path) -> Result<(), String> {
+        let bytes = std::fs::read(p).map_err(|e| format!("Không đọc được tệp: {e}"))?;
+        let mut doc = vw_docx::read(&bytes).map_err(|e| e.message_vi())?.doc;
+        if doc.paragraphs().next().is_none() {
+            doc.push_paragraph("", None);
+        }
+        self.set_document(doc, Some(p.to_owned()));
+        Ok(())
+    }
+
+    /// Writes the document to a file, whoever asked.
+    fn store(&mut self, p: &Path) -> Result<(), String> {
+        let options = vw_docx::WriteOptions {
+            heading_pages: self.page.heading_pages.clone(),
+        };
+        let bytes =
+            vw_docx::write_with(self.session.doc(), &options).map_err(|e| e.message_vi())?;
+        std::fs::write(p, bytes).map_err(|e| format!("Không ghi được tệp: {e}"))?;
+        self.session.mark_saved();
+        self.path = Some(p.to_owned());
+        Ok(())
     }
 
     fn save(&mut self, ctx: &egui::Context) -> bool {
@@ -395,18 +497,8 @@ impl VietWordApp {
     }
 
     fn write_to(&mut self, ctx: &egui::Context, p: &Path) -> bool {
-        let options = vw_docx::WriteOptions {
-            heading_pages: self.page.heading_pages.clone(),
-        };
-        let written = vw_docx::write_with(self.session.doc(), &options)
-            .map_err(|e| e.message_vi())
-            .and_then(|bytes| {
-                std::fs::write(p, bytes).map_err(|e| format!("Không ghi được tệp: {e}"))
-            });
-        match written {
+        match self.store(p) {
             Ok(()) => {
-                self.session.mark_saved();
-                self.path = Some(p.to_owned());
                 self.say(ctx, format!("Đã lưu {}", p.display()), false);
                 true
             }
@@ -431,6 +523,10 @@ impl VietWordApp {
     // ---- actions
 
     fn act(&mut self, ctx: &egui::Context, a: Action) {
+        if let Action::Ai(act) = a {
+            self.ai_act(ctx, act);
+            return;
+        }
         let s = &mut self.session;
         let ed = &mut self.editor;
         let mut edited = true;
@@ -683,12 +779,23 @@ impl VietWordApp {
                 edited = true;
                 Ok(())
             }
+            Action::Select(para) => {
+                ed.move_to(s.doc(), Pos { para, offset: 0 }, false);
+                ed.select_paragraph(s.doc());
+                Ok(())
+            }
+            // Done above: it needs the whole window.
+            Action::Ai(_) => return,
             Action::Nav => {
                 self.show_nav = !self.show_nav;
                 return;
             }
             Action::Comments => {
                 self.show_comments = !self.show_comments;
+                if self.show_comments {
+                    self.panes.open = false;
+                    self.panes.activity = false;
+                }
                 return;
             }
             Action::ShowMarks => {
@@ -713,6 +820,8 @@ impl VietWordApp {
         let page_focused = ctx.memory(|m| m.focused().is_none_or(|id| id == self.page.id));
         // Most specific first: extra Shift and Alt are ignored when matching.
         let table: Vec<(Modifiers, Key, Action, bool)> = vec![
+            (ca, Key::F, Action::Footnote, true),
+            (ca, Key::M, Action::Comment, true),
             (cs, Key::S, Action::SaveAs, false),
             (cmd, Key::S, Action::Save, false),
             (cmd, Key::O, Action::Open, false),
@@ -750,8 +859,6 @@ impl VietWordApp {
             (cmd, Key::Num5, Action::Spacing(1.5), true),
             (cmd, Key::Num2, Action::Spacing(2.0), true),
             (cmd, Key::K, Action::Link, true),
-            (ca, Key::F, Action::Footnote, true),
-            (ca, Key::M, Action::Comment, true),
             (cs, Key::E, Action::Tracking, true),
         ];
         let mut fired = Vec::new();
@@ -822,6 +929,7 @@ impl VietWordApp {
             Tab::References => self.references_ribbon(ui, &mut acts),
             Tab::Review => self.review_ribbon(ui, &mut acts),
             Tab::View => self.view_ribbon(ui, &mut acts),
+            Tab::Ai => self.ai_ribbon(ui, &mut acts),
         }
         acts
     }
@@ -1240,7 +1348,7 @@ impl VietWordApp {
                     if let Some(img) = &in_image {
                         ui.vertical(|ui| {
                             ui.add_space(6.0);
-                            ui.label(RichText::new("Rộng ảnh").size(12.0));
+                            let name = ui.label(RichText::new("Rộng ảnh").size(12.0)).id;
                             let mut w = img.width_pt;
                             let r = ui.add(
                                 egui::DragValue::new(&mut w)
@@ -1248,6 +1356,7 @@ impl VietWordApp {
                                     .speed(1.0)
                                     .suffix(" pt"),
                             );
+                            let r = r.labelled_by(name);
                             if r.changed() {
                                 acts.push(Action::ImageWidth(w));
                             }
@@ -1423,7 +1532,7 @@ impl VietWordApp {
                     .num_columns(2)
                     .spacing(vec2(6.0, 4.0))
                     .show(ui, |ui| {
-                        ui.label(RichText::new("Trước").size(12.5));
+                        let name = ui.label(RichText::new("Trước").size(12.5)).id;
                         let mut before = props.space_before.unwrap_or(0.0);
                         if ui
                             .add(
@@ -1432,13 +1541,14 @@ impl VietWordApp {
                                     .speed(1.0)
                                     .suffix(" pt"),
                             )
+                            .labelled_by(name)
                             .on_hover_text("Khoảng cách trước đoạn")
                             .changed()
                         {
                             acts.push(Action::ParaSpacing(Some(before), None));
                         }
                         ui.end_row();
-                        ui.label(RichText::new("Sau").size(12.5));
+                        let name = ui.label(RichText::new("Sau").size(12.5)).id;
                         let mut after = props.space_after.unwrap_or(6.0);
                         if ui
                             .add(
@@ -1447,6 +1557,7 @@ impl VietWordApp {
                                     .speed(1.0)
                                     .suffix(" pt"),
                             )
+                            .labelled_by(name)
                             .on_hover_text("Khoảng cách sau đoạn")
                             .changed()
                         {
@@ -1693,9 +1804,10 @@ impl VietWordApp {
                     );
                     ui.vertical(|ui| {
                         ui.add_space(6.0);
-                        ui.label(RichText::new("Tên tác giả").size(12.0));
+                        let name = ui.label(RichText::new("Tên tác giả").size(12.0)).id;
                         name_changed = ui
                             .add(egui::TextEdit::singleline(&mut self.user_name).desired_width(110.0))
+                            .labelled_by(name)
                             .changed();
                     });
                 });
@@ -1923,27 +2035,30 @@ impl VietWordApp {
             match &mut d {
                 Dialog::Table { rows, cols } => {
                     egui::Grid::new("dlg-table").num_columns(2).show(ui, |ui| {
-                        ui.label("Số cột");
-                        ui.add(egui::DragValue::new(cols).range(1..=63));
+                        let name = ui.label("Số cột").id;
+                        ui.add(egui::DragValue::new(cols).range(1..=63))
+                            .labelled_by(name);
                         ui.end_row();
-                        ui.label("Số hàng");
-                        ui.add(egui::DragValue::new(rows).range(1..=500));
+                        let name = ui.label("Số hàng").id;
+                        ui.add(egui::DragValue::new(rows).range(1..=500))
+                            .labelled_by(name);
                         ui.end_row();
                     });
                 }
                 Dialog::Link { url, text } => {
                     egui::Grid::new("dlg-link").num_columns(2).show(ui, |ui| {
-                        ui.label("Địa chỉ");
-                        first_field =
-                            Some(ui.add(egui::TextEdit::singleline(url).desired_width(320.0)));
+                        let name = ui.label("Địa chỉ").id;
+                        let field = egui::TextEdit::singleline(url).desired_width(320.0);
+                        first_field = Some(ui.add(field).labelled_by(name));
                         ui.end_row();
-                        ui.label("Chữ hiển thị");
+                        let name = ui.label("Chữ hiển thị").id;
                         ui.add_enabled(
                             sel_empty,
                             egui::TextEdit::singleline(text)
                                 .desired_width(320.0)
                                 .hint_text("Để trống: hiện địa chỉ"),
-                        );
+                        )
+                        .labelled_by(name);
                         ui.end_row();
                     });
                     ui.label(
@@ -1961,20 +2076,17 @@ impl VietWordApp {
                     align,
                     first,
                 } => {
-                    ui.label("Đầu trang");
-                    first_field = Some(ui.add(
-                        egui::TextEdit::multiline(header)
+                    let two_lines = |text| {
+                        egui::TextEdit::multiline(text)
                             .desired_rows(2)
-                            .desired_width(400.0),
-                    ));
-                    ui.label("Chân trang");
-                    ui.add(
-                        egui::TextEdit::multiline(footer)
-                            .desired_rows(2)
-                            .desired_width(400.0),
-                    );
+                            .desired_width(400.0)
+                    };
+                    let name = ui.label("Đầu trang").id;
+                    first_field = Some(ui.add(two_lines(header)).labelled_by(name));
+                    let name = ui.label("Chân trang").id;
+                    ui.add(two_lines(footer)).labelled_by(name);
                     ui.horizontal(|ui| {
-                        ui.label("Số trang");
+                        let name = ui.label("Số trang").id;
                         egui::ComboBox::from_id_salt("dlg-numbers")
                             .selected_text(match numbers {
                                 NumberPlace::None => "Không đánh số",
@@ -1985,7 +2097,10 @@ impl VietWordApp {
                                 ui.selectable_value(numbers, NumberPlace::None, "Không đánh số");
                                 ui.selectable_value(numbers, NumberPlace::Header, "Ở đầu trang");
                                 ui.selectable_value(numbers, NumberPlace::Footer, "Ở chân trang");
-                            });
+                            })
+                            .response
+                            .labelled_by(name);
+                        let name = ui.label("Canh số trang").id;
                         egui::ComboBox::from_id_salt("dlg-align")
                             .selected_text(match align {
                                 ParaAlign::Left => "Trái",
@@ -1996,7 +2111,9 @@ impl VietWordApp {
                                 ui.selectable_value(align, ParaAlign::Left, "Trái");
                                 ui.selectable_value(align, ParaAlign::Center, "Giữa");
                                 ui.selectable_value(align, ParaAlign::Right, "Phải");
-                            });
+                            })
+                            .response
+                            .labelled_by(name);
                     });
                     ui.checkbox(first, "Đánh số cả trang đầu");
                     ui.label(
@@ -2009,14 +2126,15 @@ impl VietWordApp {
                 }
                 Dialog::Margins(m) => {
                     egui::Grid::new("dlg-margins").num_columns(4).show(ui, |ui| {
-                        for (k, name) in ["Trên", "Dưới", "Trái", "Phải"].iter().enumerate() {
-                            ui.label(*name);
+                        for (k, side) in ["Trên", "Dưới", "Trái", "Phải"].iter().enumerate() {
+                            let name = ui.label(*side).id;
                             ui.add(
                                 egui::DragValue::new(&mut m[k])
                                     .range(0.0..=200.0)
                                     .speed(0.5)
                                     .suffix(" mm"),
-                            );
+                            )
+                            .labelled_by(name);
                             if k % 2 == 1 {
                                 ui.end_row();
                             }
@@ -2024,38 +2142,37 @@ impl VietWordApp {
                     });
                 }
                 Dialog::Note(text) => {
-                    ui.label("Nội dung chú thích (ghi nguồn, giải thích thêm)");
-                    first_field = Some(ui.add(
-                        egui::TextEdit::multiline(text)
-                            .desired_rows(3)
-                            .desired_width(400.0),
-                    ));
+                    let name = ui.label("Nội dung chú thích (ghi nguồn, giải thích thêm)").id;
+                    let field = egui::TextEdit::multiline(text)
+                        .desired_rows(3)
+                        .desired_width(400.0);
+                    first_field = Some(ui.add(field).labelled_by(name));
                 }
                 Dialog::Comment(text) => {
-                    ui.label(format!("Bình luận của {author}"));
-                    first_field = Some(ui.add(
-                        egui::TextEdit::multiline(text)
-                            .desired_rows(3)
-                            .desired_width(400.0),
-                    ));
+                    let name = ui.label(format!("Bình luận của {author}")).id;
+                    let field = egui::TextEdit::multiline(text)
+                        .desired_rows(3)
+                        .desired_width(400.0);
+                    first_field = Some(ui.add(field).labelled_by(name));
                 }
                 Dialog::Caption { label, text } => {
                     ui.horizontal(|ui| {
-                        ui.label("Nhãn");
+                        let name = ui.label("Nhãn");
                         egui::ComboBox::from_id_salt("dlg-caption")
                             .selected_text(label.as_str())
                             .show_ui(ui, |ui| {
                                 for l in CAPTION_LABELS {
                                     ui.selectable_value(label, l.to_owned(), l);
                                 }
-                            });
+                            })
+                            .response
+                            .labelled_by(name.id);
                     });
-                    ui.label("Tên hình, bảng");
-                    first_field = Some(ui.add(
-                        egui::TextEdit::singleline(text)
-                            .desired_width(400.0)
-                            .hint_text("Ví dụ: Sơ đồ hệ thống"),
-                    ));
+                    let name = ui.label("Tên hình, bảng").id;
+                    let field = egui::TextEdit::singleline(text)
+                        .desired_width(400.0)
+                        .hint_text("Ví dụ: Sơ đồ hệ thống");
+                    first_field = Some(ui.add(field).labelled_by(name));
                     ui.label(
                         RichText::new("Số thứ tự tự đếm theo nhãn: Hình 1, Hình 2, Bảng 1…")
                             .size(12.0)
@@ -2175,66 +2292,86 @@ impl VietWordApp {
 
     fn status_bar(&mut self, ui: &mut Ui, now: f64) {
         ui.horizontal_centered(|ui| {
-            let muted = |t: String| RichText::new(t).size(12.5).color(theme::MUTED_FG);
-            ui.label(muted(format!(
-                "Trang {} / {}",
-                self.caret_page + 1,
-                self.pages
-            )));
-            ui.label(muted("·".into()));
-            ui.label(muted(format!("{} từ", word_count(self.session.doc()))));
-            ui.label(muted("·".into()));
-            ui.label(muted("Tiếng Việt".into()));
-            if self.session.tracking() {
-                ui.label(muted("·".into()));
-                ui.label(
-                    RichText::new("Đang theo dõi thay đổi")
-                        .size(12.5)
-                        .color(theme::DANGER_FG),
-                );
-            }
-            if self.painter_format.is_some() {
-                ui.label(muted("·".into()));
-                ui.label(
-                    RichText::new("Sao định dạng: quét chọn chữ để áp (Esc để thôi)")
-                        .size(12.5)
-                        .color(theme::PRIMARY),
-                );
-            }
-            if let Some(n) = &self.note {
-                if now - n.at > 8.0 {
-                    self.note = None;
-                } else {
-                    ui.label(muted("·".into()));
-                    let c = if n.error {
-                        theme::DANGER_FG
-                    } else {
-                        theme::SAVED_FG
-                    };
-                    ui.label(RichText::new(&n.text).size(12.5).color(c));
-                }
-            }
+            // The zoom takes its room first; a long note ends with "…" before it.
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                let mut pct = self.zoom * 100.0;
-                ui.label(muted(format!("Thu phóng {:.0}%", pct)));
-                if tool_small(ui, Icon::ZoomIn, "Phóng to").clicked() {
-                    pct += 10.0;
-                }
-                ui.spacing_mut().slider_width = 110.0;
-                ui.visuals_mut().widgets.inactive.bg_fill = theme::BORDER;
-                ui.visuals_mut().selection.bg_fill = theme::PRIMARY;
-                ui.add(
-                    egui::Slider::new(&mut pct, 30.0..=400.0)
-                        .show_value(false)
-                        .trailing_fill(true),
-                )
-                .on_hover_text("Thu phóng (Ctrl + cuộn chuột)");
-                if tool_small(ui, Icon::ZoomOut, "Thu nhỏ").clicked() {
-                    pct -= 10.0;
-                }
-                self.zoom = (pct / 100.0).clamp(0.3, 4.0);
+                self.zoom_controls(ui);
+                ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                    self.status_texts(ui, now);
+                });
             });
         });
+    }
+
+    fn zoom_controls(&mut self, ui: &mut Ui) {
+        ui.scope(|ui| {
+            let mut pct = self.zoom * 100.0;
+            let text = RichText::new(format!("Thu phóng {pct:.0}%"));
+            ui.label(text.size(12.5).color(theme::MUTED_FG));
+            if tool_small(ui, Icon::ZoomIn, "Phóng to").clicked() {
+                pct += 10.0;
+            }
+            ui.spacing_mut().slider_width = 110.0;
+            ui.visuals_mut().widgets.inactive.bg_fill = theme::BORDER;
+            ui.visuals_mut().selection.bg_fill = theme::PRIMARY;
+            ui.add(
+                egui::Slider::new(&mut pct, 30.0..=400.0)
+                    .show_value(false)
+                    .trailing_fill(true),
+            )
+            .on_hover_text("Thu phóng (Ctrl + cuộn chuột)");
+            if tool_small(ui, Icon::ZoomOut, "Thu nhỏ").clicked() {
+                pct -= 10.0;
+            }
+            self.zoom = (pct / 100.0).clamp(0.3, 4.0);
+        });
+    }
+
+    fn status_texts(&mut self, ui: &mut Ui, now: f64) {
+        let muted = |t: String| RichText::new(t).size(12.5).color(theme::MUTED_FG);
+        ui.label(muted(format!(
+            "Trang {} / {}",
+            self.caret_page + 1,
+            self.pages
+        )));
+        ui.label(muted("·".into()));
+        ui.label(muted(format!("{} từ", word_count(self.session.doc()))));
+        ui.label(muted("·".into()));
+        ui.label(muted("Tiếng Việt".into()));
+        if self.session.tracking() {
+            ui.label(muted("·".into()));
+            ui.label(
+                RichText::new("Đang theo dõi thay đổi")
+                    .size(12.5)
+                    .color(theme::DANGER_FG),
+            );
+        }
+        if self.agents.as_ref().is_some_and(Agents::is_on) {
+            ui.label(muted("·".into()));
+            ui.label(muted("Cổng agent đang bật".into()))
+                    .on_hover_text("Ứng dụng AI có mã truy cập đọc và đề xuất sửa được tài liệu này, sau khi bạn cho phép");
+        }
+        if self.painter_format.is_some() {
+            ui.label(muted("·".into()));
+            ui.label(
+                RichText::new("Sao định dạng: quét chọn chữ để áp (Esc để thôi)")
+                    .size(12.5)
+                    .color(theme::PRIMARY),
+            );
+        }
+        if let Some(n) = &self.note {
+            if now - n.at > 8.0 {
+                self.note = None;
+            } else {
+                ui.label(muted("·".into()));
+                let c = if n.error {
+                    theme::DANGER_FG
+                } else {
+                    theme::SAVED_FG
+                };
+                let text = RichText::new(&n.text).size(12.5).color(c);
+                ui.add(egui::Label::new(text).truncate());
+            }
+        }
     }
 
     // ---- find and replace
@@ -2263,12 +2400,13 @@ impl VietWordApp {
                     .num_columns(2)
                     .spacing(vec2(8.0, 8.0))
                     .show(ui, |ui| {
-                        ui.label("Tìm");
+                        let name = ui.label("Tìm").id;
                         let r = ui.add(
                             egui::TextEdit::singleline(&mut self.find.needle)
                                 .desired_width(240.0)
                                 .hint_text("Gõ chữ cần tìm"),
                         );
+                        let r = r.labelled_by(name);
                         if self.find.focus {
                             r.request_focus();
                             self.find.focus = false;
@@ -2279,11 +2417,12 @@ impl VietWordApp {
                         }
                         ui.end_row();
                         if self.find.replace {
-                            ui.label("Thay bằng");
+                            let name = ui.label("Thay bằng").id;
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.find.with)
                                     .desired_width(240.0),
-                            );
+                            )
+                            .labelled_by(name);
                             ui.end_row();
                         }
                     });
@@ -2420,10 +2559,15 @@ impl VietWordApp {
 }
 
 impl eframe::App for VietWordApp {
+    /// Also runs while the window is hidden, so an agent is answered then too.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.serve_ai(ctx);
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
-        if self.confirm.is_none() && self.dialog.is_none() {
+        if !self.is_asking() {
             self.shortcuts(&ctx);
         }
         if ctx.input(|i| i.viewport().close_requested())
@@ -2498,6 +2642,25 @@ impl eframe::App for VietWordApp {
                 )
                 .show(ui, |ui| self.comments_pane(ui, &mut side_acts));
         }
+        if self.panes.open || self.panes.activity {
+            egui::Panel::right("ai")
+                .default_size(400.0)
+                .min_size(280.0)
+                .resizable(true)
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme::BG)
+                        .stroke(Stroke::new(1.0, theme::BORDER))
+                        .inner_margin(Margin::symmetric(12, 4)),
+                )
+                .show(ui, |ui| {
+                    if self.panes.open {
+                        self.assistant_pane(ui, &mut side_acts);
+                    } else {
+                        self.activity_pane(ui, &mut side_acts);
+                    }
+                });
+        }
         for a in side_acts {
             self.act(&ctx, a);
         }
@@ -2511,6 +2674,7 @@ impl eframe::App for VietWordApp {
                     .inner_margin(Margin::symmetric(14, 0)),
             )
             .show(ui, |ui| self.status_bar(ui, now));
+        let interactive = !self.is_asking();
         let out = egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme::CANVAS))
             .show(ui, |ui| {
@@ -2520,10 +2684,18 @@ impl eframe::App for VietWordApp {
                     &mut self.editor,
                     &self.fonts,
                     &mut self.zoom,
-                    self.confirm.is_none() && self.dialog.is_none(),
+                    interactive,
                 )
             })
             .inner;
+        self.laid_out = self.version();
+        let mut menu_acts = Vec::new();
+        if let Some(r) = out.response.filter(|_| interactive) {
+            r.context_menu(|ui| self.page_menu(ui, &mut menu_acts));
+        }
+        for a in menu_acts {
+            self.act(&ctx, a);
+        }
         self.caret_page = out.caret_page;
         self.pages = out.pages.max(1);
         self.view = out.view;
@@ -2546,8 +2718,13 @@ impl eframe::App for VietWordApp {
 
         self.find_window(&ctx);
         self.dialogs(&ctx);
+        self.settings_modal(&ctx);
         self.confirm_modal(&ctx);
-        if self.focus_page && self.confirm.is_none() && self.dialog.is_none() {
+        if self.confirm.is_none() {
+            self.ai_modals(&ctx);
+        }
+        // A dialog that closed in this very frame still holds the focus.
+        if self.focus_page && interactive && !self.is_asking() {
             ctx.memory_mut(|m| m.request_focus(self.page.id));
             self.focus_page = false;
         }
@@ -2719,7 +2896,9 @@ fn tall(ui: &mut Ui, icon: Icon, label: &str, enabled: bool, on: Option<bool>) -
         ui.painter()
             .layout_no_wrap(label.to_owned(), FontId::proportional(12.5), theme::FG);
     let width = (galley.size().x + 14.0).max(64.0);
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 64.0), sense);
+    let (rect, mut resp) = ui.allocate_exact_size(vec2(width, 64.0), sense);
+    // So the hint on why it is off shows.
+    resp.flags.set(egui::response::Flags::ENABLED, enabled);
     let (bg, fg) = paint_button(ui, rect, &resp, on.unwrap_or(false), enabled);
     let accent = if on.is_some() {
         theme::DANGER_FG

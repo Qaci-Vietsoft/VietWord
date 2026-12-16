@@ -154,8 +154,8 @@ pub(crate) fn infos() -> Vec<CommandInfo> {
         ),
         info(
             "note.insert",
-            "Chèn chú thích cuối trang tại byte `at` của đoạn.",
-            "Insert a footnote at byte `at` of a paragraph.",
+            "Chèn chú thích cuối trang tại vị trí `at` của đoạn.",
+            "Insert a footnote at position `at` of a paragraph.",
             vec![
                 param("target", Target, true),
                 param("at", Integer, true),
@@ -179,8 +179,8 @@ pub(crate) fn infos() -> Vec<CommandInfo> {
         ),
         info(
             "comment.add",
-            "Thêm bình luận cho đoạn chữ từ byte `start` tới `end`, dưới tên người gửi.",
-            "Add a comment on the text from byte `start` to `end`, under the sender's name.",
+            "Thêm bình luận cho đoạn chữ từ vị trí `start` tới `end`, dưới tên người gửi.",
+            "Add a comment on the text from position `start` to `end`, under the sender's name.",
             vec![
                 param("target", Target, true),
                 param("start", Integer, true),
@@ -790,6 +790,17 @@ pub(crate) fn revision_changes(before: &Document, doc: &Document) -> Result<Vec<
                 property: "tracked_changes".into(),
                 old: json!(old),
                 new: json!(now.revisions().len()),
+            });
+        }
+    }
+    // A rejected new paragraph is gone, with its changes.
+    for old in before.paragraphs() {
+        if doc.paragraph(old.id()).is_err() {
+            changes.push(Change {
+                target: before.reference(old.id())?,
+                property: "deleted".into(),
+                old: json!(false),
+                new: json!(true),
             });
         }
     }

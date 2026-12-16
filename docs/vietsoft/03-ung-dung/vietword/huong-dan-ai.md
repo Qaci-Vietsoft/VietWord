@@ -1,0 +1,124 @@
+# Dùng AI trong VietWord
+
+Hướng dẫn cho người viết tài liệu. Phần cuối dành cho người quản lý máy của trường, khoa.
+
+VietWord cài xong thì AI đang tắt. Khi chưa kết nối mô hình nào, VietWord không gửi gì ra khỏi máy.
+
+## 1. Kết nối một mô hình AI
+
+Mở thẻ **AI**, bấm **Cài đặt AI**, rồi chọn một trong ba cách.
+
+| Cách | Hợp khi | Chữ trong tài liệu đi đâu |
+|---|---|---|
+| Mô hình trên máy | Tài liệu có thông tin riêng tư, hoặc máy không có mạng | Không rời khỏi máy |
+| Khóa API của bạn | Cần câu trả lời tốt hơn, chấp nhận trả tiền cho nhà cung cấp | Gửi tới nhà cung cấp bạn chọn |
+| Agent bên ngoài | Bạn đã dùng sẵn một ứng dụng AI có hỗ trợ MCP | Ứng dụng đó đọc qua VietWord, xem mục 5 |
+
+### Mô hình trên máy
+
+1. Cài [Ollama](https://ollama.com) hoặc [LM Studio](https://lmstudio.ai).
+2. Tải một mô hình. Với Ollama, mở cửa sổ lệnh và gõ `ollama pull qwen2.5:7b` (khoảng 5 GB). Với LM Studio, tải mô hình trong ứng dụng rồi bật máy chủ cục bộ của nó.
+3. Quay lại VietWord, chọn **Mô hình trên máy**. VietWord tự tìm. Không thấy thì kiểm tra Ollama hoặc LM Studio đã mở chưa rồi bấm **Tìm lại**.
+4. Chọn mô hình, bấm **Dùng mô hình này**.
+
+Mô hình nhỏ viết tiếng Việt kém hơn và chậm hơn trên máy yếu. Hãy thử với một đoạn ngắn trước.
+
+### Khóa API của bạn
+
+1. Vào trang của nhà cung cấp (Anthropic, OpenAI, Google Gemini hoặc OpenRouter), tạo một khóa API. Đây là dịch vụ trả tiền theo lượng dùng, tách khỏi gói chat hằng tháng.
+2. Trong VietWord, chọn **Khóa API của bạn**, chọn nhà cung cấp, dán khóa, bấm **Kiểm tra kết nối**.
+3. Chọn mô hình, bấm **Dùng mô hình này**.
+
+Khóa nằm trong kho mật khẩu của hệ điều hành (trên Windows là Credential Manager). VietWord không ghi khóa vào tệp nào và chỉ hiện 4 ký tự cuối. Muốn xóa khóa, bấm **Gỡ kết nối này**.
+
+Trường có máy chủ AI riêng thì chọn **Địa chỉ tự nhập** và điền địa chỉ người quản lý đưa.
+
+## 2. Viết lại, tóm tắt, lập dàn ý
+
+Bấm **Bảng trợ lý** để mở bảng bên phải.
+
+| Việc | Cách làm |
+|---|---|
+| Viết lại một đoạn | Bôi đen đoạn đó, bấm **Viết lại** và chọn giọng văn: Học thuật, Hành chính, Ngắn gọn hoặc Thân mật. Bấm chuột phải cũng được |
+| Tóm tắt phần đang chọn | Bôi đen, bấm **Tóm tắt** |
+| Tóm tắt cả bài hoặc một chương | Bấm **Tóm tắt bài**, chọn **Cả tài liệu** hoặc **Chương có con trỏ** |
+| Lập dàn ý | Gõ chủ đề vào ô yêu cầu, bấm **Tạo dàn ý** |
+| Hỏi điều khác | Gõ yêu cầu, chọn có gửi kèm tài liệu hay không, bấm **Gửi yêu cầu** |
+
+Câu trả lời hiện trong bảng trước. Tài liệu chỉ đổi khi bạn bấm **Chấp nhận** hoặc **Chèn vào tài liệu**, và Ctrl+Z đưa về như cũ. Dàn ý được chèn bằng kiểu Đề mục 1–3 nên mục lục nhận được ngay.
+
+AI có thể bịa số liệu và trích dẫn. Hãy kiểm tra lại trước khi nộp.
+
+### Nhãn "do AI tạo"
+
+Chữ bạn lấy từ AI có nền tím nhạt và chữ **AI** ở lề. Nhãn này được lưu cùng tệp .docx. Nút **Nhãn AI** chỉ ẩn hoặc hiện nhãn trên màn hình, không xóa nhãn khỏi tệp.
+
+Nếu bạn đang bật theo dõi thay đổi, đoạn AI viết lại hiện thành thay đổi của tác giả "AI (tên mô hình)".
+
+### Khi VietWord báo có chữ ẩn
+
+Tài liệu nhận từ người khác có thể giấu chữ trắng trên nền trắng để sai khiến AI. VietWord bỏ phần chữ đó khỏi nội dung gửi đi và cho bạn nút **Tới chỗ có chữ ẩn** để xem.
+
+## 3. Riêng tư và chi phí
+
+- Lần đầu dùng một nhà cung cấp ngoài máy, VietWord hỏi bạn. Hộp thoại ghi rõ nhà cung cấp, nơi xử lý dữ liệu và họ có dùng dữ liệu để huấn luyện không. Bấm **Không đồng ý** thì không có gì được gửi.
+- Số CCCD, số điện thoại, email, mã số thuế và số tài khoản được thay bằng ký hiệu trước khi gửi, rồi trả lại chỗ cũ trong câu trả lời. Tên người và địa chỉ nhà thì không được che, nên hãy cân nhắc trước khi gửi danh sách lớp.
+- Trước khi gửi ra ngoài máy, VietWord hiện ước tính số token. Khi bạn nhập giá của mô hình trong **Riêng tư và chi phí**, nó hiện cả số tiền. Ở đó bạn cũng đặt được mức tiền tối đa một ngày. Đây là số ước tính; số đúng nằm ở trang của nhà cung cấp.
+- Mục **Nhật ký AI** cho biết đã gửi gì, cho ai, lúc nào. Nhật ký chỉ nằm trên máy bạn và xóa được.
+
+## 4. Tác vụ mẫu
+
+Gói tác vụ là các câu lệnh soạn sẵn do khoa, trường hoặc VietSoft chia sẻ, ví dụ "Viết lời cảm ơn khóa luận". Bấm **Tác vụ mẫu** để dùng. Bạn đọc được cả câu lệnh và sửa được trước khi gửi.
+
+Cài thêm gói bằng **Cài thêm gói…**. Gói chỉ chứa chữ; VietWord từ chối gói có mã hoặc tệp lạ và nói rõ lý do.
+
+## 5. Cho ứng dụng AI khác làm việc với tài liệu
+
+Ứng dụng AI có hỗ trợ MCP có thể đọc và đề xuất sửa tài liệu đang mở trong VietWord.
+
+1. Mở **Cài đặt AI**, mục **Agent bên ngoài**, bật **Cho phép AI điều khiển VietSoft**.
+2. Bấm **Thêm thư mục…** và chọn thư mục chứa bài bạn muốn giao cho AI. Nên dùng một thư mục riêng.
+3. Bấm **Sao chép đoạn cài đặt** rồi dán vào phần cài đặt máy chủ MCP của ứng dụng AI. Mở lại ứng dụng đó.
+4. Nhờ ứng dụng AI làm việc, ví dụ: "Đọc dàn ý tài liệu đang mở và sửa lỗi chính tả ở chương 2".
+
+VietWord giữ cho bạn các quyền sau:
+
+- Agent không tự sửa thẳng. Mỗi sửa đổi là một đề xuất mang tên agent. Bấm **Hoạt động của agent** để xem danh sách, rồi **Chấp nhận tất cả** hoặc **Hoàn tác tất cả**. Hoàn tác không đụng tới chữ bạn tự gõ.
+- Agent muốn dùng tệp ngoài thư mục bạn chọn thì VietWord hỏi bạn, kèm đường dẫn đầy đủ. Chỉ cho phép khi chính bạn vừa nhờ việc đó.
+- Tên agent do ứng dụng tự khai. VietWord không xác minh được tên này.
+- Xong việc thì tắt cổng, hoặc bấm **Ngắt kết nối** cạnh tên agent.
+
+Cổng chỉ nhận kết nối từ chính máy bạn và cần mã truy cập. Đừng gửi mã này cho ai. Lỡ lộ thì bấm **Đổi mã truy cập**.
+
+## 6. Khi gặp trục trặc
+
+| Bạn thấy | Cách xử lý |
+|---|---|
+| "Khóa không hợp lệ hoặc đã bị thu hồi" | Dán lại khóa, kiểm tra không thiếu ký tự; tạo khóa mới nếu cần |
+| Không thấy mô hình trên máy | Mở Ollama hoặc LM Studio, tải ít nhất một mô hình, bấm **Tìm lại** |
+| Tài liệu quá dài | Tóm tắt từng chương, hoặc chọn mô hình đọc được nhiều hơn |
+| "Tổ chức của bạn đã tắt tính năng AI" | Máy do trường quản lý; hỏi người quản lý máy |
+| Ứng dụng AI báo VietWord chưa mở | Mở VietWord và bật cổng ở mục **Agent bên ngoài** |
+| Ứng dụng AI đứng chờ | Xem VietWord có đang hỏi bạn cho phép không |
+
+## 7. Dành cho người quản lý máy
+
+Trên Windows, đặt chính sách trong `HKLM\SOFTWARE\Policies\VietSoft\AI`:
+
+| Giá trị | Kiểu | Ý nghĩa |
+|---|---|---|
+| `Mode` | Chuỗi | `any`: không giới hạn. `off`: tắt AI. `local`: chỉ mô hình trên máy. `only`: chỉ các nhà cung cấp trong `Providers` |
+| `Providers` | Chuỗi | Danh sách cách nhau bằng dấu phẩy: `anthropic`, `open_ai`, `gemini`, `open_router`, `custom`, `ollama`, `lm_studio` |
+| `ForceMask` | DWORD | `1`: luôn che dữ liệu cá nhân khi gửi ra ngoài máy |
+| `AllowAgents` | DWORD | `0`: không cho mở cổng cho agent bên ngoài |
+
+`Mode` viết sai thì AI bị tắt, để lỗi gõ không vô tình mở giới hạn.
+
+Trên macOS và Linux, dùng tệp JSON `/Library/Application Support/VietSoft/ai-policy.json` hoặc `/etc/vietsoft/ai-policy.json`, với các tên `mode`, `providers`, `force_mask`, `allow_agents`.
+
+Ví dụ cho phòng thi:
+
+```powershell
+reg add "HKLM\SOFTWARE\Policies\VietSoft\AI" /v Mode /t REG_SZ /d off
+reg add "HKLM\SOFTWARE\Policies\VietSoft\AI" /v AllowAgents /t REG_DWORD /d 0
+```

@@ -544,19 +544,16 @@ fn paragraph_props_are_a_command_with_checked_values() {
 }
 
 // These edits cannot be recorded as tracked changes yet, so agents may not make them (AR-05).
-// Deleting text can (a tracked deletion, tabs::an_agents_deletion_is_tracked_and_keeps_the_text).
+// Deleting text can (a tracked deletion, tabs::an_agents_deletion_is_tracked_and_keeps_the_text),
+// and so can formats and paragraph properties
+// (assistant::an_agents_styles_numbering_and_formats_are_tracked_one_undo_and_rejectable).
 #[test]
 fn edits_that_cannot_be_tracked_are_refused_to_agents() {
     let (mut s, id) = one_para("Văn bản");
     let r = reference(&s, id);
     for (command, params) in [
-        (
-            "text.format",
-            json!({"target": r, "start": 0, "end": 1, "format": {"bold": true}}),
-        ),
         ("para.split", json!({"target": r, "at": 1})),
         ("para.merge_next", json!({"target": r})),
-        ("para.set_props", json!({"target": r, "align": "right"})),
     ] {
         let err = s.run(command, &params, &agent()).expect_err("refused");
         assert_eq!(err.code(), "unsupported", "{command}");
@@ -621,4 +618,5 @@ fn saving_clears_the_dirty_mark_until_the_next_edit() {
     );
 }
 
+mod assistant;
 mod tabs;

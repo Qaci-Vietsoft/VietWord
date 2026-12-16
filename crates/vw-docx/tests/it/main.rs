@@ -344,3 +344,26 @@ fn the_written_package_has_styles_and_numbering_word_needs() {
     assert!(types.contains("/word/styles.xml") && types.contains("/word/numbering.xml"));
 }
 mod objects;
+mod review;
+
+/// The same package with `from` replaced by `to` in one part, as another program might do.
+fn replace_in_part(bytes: &[u8], name: &str, from: &str, to: &str) -> Vec<u8> {
+    use std::io::Read;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("a zip");
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for i in 0..zip.len() {
+        let mut file = zip.by_index(i).expect("there");
+        let part = file.name().expect("a name").into_owned();
+        let mut data = Vec::new();
+        file.read_to_end(&mut data).expect("reads");
+        if part == name {
+            let text = String::from_utf8(data).expect("UTF-8");
+            assert!(text.contains(from), "{from} is in {name}");
+            data = text.replace(from, to).into_bytes();
+        }
+        out.start_file(part, SimpleFileOptions::default())
+            .expect("starts");
+        out.write_all(&data).expect("writes");
+    }
+    out.finish().expect("finishes").into_inner()
+}

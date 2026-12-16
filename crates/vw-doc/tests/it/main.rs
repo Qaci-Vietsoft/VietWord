@@ -473,6 +473,7 @@ proptest! {
 }
 
 mod objects;
+mod review;
 
 fn typed(doc: &mut Document, id: BlockId, at: usize, text: &str, author: &str) {
     doc.insert_text(id, at, text).expect("inserts");

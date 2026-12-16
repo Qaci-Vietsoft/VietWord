@@ -6,53 +6,53 @@
 
 ## 1. Chuẩn bị
 
-- [ ] 1.1 Đọc `docs/mcp.md` và máy chủ MCP của bản tham khảo để học (không chép mã), trả lời AIP-Q3 (xác nhận lệnh nhạy cảm, kiểm tra `Origin`/`Host`)
-- [ ] 1.2 [NT] Thống nhất API của `vs-ai-client` mà VietWord dùng: khai báo tác vụ, stream kết quả, lỗi vượt ngữ cảnh
+- [ ] 1.1 Đọc `docs/mcp.md` và máy chủ MCP của bản tham khảo để học (không chép mã), trả lời AIP-Q3 (xác nhận lệnh nhạy cảm, kiểm tra `Origin`/`Host`) — *một phần, nhánh `feat/ai-plugin`: cổng tự viết đã có xác nhận và kiểm tra `Origin`/`Host` nên AIP-Q3 không còn chặn; chưa đọc mã bản tham khảo*
+- [ ] 1.2 [NT] Thống nhất API của `vs-ai-client` mà VietWord dùng: khai báo tác vụ, stream kết quả, lỗi vượt ngữ cảnh — *một phần, nhánh `feat/ai-plugin`: `vs-ai-client` đã có API này; chờ KhoaHLD xem lại*
 - [ ] 1.3 BA mở change nền tảng sửa `platform-ai-gateway` theo ADR-0012 (AIP-Q1)
 
 ## 2. Bảng trợ lý và viết lại
 
-- [ ] 2.1 Khai báo tác vụ VietWord (viết lại 4 văn phong, tóm tắt, tạo dàn ý) cùng năng lực tối thiểu
-- [ ] 2.2 Gắn bảng trợ lý chung của `vs-ui` vào VietWord; lệnh nhanh khi bôi đen
-- [ ] 2.3 Test "Chưa kết nối mô hình" (ghi lưu lượng mạng), "Mô hình trên máy khi không có mạng"
-- [ ] 2.4 [NT] Test "Lần đầu gửi ra ngoài máy", "Che dữ liệu cá nhân trước khi gửi" trên VietWord
-- [ ] 2.5 Ghi thay đổi với tác giả "AI (<tên mô hình>)" khi theo dõi thay đổi bật (D4)
-- [ ] 2.6 Test "Viết lại văn phong học thuật", "Tổ chức tắt AI", "Theo dõi thay đổi đang bật"
+- [x] 2.1 Khai báo tác vụ VietWord (viết lại 4 văn phong, tóm tắt, tạo dàn ý) cùng năng lực tối thiểu — *nhánh `feat/ai-plugin`*
+- [x] 2.2 Gắn bảng trợ lý chung của `vs-ui` vào VietWord; lệnh nhanh khi bôi đen — *nhánh `feat/ai-plugin`: bảng nằm trong `vw-app` vì `vs-ui` chưa có*
+- [x] 2.3 Test "Chưa kết nối mô hình" (ghi lưu lượng mạng), "Mô hình trên máy khi không có mạng" — *nhánh `feat/ai-plugin`*
+- [x] 2.4 [NT] Test "Lần đầu gửi ra ngoài máy", "Che dữ liệu cá nhân trước khi gửi" trên VietWord — *nhánh `feat/ai-plugin`*
+- [x] 2.5 Ghi thay đổi với tác giả "AI (<tên mô hình>)" khi theo dõi thay đổi bật (D4) — *nhánh `feat/ai-plugin`*
+- [x] 2.6 Test "Viết lại văn phong học thuật", "Tổ chức tắt AI", "Theo dõi thay đổi đang bật" — *nhánh `feat/ai-plugin`*
 
 ## 3. Tóm tắt và dàn ý
 
-- [ ] 3.1 Gom ngữ cảnh theo tác vụ (D2), bọc nội dung là dữ liệu không tin cậy
-- [ ] 3.2 Phát hiện chữ ẩn (D3), cảnh báo kèm nút chuyển tới vị trí; đo báo nhầm trên corpus
-- [ ] 3.3 Test "Chữ ẩn chứa chỉ dẫn"
-- [ ] 3.4 Chèn dàn ý bằng kiểu Tiêu đề 1–3, có nhãn AI; test "Dàn ý báo cáo đồ án"
-- [ ] 3.5 Báo vượt giới hạn ngữ cảnh, đề xuất tóm tắt theo chương; test "Tài liệu vượt giới hạn của mô hình"
+- [x] 3.1 Gom ngữ cảnh theo tác vụ (D2), bọc nội dung là dữ liệu không tin cậy — *nhánh `feat/ai-plugin`*
+- [ ] 3.2 Phát hiện chữ ẩn (D3), cảnh báo kèm nút chuyển tới vị trí; đo báo nhầm trên corpus — *một phần, nhánh `feat/ai-plugin`: phát hiện, cảnh báo và nút chuyển tới xong; chưa đo báo nhầm vì chưa có corpus; chưa xét nền của đoạn và của ô bảng*
+- [x] 3.3 Test "Chữ ẩn chứa chỉ dẫn" — *nhánh `feat/ai-plugin`*
+- [x] 3.4 Chèn dàn ý bằng kiểu Tiêu đề 1–3, có nhãn AI; test "Dàn ý báo cáo đồ án" — *nhánh `feat/ai-plugin`*
+- [x] 3.5 Báo vượt giới hạn ngữ cảnh, đề xuất tóm tắt theo chương; test "Tài liệu vượt giới hạn của mô hình" — *nhánh `feat/ai-plugin`*
 
 ## 4. Cổng MCP
 
-- [ ] 4.1 Gom máy chủ MCP vào mục "VietSoft"; Việt hóa mô tả lệnh (AR-08)
-- [ ] 4.2 Công tắc "Cho phép AI điều khiển VietSoft", danh sách thư mục cho phép, bảng agent đang kết nối
-- [ ] 4.3 Danh sách lệnh nhạy cảm và hộp thoại xác nhận của VietWord (D5); test "Tài liệu chứa chỉ dẫn đòi chia sẻ"
-- [ ] 4.4 Test "Tệp ngoài thư mục cho phép", "Cổng tắt mặc định và chỉ nhận kết nối trên máy"
-- [ ] 4.5 Chạy SPK-AI-03 làm test "Agent định dạng báo cáo theo mẫu FPT" (thay đổi được theo dõi, một lần Hoàn tác cho một lô)
-- [ ] 4.6 Giới hạn số lệnh mỗi lô và số lô mỗi phút (AIP-T7)
+- [x] 4.1 Gom máy chủ MCP vào mục "VietSoft"; Việt hóa mô tả lệnh (AR-08) — *nhánh `feat/ai-plugin`: hiện chỉ có công cụ của VietWord*
+- [x] 4.2 Công tắc "Cho phép AI điều khiển VietSoft", danh sách thư mục cho phép, bảng agent đang kết nối — *nhánh `feat/ai-plugin`*
+- [ ] 4.3 Danh sách lệnh nhạy cảm và hộp thoại xác nhận của VietWord (D5); test "Tài liệu chứa chỉ dẫn đòi chia sẻ" — *một phần, nhánh `feat/ai-plugin`: mở và lưu ngoài thư mục đều hỏi; VietWord chưa có lệnh chia sẻ, xóa tệp, gửi sang app khác nên chưa có gì để xác nhận, test kiểm tra agent không có công cụ nào như vậy*
+- [x] 4.4 Test "Tệp ngoài thư mục cho phép", "Cổng tắt mặc định và chỉ nhận kết nối trên máy" — *nhánh `feat/ai-plugin`*
+- [x] 4.5 Chạy SPK-AI-03 làm test "Agent định dạng báo cáo theo mẫu FPT" (thay đổi được theo dõi, một lần Hoàn tác cho một lô) — *nhánh `feat/ai-plugin`: test chạy với agent giả lập; kiểu của mẫu FPT chờ WRD-F9.1*
+- [x] 4.6 Giới hạn số lệnh mỗi lô và số lô mỗi phút (AIP-T7) — *nhánh `feat/ai-plugin`*
 
 ## 5. Gói tác vụ mẫu (Beta)
 
-- [ ] 5.1 Định dạng gói `pack.toml` + `.md`, trình cài đặt kiểm tra trước khi giải nén (D6)
-- [ ] 5.2 Test "Cài gói của khoa", gồm sửa câu lệnh trước khi gửi
-- [ ] 5.3 Test "Gói chứa mã", thêm ca gói có `..`, đường dẫn tuyệt đối, gói > 1 MB (AIP-T6)
-- [ ] 5.4 BA soạn gói mẫu đầu tiên ("viết lời cảm ơn khóa luận", "chuyển giọng sang văn bản hành chính")
+- [x] 5.1 Định dạng gói `pack.toml` + `.md`, trình cài đặt kiểm tra trước khi giải nén (D6) — *nhánh `feat/ai-plugin`: không giải nén ra đĩa, gói đọc thẳng trong bộ nhớ*
+- [x] 5.2 Test "Cài gói của khoa", gồm sửa câu lệnh trước khi gửi — *nhánh `feat/ai-plugin`*
+- [x] 5.3 Test "Gói chứa mã", thêm ca gói có `..`, đường dẫn tuyệt đối, gói > 1 MB (AIP-T6) — *nhánh `feat/ai-plugin`*
+- [ ] 5.4 BA soạn gói mẫu đầu tiên ("viết lời cảm ơn khóa luận", "chuyển giọng sang văn bản hành chính") — *một phần, nhánh `feat/ai-plugin`: có gói mẫu ba tác vụ để dùng thử; chờ BA sửa câu chữ*
 
 ## 6. Bảo mật (theo threat-model.md)
 
-- [ ] 6.1 Bộ 20 tài liệu chứa chỉ dẫn ẩn chạy trong CI: không lệnh nhạy cảm nào được thực hiện khi chưa xác nhận (AIP-T1)
-- [ ] 6.2 Test gọi cổng MCP từ trang web (có `Origin`), từ máy khác trong LAN, không có mã truy cập (AIP-T2)
-- [ ] 6.3 Tìm chuỗi khóa API trong thư mục cài đặt, nhật ký, crash report sau khi nhập khóa (AIP-T3)
-- [ ] 6.4 Test agent cố chèn trường `INCLUDEPICTURE` trỏ ra mạng bị từ chối (AIP-T5)
+- [ ] 6.1 Bộ 20 tài liệu chứa chỉ dẫn ẩn chạy trong CI: không lệnh nhạy cảm nào được thực hiện khi chưa xác nhận (AIP-T1) — *một phần, nhánh `feat/ai-plugin`: bộ 20 tài liệu chạy trong `cargo test`; repo chưa có CI*
+- [x] 6.2 Test gọi cổng MCP từ trang web (có `Origin`), từ máy khác trong LAN, không có mã truy cập (AIP-T2) — *nhánh `feat/ai-plugin`: máy khác trong LAN: test kiểm tra cổng chỉ gắn vào địa chỉ của máy này, chưa thử từ một máy thứ hai*
+- [x] 6.3 Tìm chuỗi khóa API trong thư mục cài đặt, nhật ký, crash report sau khi nhập khóa (AIP-T3) — *nhánh `feat/ai-plugin`: app chưa có crash report nên phần này chưa có gì để quét*
+- [x] 6.4 Test agent cố chèn trường `INCLUDEPICTURE` trỏ ra mạng bị từ chối (AIP-T5) — *nhánh `feat/ai-plugin`*
 
 ## 7. IME, hiệu năng, tài liệu
 
 - [ ] 7.1 Chạy ma trận IME cho ô nhập của bảng trợ lý và ô sửa câu lệnh tác vụ
-- [ ] 7.2 Benchmark: mở bảng trợ lý, gom ngữ cảnh 80 trang, quét chữ ẩn 80 trang; đo độ trễ gõ khi đang stream (PLT-NFR-02)
-- [ ] 7.3 Cập nhật hướng dẫn người dùng tiếng Việt: kết nối mô hình, dùng bảng trợ lý, bật cổng MCP an toàn, cài gói tác vụ
+- [ ] 7.2 Benchmark: mở bảng trợ lý, gom ngữ cảnh 80 trang, quét chữ ẩn 80 trang; đo độ trễ gõ khi đang stream (PLT-NFR-02) — *một phần, nhánh `feat/ai-plugin`: đo bằng `cargo run --release -p vw-app --example ai_speed`, số ở design.md; chưa đo trên máy chuẩn*
+- [x] 7.3 Cập nhật hướng dẫn người dùng tiếng Việt: kết nối mô hình, dùng bảng trợ lý, bật cổng MCP an toàn, cài gói tác vụ — *nhánh `feat/ai-plugin`: [huong-dan-ai.md](../../../docs/vietsoft/03-ung-dung/vietword/huong-dan-ai.md)*
 - [ ] 7.4 Chạy `openspec validate vietword-add-ai-plugin --strict`; nhờ BA archive sau Cổng 3 và sau khi change nền tảng `platform-ai-gateway` đã archive

@@ -10,7 +10,7 @@ use quick_xml::events::{BytesStart, Event};
 use std::sync::Arc;
 
 use vw_doc::{
-    Align, BlockId, Document, Image, ListKind, NumberPlace, ParaProps, Revision, RevisionKind,
+    Align, BlockId, Document, Image, ListKind, NumberPlace, ParaProps, Revision, RevisionKind, Run,
     TextFormat, VertAlign, sniff_image,
 };
 
@@ -353,6 +353,29 @@ fn safe_link(s: &str) -> bool {
         && !s.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
+/// The value of a custom document property, from `docProps/custom.xml`.
+pub(crate) fn custom_property(xml: &str, wanted: &str) -> Result<Option<String>, DocxError> {
+    let mut reader = Reader::from_str(xml);
+    let mut inside = false;
+    let mut value = String::new();
+    loop {
+        let event = reader.read_event().map_err(|e| bad(&e))?;
+        match &event {
+            Event::Start(e) if e.name().as_ref() == "property" => {
+                inside = attr(e, "name")?.as_deref() == Some(wanted);
+            }
+            Event::End(e) if inside && e.name().as_ref() == "property" => return Ok(Some(value)),
+            Event::Eof => return Ok(None),
+            _ if inside => {
+                if let Some(s) = decoded(&event)? {
+                    value.push_str(&s);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Everything the main part refers to, read from the other parts first.
 #[derive(Default)]
 pub(crate) struct Parts {
@@ -393,6 +416,21 @@ struct Pending {
     caption: Option<(usize, String)>,
     image_rel: Option<String>,
     extent: Option<(i64, i64)>,
+    /// The author of a tracked new paragraph.
+    created: Option<String>,
+    /// The style and properties from before a tracked change, and its author.
+    old: Option<(String, Box<Pending>)>,
+    /// Tracked formats: start, end, author, the format before.
+    formats: Vec<(usize, usize, String, TextFormat)>,
+}
+
+/// An open change mark (`w:rPrChange` and the like). It holds the properties from before the
+/// change, which must not be taken for the current ones.
+enum Old {
+    Run(String, TextFormat),
+    Para(String, Box<Pending>),
+    /// A section, table, row or cell: not kept.
+    Other,
 }
 
 /// An open field (`w:fldChar` or `w:fldSimple`).
@@ -457,6 +495,11 @@ struct At {
     depth: usize,
     sect: Option<Sect>,
     last_sect: Sect,
+    /// The change mark being read, by its element name.
+    old: Option<(String, Old)>,
+    /// Where the open run started, and its format before a tracked change.
+    run_start: usize,
+    run_old: Option<(String, TextFormat)>,
 }
 
 impl At {
@@ -549,7 +592,41 @@ fn element(
 ) -> Result<(), DocxError> {
     let name = e.name();
     let name = name.as_ref();
+    match &mut at.old {
+        Some((_, Old::Run(_, format))) => return run_property(name, e, format),
+        Some((_, Old::Para(_, p))) => return para_property(name, e, p),
+        Some((_, Old::Other)) => return Ok(()),
+        None => {}
+    }
     match name {
+        "w:pPrChange" | "w:rPrChange" | "w:sectPrChange" | "w:tblPrChange" | "w:trPrChange"
+        | "w:tcPrChange" => {
+            if start {
+                let author = attr(e, "w:author")?.unwrap_or_default();
+                let old = match (name, &at.run) {
+                    ("w:pPrChange", _) => Old::Para(author, Box::default()),
+                    ("w:rPrChange", Some(run)) => {
+                        let link = run.link.clone();
+                        Old::Run(
+                            author,
+                            TextFormat {
+                                link,
+                                ..TextFormat::default()
+                            },
+                        )
+                    }
+                    _ => Old::Other,
+                };
+                at.old = Some((name.to_owned(), old));
+            }
+            return Ok(());
+        }
+        "w:ins" if at.in_ppr && at.in_rpr => {
+            let author = attr(e, "w:author")?.unwrap_or_default();
+            if let Some(p) = at.para.as_mut() {
+                p.created = Some(author);
+            }
+        }
         "w:p" => {
             let mut p = Pending {
                 id: attr(e, "w14:paraId")?.map(|h| u32::from_str_radix(&h, 16).unwrap_or(0)),
@@ -584,6 +661,7 @@ fn element(
         "w:sectPr" if start && at.para.is_none() => at.sect = Some(Sect::default()),
         "w:pPr" if start => at.in_ppr = true,
         "w:r" if start => {
+            at.run_start = at.pos();
             at.run = Some(TextFormat {
                 link: at.current_link(),
                 ..TextFormat::default()
@@ -703,6 +781,20 @@ fn end_field(at: &mut At) {
 }
 
 fn end(at: &mut At, name: &str, doc: &mut Document, placing: &mut Placing, parts: &Parts) {
+    if let Some((open, _)) = &at.old {
+        if open == name {
+            match at.old.take() {
+                Some((_, Old::Run(author, format))) => at.run_old = Some((author, format)),
+                Some((_, Old::Para(author, old))) => {
+                    if let Some(p) = at.para.as_mut() {
+                        p.old = Some((author, old));
+                    }
+                }
+                _ => {}
+            }
+        }
+        return;
+    }
     match name {
         "w:p" => {
             if let Some(p) = at.para.take() {
@@ -710,7 +802,15 @@ fn end(at: &mut At, name: &str, doc: &mut Document, placing: &mut Placing, parts
             }
         }
         "w:pPr" => at.in_ppr = false,
-        "w:r" => at.run = None,
+        "w:r" => {
+            at.run = None;
+            let (start, end) = (at.run_start, at.pos());
+            if let (Some((author, old)), Some(p)) = (at.run_old.take(), at.para.as_mut())
+                && start < end
+            {
+                p.formats.push((start, end, author, old));
+            }
+        }
         "w:rPr" => at.in_rpr = false,
         "w:t" | "w:delText" => at.in_text = false,
         "w:instrText" => at.in_instr = false,
@@ -896,6 +996,20 @@ fn place_table(doc: &mut Document, placing: &mut Placing, t: TableBuild, parts: 
     }
 }
 
+/// The list and indent a paragraph's numbering and left indent stand for.
+fn list_and_indent(p: &Pending, parts: &Parts) -> (Option<ListKind>, u8) {
+    match p.num_id.filter(|n| *n != 0) {
+        Some(n) => {
+            let kind = parts.lists.get(&n).copied().unwrap_or(ListKind::Bullet);
+            (Some(kind), p.level)
+        }
+        None => {
+            let levels = p.indent_twips.unwrap_or(0).max(0) as f32 / 720.0;
+            (None, (levels.round() as u8).min(8))
+        }
+    }
+}
+
 /// Gives a placed paragraph its text, properties, image and marks.
 fn fill(doc: &mut Document, placing: &mut Placing, id: BlockId, mut p: Pending, parts: &Parts) {
     let text: String = p.runs.iter().map(|(t, _)| t.as_str()).collect();
@@ -934,14 +1048,28 @@ fn fill(doc: &mut Document, placing: &mut Placing, id: BlockId, mut p: Pending, 
     }
     let len = keep.saturating_sub(cut);
     let shift = |x: usize| x.saturating_sub(cut).min(len);
-    match p.num_id.filter(|n| *n != 0) {
-        Some(n) => {
-            p.props.list = Some(parts.lists.get(&n).copied().unwrap_or(ListKind::Bullet));
-            p.props.indent = p.level;
+    (p.props.list, p.props.indent) = list_and_indent(&p, parts);
+    let mark = |doc: &mut Document, author: String, kind: RevisionKind| {
+        let agent_session = None;
+        let revision = Revision {
+            kind,
+            author,
+            agent_session,
+        };
+        let _ = doc.add_revision(id, revision);
+    };
+    if let Some(author) = p.created.take() {
+        mark(doc, author, RevisionKind::Created);
+    }
+    if let Some((author, mut old)) = p.old.take() {
+        (old.props.list, old.props.indent) = list_and_indent(&old, parts);
+        old.props.caption = p.props.caption.clone();
+        if old.style != p.style {
+            let kind = RevisionKind::Style { old: old.style };
+            mark(doc, author.clone(), kind);
         }
-        None => {
-            let levels = p.indent_twips.unwrap_or(0).max(0) as f32 / 720.0;
-            p.props.indent = (levels.round() as u8).min(8);
+        if old.props != p.props {
+            mark(doc, author, RevisionKind::Props { old: old.props });
         }
     }
     let _ = doc.set_props(id, p.props);
@@ -962,6 +1090,26 @@ fn fill(doc: &mut Document, placing: &mut Placing, id: BlockId, mut p: Pending, 
             }),
         );
     }
+    // A format changed over several runs is one change.
+    let mut formats: Vec<(usize, usize, String, Vec<Run>)> = Vec::new();
+    for (s, e, author, format) in p.formats {
+        let (start, end) = (shift(s), shift(e));
+        let run = Run {
+            len: end.saturating_sub(start),
+            format,
+        };
+        match formats.last_mut() {
+            _ if run.len == 0 => {}
+            Some(last) if last.1 == start && last.2 == author => {
+                last.1 = end;
+                last.3.push(run);
+            }
+            _ => formats.push((start, end, author, vec![run])),
+        }
+    }
+    for (start, end, author, old) in formats {
+        mark(doc, author, RevisionKind::Format { start, end, old });
+    }
     // A change cut into runs (by format, a comment, a link) is one change again.
     let mut revisions: Vec<(bool, usize, usize, String)> = Vec::new();
     for r in p.revisions {
@@ -978,14 +1126,7 @@ fn fill(doc: &mut Document, placing: &mut Placing, id: BlockId, mut p: Pending, 
             } else {
                 RevisionKind::Insert { start, end }
             };
-            let _ = doc.add_revision(
-                id,
-                Revision {
-                    kind,
-                    author,
-                    agent_session: None,
-                },
-            );
+            mark(doc, author, kind);
         }
     }
     for (c, x) in p.comment_starts {

@@ -1,11 +1,29 @@
 //! Editing behaviour of the page editor: caret, selection and the commands each key or button
 //! sends to the session. Vietnamese text with diacritics throughout, NFD where it matters.
 
+mod agents;
+mod assistant;
+mod marks;
+mod model;
+mod window;
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use serde_json::json;
 use vs_text_vi::Marks;
 use vw_app::editor::{Editor, Move, Pos, word_count};
 use vw_doc::{Document, ListKind};
 use vw_engine::Session;
+
+fn temp_dir() -> PathBuf {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("vw-app-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    dir
+}
 
 fn session(paras: &[&str]) -> Session {
     let mut doc = Document::with_seed(7);

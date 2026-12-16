@@ -15,6 +15,21 @@ pub(crate) struct Track {
     pub agent_session: Option<u64>,
 }
 
+impl Track {
+    pub(crate) fn revision(&self, kind: RevisionKind) -> Revision {
+        Revision {
+            kind,
+            author: self.author.clone(),
+            agent_session: self.agent_session,
+        }
+    }
+
+    /// Whether this author, in this session, made the change.
+    fn made(&self, r: &Revision) -> bool {
+        r.author == self.author && r.agent_session == self.agent_session
+    }
+}
+
 pub(crate) const fn param(name: &'static str, kind: ParamKind, required: bool) -> ParamSpec {
     ParamSpec {
         name,
@@ -43,8 +58,8 @@ fn core() -> Vec<CommandInfo> {
         },
         CommandInfo {
             id: "text.insert",
-            description_vi: "Chèn chữ vào đoạn, tại vị trí byte `at` (mặc định: cuối đoạn).",
-            description_en: "Insert text into a paragraph at byte `at` (default: the end).",
+            description_vi: "Chèn chữ vào đoạn, tại vị trí `at` (mặc định: cuối đoạn).",
+            description_en: "Insert text into a paragraph at position `at` (default: the end).",
             params: vec![
                 param("target", ParamKind::Target, true),
                 param("text", ParamKind::String, true),
@@ -55,8 +70,8 @@ fn core() -> Vec<CommandInfo> {
         },
         CommandInfo {
             id: "text.delete",
-            description_vi: "Xóa chữ trong đoạn, từ byte `start` tới `end`. Khi theo dõi thay đổi, chữ được đánh dấu xóa và giữ lại tới khi duyệt.",
-            description_en: "Delete text in a paragraph from byte `start` to `end`. While tracking, the text is marked deleted and stays until reviewed.",
+            description_vi: "Xóa chữ trong đoạn, từ vị trí `start` tới `end`. Khi theo dõi thay đổi, chữ được đánh dấu xóa và giữ lại tới khi duyệt.",
+            description_en: "Delete text in a paragraph from position `start` to `end`. While tracking, the text is marked deleted and stays until reviewed.",
             params: vec![
                 param("target", ParamKind::Target, true),
                 param("start", ParamKind::Integer, true),
@@ -66,8 +81,8 @@ fn core() -> Vec<CommandInfo> {
         },
         CommandInfo {
             id: "text.format",
-            description_vi: "Định dạng chữ từ byte `start` tới `end`: bold, italic, underline, strike, size, font, color, highlight, vert, link; null là bỏ. `clear` xóa mọi định dạng trước.",
-            description_en: "Format text from byte `start` to `end`: bold, italic, underline, strike, size, font, color, highlight, vert, link; null removes one. `clear` removes all first.",
+            description_vi: "Định dạng chữ từ vị trí `start` tới `end`: bold, italic, underline, strike, size, font, color, highlight, vert, link; null là bỏ. `clear` xóa mọi định dạng trước.",
+            description_en: "Format text from position `start` to `end`: bold, italic, underline, strike, size, font, color, highlight, vert, link; null removes one. `clear` removes all first.",
             params: vec![
                 param("target", ParamKind::Target, true),
                 param("start", ParamKind::Integer, true),
@@ -78,9 +93,21 @@ fn core() -> Vec<CommandInfo> {
             batchable: true,
         },
         CommandInfo {
+            id: "para.insert",
+            description_vi: "Chèn một đoạn mới sau đoạn đích, có chữ `text`, kiểu `style` (ví dụ Heading1) và danh sách `list` (bullet, number).",
+            description_en: "Insert a new paragraph after the target, with `text`, a `style` (for example Heading1) and a `list` (bullet, number).",
+            params: vec![
+                param("target", ParamKind::Target, true),
+                param("text", ParamKind::String, true),
+                param("style", ParamKind::OptionalString, false),
+                param("list", ParamKind::OptionalString, false),
+            ],
+            batchable: true,
+        },
+        CommandInfo {
             id: "para.split",
-            description_vi: "Tách đoạn tại byte `at` (phím Enter).",
-            description_en: "Split a paragraph at byte `at` (the Enter key).",
+            description_vi: "Tách đoạn tại vị trí `at` (phím Enter).",
+            description_en: "Split a paragraph at position `at` (the Enter key).",
             params: vec![
                 param("target", ParamKind::Target, true),
                 param("at", ParamKind::Integer, true),
@@ -149,6 +176,38 @@ pub(crate) fn check_batchable(command: &str) -> Result<(), CmdError> {
     }
 }
 
+/// The parameters with `at`, `start` and `end`, given in characters of the target's text, in
+/// bytes.
+pub(crate) fn to_bytes(doc: &Document, params: &Value) -> Result<Value, CmdError> {
+    let mut out = params.clone();
+    let Some(text) = params
+        .get("target")
+        .and_then(Value::as_str)
+        .and_then(|r| BlockId::parse_reference(r).ok())
+        .and_then(|id| doc.paragraph(id).ok())
+        .map(vw_doc::Paragraph::text)
+    else {
+        return Ok(out); // the command says what is wrong with the target
+    };
+    for name in ["at", "start", "end"] {
+        if let Some(n) = params.get(name).and_then(Value::as_u64) {
+            let mut ends = text.char_indices().map(|(i, _)| i).chain([text.len()]);
+            let byte = usize::try_from(n).ok().and_then(|n| ends.nth(n));
+            out[name] = json!(byte.ok_or(vw_doc::DocError::NotACharBoundary)?);
+        }
+    }
+    Ok(out)
+}
+
+/// The name to label text from `origin` with: none for what the person types.
+fn writer(origin: &Origin) -> Option<String> {
+    match origin {
+        Origin::User => None,
+        Origin::Agent { name, .. } => Some(name.clone()),
+        Origin::Assistant { model } => Some(model.clone()),
+    }
+}
+
 pub(crate) fn execute(
     doc: &mut Document,
     command: &str,
@@ -169,14 +228,7 @@ pub(crate) fn execute(
     let reference = doc.reference(id)?;
     let record = |doc: &mut Document, kind: RevisionKind| -> Result<(), CmdError> {
         if let Some(t) = track {
-            doc.add_revision(
-                id,
-                Revision {
-                    kind,
-                    author: t.author.clone(),
-                    agent_session: t.agent_session,
-                },
-            )?;
+            doc.add_revision(id, t.revision(kind))?;
         }
         Ok(())
     };
@@ -202,14 +254,12 @@ pub(crate) fn execute(
                 Some(at) => usize::try_from(at).map_err(|_| vw_doc::DocError::NotACharBoundary)?,
                 None => old.len(),
             };
-            match p.get("format") {
-                Some(f) => {
-                    let mut format = doc.paragraph(id)?.format_at(at);
-                    FormatPatch::parse(f)?.apply(&mut format);
-                    doc.insert_text_with(id, at, text, format)?;
-                }
-                None => doc.insert_text(id, at, text)?,
+            let mut format = doc.paragraph(id)?.format_at(at);
+            if let Some(f) = p.get("format") {
+                FormatPatch::parse(f)?.apply(&mut format);
             }
+            format.ai = writer(origin);
+            doc.insert_text_with(id, at, text, format)?;
             record(
                 doc,
                 RevisionKind::Insert {
@@ -222,6 +272,36 @@ pub(crate) fn execute(
                 property: "text".into(),
                 old: json!(old),
                 new: json!(doc.paragraph(id)?.text()),
+            }])
+        }
+        "para.insert" => {
+            let text = p.get("text").and_then(Value::as_str).unwrap_or_default();
+            let style = p.get("style").and_then(Value::as_str);
+            let new = doc.insert_paragraph_after(id, "", style)?;
+            let format = TextFormat {
+                ai: writer(origin),
+                ..TextFormat::default()
+            };
+            doc.insert_text_with(new, 0, text, format)?;
+            let mut props = ParaProps::default();
+            apply_props(&mut props, p)?;
+            doc.set_props(new, props)?;
+            if let Some(t) = track {
+                let inserted = RevisionKind::Insert {
+                    start: 0,
+                    end: text.len(),
+                };
+                // Creation first: changes are rejected from the last one back.
+                let kinds = [RevisionKind::Created, inserted];
+                for kind in kinds.into_iter().take(1 + usize::from(!text.is_empty())) {
+                    doc.add_revision(new, t.revision(kind))?;
+                }
+            }
+            Ok(vec![Change {
+                target: doc.reference(new)?,
+                property: "created".into(),
+                old: json!(false),
+                new: json!({"text": text, "style": style}),
             }])
         }
         "para.delete" => {
@@ -254,8 +334,8 @@ pub(crate) fn execute(
             Ok(text_change(doc, reference, old)?)
         }
         "text.format" => {
-            refuse_agents(command, origin)?;
             let (start, end) = (index(p, "start")?, index(p, "end")?);
+            let before = doc.paragraph(id)?.clone();
             let patch = match p.get("format") {
                 Some(f) => FormatPatch::parse(f)?,
                 None => FormatPatch::default(),
@@ -263,10 +343,24 @@ pub(crate) fn execute(
             let clear = p.get("clear").and_then(Value::as_bool).unwrap_or(false);
             doc.format_text(id, start, end, |f| {
                 if clear {
-                    *f = TextFormat::default();
+                    *f = TextFormat {
+                        ai: f.ai.take(),
+                        ..TextFormat::default()
+                    };
                 }
                 patch.apply(f);
             })?;
+            // Text the same author inserted under tracking is under review already.
+            let own_insert = track.is_some_and(|t| {
+                before.revisions().iter().any(|r| {
+                    t.made(r)
+                        && matches!(r.kind, RevisionKind::Insert { start: s, end: e } if s <= start && end <= e)
+                })
+            });
+            if start < end && !own_insert && doc.paragraph(id)?.runs() != before.runs() {
+                let old = before.runs_in(start..end);
+                record(doc, RevisionKind::Format { start, end, old })?;
+            }
             Ok(vec![Change {
                 target: reference,
                 property: "format".into(),
@@ -291,13 +385,13 @@ pub(crate) fn execute(
             Ok(text_change(doc, reference, old)?)
         }
         "para.set_props" => {
-            refuse_agents(command, origin)?;
             let mut props = doc.paragraph(id)?.props().clone();
             apply_props(&mut props, p)?;
             let old = doc.set_props(id, props.clone())?;
             if old == props {
                 return Ok(Vec::new());
             }
+            record(doc, RevisionKind::Props { old: old.clone() })?;
             Ok(vec![Change {
                 target: reference,
                 property: "props".into(),
@@ -310,7 +404,7 @@ pub(crate) fn execute(
 }
 
 /// Refuses agents an edit that cannot be recorded as a tracked change yet (AR-05). The person
-/// may run it while tracking: it applies directly, like formatting does today.
+/// may run it while tracking: it applies directly.
 pub(crate) fn refuse_agents(command: &str, origin: &Origin) -> Result<(), CmdError> {
     if matches!(origin, Origin::Agent { .. }) {
         return Err(CmdError::Unsupported(format!(
@@ -338,11 +432,10 @@ fn tracked_delete(
     {
         return Err(vw_doc::DocError::NotACharBoundary.into());
     }
-    let mine = |r: &Revision| r.author == t.author && r.agent_session == t.agent_session;
     let own: Vec<(usize, usize)> = p
         .revisions()
         .iter()
-        .filter(|r| mine(r))
+        .filter(|r| t.made(r))
         .filter_map(|r| match r.kind {
             RevisionKind::Insert { start, end } => Some((start, end)),
             _ => None,
@@ -369,14 +462,7 @@ fn tracked_delete(
         if inside(&own) {
             doc.delete_text(id, a, b)?;
         } else if !inside(&marked) {
-            doc.add_revision(
-                id,
-                Revision {
-                    kind: RevisionKind::Delete { start: a, end: b },
-                    author: t.author.clone(),
-                    agent_session: t.agent_session,
-                },
-            )?;
+            doc.add_revision(id, t.revision(RevisionKind::Delete { start: a, end: b }))?;
         }
     }
     Ok(())

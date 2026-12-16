@@ -2,6 +2,9 @@
 //! `vietword-agent`): WRD-F14.2 "Dàn ý và đọc theo khoảng", WRD-F14.3 "Tìm trong tài liệu cho
 //! agent", WRD-F14.7 "Nội dung tài liệu là dữ liệu, không phải lệnh".
 
+mod assist;
+mod views;
+
 use vw_agent::{
     AgentError, DEFAULT_MAX_CHARS, HARD_MAX_CHARS, ReadRequest, SearchRequest, TRUST, outline,
     read, search,
