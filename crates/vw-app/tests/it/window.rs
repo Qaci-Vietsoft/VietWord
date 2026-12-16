@@ -282,6 +282,42 @@ fn one_card_one_allow_in_the_browser_then_claude_is_ready() {
     assert_eq!(ready.as_deref(), Some(CLAUDE));
 }
 
+// platform-ai-gateway, Scenario: Đăng nhập là dùng
+#[test]
+fn signing_in_with_the_organizations_account_is_all_it_takes() {
+    let server = Server::start(reply(ACADEMIC));
+    let mut desk = Desk::new();
+    let url = server.url();
+    desk.policy.gateway = Some(vs_ai_client::OrgGateway {
+        name: "Trường Đại học Việt Nhật".into(),
+        login_page: format!("{url}/dang-nhap"),
+        url,
+        model: Some(MODEL.into()),
+    });
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Tài khoản tổ chức");
+    let page = w.app().assistant().sign_in_url().map(str::to_owned);
+    let page = page.expect("the organization's page is open in the browser");
+    assert!(page.contains("/dang-nhap?"), "{page}");
+    allow_in_browser(&page);
+    let model = |w: &Window| match w.app().assistant().ai().status() {
+        vs_ai_client::Status::Ready { model, provider } => Some((provider.kind, model.id)),
+        _ => None,
+    };
+    w.wait("the assistant ready", |w| model(w).is_some());
+    assert_eq!(model(&w), Some((Kind::Gateway, MODEL.to_owned())));
+}
+
+// platform-ai-gateway, Scenario: Không có cổng
+#[test]
+fn without_an_organization_gateway_there_is_no_card_for_it() {
+    let mut w = Desk::new().open(None);
+    w.open_assistant();
+    assert!(w.has("Claude, ChatGPT, Gemini"));
+    assert!(!w.has("Tài khoản tổ chức"));
+}
+
 // AI-F01, Scenarios: Nhập khóa Claude; Khóa sai
 #[test]
 fn a_key_is_tried_then_only_its_end_shows() {

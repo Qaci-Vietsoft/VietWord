@@ -93,6 +93,24 @@ Khi người dùng mở ngăn Trợ lý AI lúc chưa kết nối, hoặc mở C
 - **WHEN** người dùng bấm Hủy lúc ứng dụng đang chờ trình duyệt
 - **THEN** ứng dụng thôi chờ và đóng cổng đã mở
 
+### Requirement: Đăng nhập tài khoản tổ chức (AI-F01, AI-F12, ADR-0005)
+Khi người quản trị đặt cổng AI của tổ chức trong chính sách (Windows: `HKLM\SOFTWARE\Policies\VietSoft\AI`, giá trị `GatewayName`, `GatewayUrl`, `GatewayLoginPage`, `GatewayModel`; nơi khác: mục `gateway` trong tệp chính sách), ứng dụng SHALL đặt thẻ "Tài khoản tổ chức" đầu danh sách tài khoản AI. Bấm thẻ, ứng dụng SHALL mở trang đăng nhập của tổ chức trong trình duyệt (ví dụ tài khoản Microsoft của trường, công ty), nhận mã qua `http://localhost:<cổng>/callback` theo cùng giao thức PKCE với "Kết nối một chạm", đổi mã lấy phiên tại `POST <GatewayUrl>/auth/keys`, rồi SHALL tự chọn mô hình mặc định của tổ chức (`GatewayModel`, không có thì mô hình đầu tiên cổng trả về) để người dùng dùng ngay, không phải chọn hay dán gì. Khóa của Claude, OpenAI nằm trên cổng của tổ chức, không nằm trên máy. Cổng SHALL nói giao thức tương thích OpenAI (`GET /models`, `POST /chat/completions`, `Authorization: Bearer <phiên>`). Chỉ cổng đúng địa chỉ trong chính sách được dùng; địa chỉ cổng ngoài máy SHALL là `https`. Thiếu chính sách cổng thì không có thẻ này.
+
+#### Scenario: Đăng nhập là dùng
+- **GIVEN** chính sách có cổng AI của "Trường Đại học Việt Nhật" với mô hình mặc định
+- **WHEN** người dùng bấm thẻ "Tài khoản tổ chức" và đăng nhập trên trang mở ra
+- **THEN** Trợ lý AI dùng được ngay với mô hình mặc định của trường, người dùng không bấm thêm gì
+
+#### Scenario: Chỉ cổng của tổ chức
+- **GIVEN** chính sách chỉ cho dùng Claude và có cổng AI của tổ chức
+- **WHEN** ứng dụng kiểm tra một cổng khác địa chỉ
+- **THEN** cổng đó bị từ chối, còn cổng của tổ chức được dùng
+
+#### Scenario: Không có cổng
+- **GIVEN** chính sách không đặt cổng AI
+- **WHEN** người dùng mở danh sách tài khoản AI
+- **THEN** không có thẻ "Tài khoản tổ chức"
+
 ### Requirement: Mô hình chạy trên máy (AI-F01, AI-F03)
 Ứng dụng SHALL tự dò Ollama tại `http://localhost:11434` và LM Studio tại `http://127.0.0.1:1234/v1` khi người dùng chọn "Mô hình trên máy", không cần khóa; mỗi tác vụ AI SHALL khai báo năng lực tối thiểu (gọi công cụ, độ dài ngữ cảnh, đọc ảnh) và tác vụ vượt năng lực mô hình đang chọn SHALL bị làm mờ kèm lý do.
 

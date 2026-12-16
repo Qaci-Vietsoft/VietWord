@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 pub use error::{AiError, group};
 pub use keys::{KeyStore, MemoryKeys, OsKeys, Secret};
 pub use log::{EXCERPT_CHARS, LOG_CAP, LogEntry};
-pub use policy::{Allowed, Policy};
+pub use policy::{Allowed, OrgGateway, Policy};
 pub use provider::{Kind, Model, Provider};
 pub use settings::{Consent, Price, Settings};
 pub use shield::{Restorer, Shield};

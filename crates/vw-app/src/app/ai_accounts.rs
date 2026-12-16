@@ -41,6 +41,7 @@ impl Pick {
             Pick::Key(Kind::Gemini) => "Google Gemini",
             Pick::Key(Kind::OpenRouter) => "OpenRouter",
             Pick::Key(Kind::Custom) => "Máy chủ khác",
+            Pick::Key(Kind::Gateway) => "Tài khoản tổ chức",
             Pick::Key(Kind::Ollama | Kind::LmStudio) | Pick::Local => "Mô hình trên máy",
             Pick::Agents => "Ứng dụng AI bạn đang dùng",
         }
@@ -56,6 +57,9 @@ impl Pick {
             Pick::Key(Kind::Gemini) => "Khóa từ Google AI Studio. Có gói miễn phí.",
             Pick::Key(Kind::OpenRouter) => "Một khóa dùng được mô hình của nhiều hãng.",
             Pick::Key(Kind::Custom) => "Địa chỉ tương thích OpenAI, ví dụ máy chủ của trường.",
+            Pick::Key(Kind::Gateway) => {
+                "Đăng nhập bằng tài khoản trường hoặc công ty là dùng được. Tổ chức lo khóa và chi phí."
+            }
             Pick::Key(Kind::Ollama | Kind::LmStudio) | Pick::Local => {
                 "Ollama hoặc LM Studio. Miễn phí, không gửi đi đâu."
             }
@@ -72,6 +76,7 @@ impl Pick {
             Pick::Key(Kind::Gemini) => ("G", Color32::from_rgb(0x23, 0x54, 0xCE)),
             Pick::Key(Kind::OpenRouter) => ("R", Color32::from_rgb(0x5B, 0x4B, 0xC4)),
             Pick::Key(Kind::Custom) => ("…", theme::MUTED_FG),
+            Pick::Key(Kind::Gateway) => ("T", Color32::from_rgb(0x0F, 0x76, 0x6E)),
             Pick::Key(Kind::Ollama | Kind::LmStudio) | Pick::Local => {
                 ("M", Color32::from_rgb(0x16, 0x65, 0x34))
             }

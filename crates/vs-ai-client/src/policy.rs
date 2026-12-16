@@ -18,6 +18,20 @@ pub enum Allowed {
     Only(Vec<Kind>),
 }
 
+/// The organization's own AI gateway (ADR-0005): people sign in with their account at the
+/// organization, and the gateway holds the keys for the models.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrgGateway {
+    /// The organization's name, as people know it.
+    pub name: String,
+    /// The gateway's OpenAI-compatible address.
+    pub url: String,
+    /// The page where people sign in and allow VietSoft.
+    pub login_page: String,
+    /// The model to use unless the person picks another.
+    pub model: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Policy {
     pub allowed: Allowed,
@@ -25,6 +39,8 @@ pub struct Policy {
     pub force_mask: bool,
     /// Outside agents may connect through the MCP gate, if the person turns it on.
     pub allow_agents: bool,
+    /// The organization's AI gateway, when it has one.
+    pub gateway: Option<OrgGateway>,
 }
 
 impl Default for Policy {
@@ -33,6 +49,7 @@ impl Default for Policy {
             allowed: Allowed::Any,
             force_mask: false,
             allow_agents: true,
+            gateway: None,
         }
     }
 }
@@ -44,6 +61,7 @@ impl Policy {
             allowed: Allowed::Nothing,
             force_mask: true,
             allow_agents: false,
+            gateway: None,
         }
     }
 
@@ -54,6 +72,11 @@ impl Policy {
             Allowed::LocalOnly => provider.is_local(),
             Allowed::Only(kinds) => kinds.contains(&provider.kind),
         }
+    }
+
+    /// The organization's gateway as a provider, with its sign-in page.
+    pub fn gateway_provider(&self) -> Option<(Provider, String)> {
+        None
     }
 
     /// The policy on this computer; the default one when the administrator set none.
@@ -84,6 +107,7 @@ impl Policy {
             allowed,
             force_mask,
             allow_agents,
+            gateway: None,
         }
     }
 

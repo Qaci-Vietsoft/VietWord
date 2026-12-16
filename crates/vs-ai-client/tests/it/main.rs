@@ -4,6 +4,7 @@
 mod accounts;
 mod gate;
 mod mock;
+mod org;
 mod shield;
 mod sign_in;
 mod wire;
