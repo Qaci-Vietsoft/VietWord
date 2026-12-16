@@ -20,7 +20,7 @@
 
 ## 3. Đọc gọn và tìm (WRD-F14.2, WRD-F14.3)
 
-- [ ] 3.1 `outline`: tiêu đề, cấp, số chương, trang bắt đầu — *một phần, nhánh `feat/ai-plugin`: tiêu đề, cấp, ID xong; trang lấy từ dàn trang tạm của `vw-app` khi app đang mở; số chương chờ `vw-layout`*
+- [ ] 3.1 `outline`: tiêu đề, cấp, số chương, trang bắt đầu — *một phần, nhánh `feat/ai-plugin`: tiêu đề, cấp, ID xong; trang lấy từ `vw-layout` (nhánh `feat/vw-layout`), có cả khi không mở cửa sổ; số chương chưa làm*
 - [x] 3.2 `read`: định dạng D4, ngân sách ký tự, con trỏ, `stale_cursor`
 - [x] 3.3 Test các scenario của WRD-F14.2 (3)
 - [x] 3.4 `search` dùng `vs-text-vi::fold`, đoạn trích, phân trang kết quả
@@ -35,7 +35,7 @@
 
 ## 5. Kiểm tra dạng dữ liệu (WRD-F14.5)
 
-- [ ] 5.1 `page_count`, `heading_skip`, `missing_caption`, `toc_stale` — *một phần, nhánh `feat/ai-plugin`: bốn kiểm tra xong; `page_count` và `toc_stale` dùng số trang tạm của `vw-app`*
+- [ ] 5.1 `page_count`, `heading_skip`, `missing_caption`, `toc_stale` — *một phần, nhánh `feat/ai-plugin`: bốn kiểm tra xong; `page_count` lấy từ `vw-layout` cả khi không mở cửa sổ (nhánh `feat/vw-layout`)*
 - [ ] 5.2 `overflow` từ hộp bao của layout (trả lời câu [PIC] ở D6) — *một phần, nhánh `feat/ai-plugin`: ảnh rộng hơn lề xong; bảng luôn được dàn vừa lề nên chưa báo tràn*
 - [ ] 5.3 `spelling` (số lượng, vị trí) từ bộ kiểm tra chính tả của VietWord
 - [ ] 5.4 `template_mismatch` với mẫu FPT (sau WRD-F9.1)
@@ -57,6 +57,7 @@
 - [x] 7.3 "Hoàn tác/Chấp nhận mọi thay đổi của phiên agent" — *nhánh `feat/ai-plugin`*
 - [x] 7.4 Test các scenario của WRD-F14.8 (2) — *nhánh `feat/ai-plugin`*
 - [x] 7.5 `vw-mcp`: máy chủ MCP qua stdio, gốc đọc/ghi bắt buộc, đăng ký các công cụ ở design D3; test hợp đồng JSON cho từng công cụ — *nhánh `feat/ai-plugin`: kèm cổng HTTP trên máy này cho app đang mở*
+- [x] 7.6 `vw-cli`: tệp chạy `vietword-cli` với `commands`, `outline`, `check`, `apply` (lô JSON, `--dry-run`, `--out`); test các scenario của WRD-F14.9 (3). Requirement mới, cần BA duyệt — *nhánh `feat/vw-cli`*
 
 ## 8. Đo, hiệu năng, tài liệu
 

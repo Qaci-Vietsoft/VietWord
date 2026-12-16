@@ -6,8 +6,9 @@ use std::io::{Cursor, Write};
 use std::sync::Arc;
 
 use vw_doc::{
-    Align, Block, BlockId, Comment, Document, Footnote, Image, ImageKind, ListKind, NumberPlace,
-    ParaProps, Paragraph, RevisionKind, Table, TextFormat, VertAlign,
+    Align, Block, BlockId, BorderLine, Comment, Document, Footnote, FromTop, Image, ImageKind,
+    ListKind, NumberPlace, ParaProps, Paragraph, RevisionKind, Table, TextFormat, VertAlign,
+    Watermark, Wrap,
 };
 use zip::write::SimpleFileOptions;
 
@@ -70,7 +71,7 @@ pub struct BuiltinStyle {
 pub const DEFAULT_FONT: &str = "Times New Roman";
 pub const DEFAULT_SIZE_PT: f32 = 13.0;
 
-pub const BUILTIN_STYLES: [BuiltinStyle; 5] = [
+pub const BUILTIN_STYLES: [BuiltinStyle; 9] = [
     BuiltinStyle {
         id: "Normal",
         word_name: "Normal",
@@ -120,6 +121,46 @@ pub const BUILTIN_STYLES: [BuiltinStyle; 5] = [
         italic: true,
         before_pt: 8.0,
         outline: Some(2),
+    },
+    BuiltinStyle {
+        id: "Subtitle",
+        word_name: "Subtitle",
+        name_vi: "Tiêu đề phụ",
+        size_pt: 15.0,
+        bold: false,
+        italic: false,
+        before_pt: 0.0,
+        outline: None,
+    },
+    BuiltinStyle {
+        id: "Heading4",
+        word_name: "heading 4",
+        name_vi: "Đề mục 4",
+        size_pt: 13.0,
+        bold: true,
+        italic: false,
+        before_pt: 6.0,
+        outline: Some(3),
+    },
+    BuiltinStyle {
+        id: "Heading5",
+        word_name: "heading 5",
+        name_vi: "Đề mục 5",
+        size_pt: 13.0,
+        bold: false,
+        italic: true,
+        before_pt: 6.0,
+        outline: Some(4),
+    },
+    BuiltinStyle {
+        id: "Heading6",
+        word_name: "heading 6",
+        name_vi: "Đề mục 6",
+        size_pt: 13.0,
+        bold: false,
+        italic: false,
+        before_pt: 6.0,
+        outline: Some(5),
     },
 ];
 
@@ -252,9 +293,13 @@ impl<'a> Out<'a> {
     fn document(&mut self) -> String {
         let mut xml = format!(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="{NS_W}" xmlns:w14="{NS_W14}" xmlns:mc="{NS_MC}" xmlns:r="{NS_R}" xmlns:wp="{NS_WP}" xmlns:a="{NS_A}" xmlns:pic="{NS_PIC}" mc:Ignorable="w14"><w:body>"#
+<w:document xmlns:w="{NS_W}" xmlns:w14="{NS_W14}" xmlns:mc="{NS_MC}" xmlns:r="{NS_R}" xmlns:wp="{NS_WP}" xmlns:a="{NS_A}" xmlns:pic="{NS_PIC}" mc:Ignorable="w14">"#
         );
         let doc = self.doc;
+        if let Some(c) = doc.settings().design.page_color {
+            let _ = write!(xml, r#"<w:background w:color="{}"/>"#, rgb(c));
+        }
+        xml.push_str("<w:body>");
         for b in doc.blocks() {
             match b {
                 Block::Para(p) => self.paragraph(&mut xml, p),
@@ -281,13 +326,32 @@ impl<'a> Out<'a> {
             let _ = write!(xml, r#"<w:gridCol w:w="{w}"/>"#);
         }
         xml.push_str("</w:tblGrid>");
-        for row in t.rows() {
+        let rows = t.rows();
+        for (r, row) in rows.iter().enumerate() {
             xml.push_str("<w:tr>");
-            for cell in row {
+            for (c, cell) in row.iter().enumerate() {
+                if cell.span() == 0 {
+                    continue;
+                }
+                let span = i64::from(cell.span());
                 let _ = write!(
                     xml,
-                    r#"<w:tc><w:tcPr><w:tcW w:w="{w}" w:type="dxa"/></w:tcPr>"#
+                    r#"<w:tc><w:tcPr><w:tcW w:w="{}" w:type="dxa"/>"#,
+                    w * span
                 );
+                if span > 1 {
+                    let _ = write!(xml, r#"<w:gridSpan w:val="{span}"/>"#);
+                }
+                let below = rows
+                    .get(r + 1)
+                    .and_then(|next| next.get(c))
+                    .is_some_and(vw_doc::Cell::merged_down);
+                if cell.merged_down() {
+                    xml.push_str("<w:vMerge/>");
+                } else if below {
+                    xml.push_str(r#"<w:vMerge w:val="restart"/>"#);
+                }
+                xml.push_str("</w:tcPr>");
                 for p in cell.paragraphs() {
                     self.paragraph(xml, p);
                 }
@@ -523,13 +587,76 @@ impl<'a> Out<'a> {
         self.media
             .push((format!("word/{name}"), image.data.clone()));
         let rid = self.rel("image", name, false);
-        let cx = (image.width_pt * EMU_PER_PT).round() as i64;
-        let cy = (image.height_pt * EMU_PER_PT).round() as i64;
-        let _ = write!(
-            xml,
-            r#"<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="{cx}" cy="{cy}"/><wp:docPr id="{n}" name="Ảnh {n}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="{NS_PIC}"><pic:pic><pic:nvPicPr><pic:cNvPr id="{n}" name="image{n}.{ext}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#,
+        let emu = |pt: f32| (pt * EMU_PER_PT).round() as i64;
+        let (cx, cy) = (emu(image.width_pt), emu(image.height_pt));
+        // A quarter turn needs room for the turned picture around the unturned one.
+        let (ex, ey) = if image.rotation % 180 == 90 {
+            (((cy - cx) / 2).max(0), ((cx - cy) / 2).max(0))
+        } else {
+            (0, 0)
+        };
+        let extent = format!(
+            r#"<wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="{ex}" t="{ey}" r="{ex}" b="{ey}"/>"#
+        );
+        let descr = if image.alt.is_empty() {
+            String::new()
+        } else {
+            format!(r#" descr="{}""#, escape(&image.alt))
+        };
+        let doc_pr = format!(r#"<wp:docPr id="{n}" name="Ảnh {n}"{descr}/>"#);
+        // Cropping, in thousandths of a percent of the whole picture.
+        let pct = |f: f32| (f * 100_000.0).round() as i64;
+        let mut src = String::new();
+        for (k, side) in ["l", "t", "r", "b"].iter().enumerate() {
+            if pct(image.crop[k]) != 0 {
+                let _ = write!(src, r#" {side}="{}""#, pct(image.crop[k]));
+            }
+        }
+        let src_rect = if src.is_empty() {
+            String::new()
+        } else {
+            format!("<a:srcRect{src}/>")
+        };
+        let mut turn = String::new();
+        if image.rotation != 0 {
+            let _ = write!(turn, r#" rot="{}""#, i64::from(image.rotation) * 60_000);
+        }
+        if image.flip_h {
+            turn.push_str(r#" flipH="1""#);
+        }
+        if image.flip_v {
+            turn.push_str(r#" flipV="1""#);
+        }
+        let graphic = format!(
+            r#"<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="{NS_PIC}"><pic:pic><pic:nvPicPr><pic:cNvPr id="{n}" name="image{n}.{ext}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="{rid}"/>{src_rect}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm{turn}><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>"#,
             ext = image.kind.extension()
         );
+        xml.push_str("<w:r><w:drawing>");
+        if image.wrap == Wrap::Inline {
+            let _ = write!(
+                xml,
+                r#"<wp:inline distT="0" distB="0" distL="0" distR="0">{extent}{doc_pr}{graphic}</wp:inline>"#
+            );
+        } else {
+            let behind = u8::from(image.wrap == Wrap::Behind);
+            let from_top = match image.from_top {
+                FromTop::Paragraph => "paragraph",
+                FromTop::Page => "page",
+            };
+            let wrap = match image.wrap {
+                Wrap::Square => r#"<wp:wrapSquare wrapText="bothSides"/>"#,
+                Wrap::TopBottom => "<wp:wrapTopAndBottom/>",
+                Wrap::Inline | Wrap::Behind | Wrap::Front => "<wp:wrapNone/>",
+            };
+            let _ = write!(
+                xml,
+                r#"<wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="{z}" behindDoc="{behind}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>{x}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="{from_top}"><wp:posOffset>{y}</wp:posOffset></wp:positionV>{extent}{wrap}{doc_pr}{graphic}</wp:anchor>"#,
+                z = 251_658_240 + n,
+                x = emu(image.offset[0]),
+                y = emu(image.offset[1]),
+            );
+        }
+        xml.push_str("</w:drawing></w:r>");
     }
 
     /// Page size and margins, and the header and footer parts.
@@ -537,11 +664,13 @@ impl<'a> Out<'a> {
         let s = self.doc.settings();
         let first_differs = s.numbers != NumberPlace::None && !s.number_first_page;
         xml.push_str("<w:sectPr>");
+        let watermark = s.design.watermark.as_ref();
         for (kind, text, numbered) in [
             ("header", &s.header, s.numbers == NumberPlace::Header),
             ("footer", &s.footer, s.numbers == NumberPlace::Footer),
         ] {
-            if text.is_empty() && !numbered {
+            let mark = watermark.filter(|_| kind == "header");
+            if text.is_empty() && !numbered && mark.is_none() {
                 continue;
             }
             let parts: &[(&str, bool)] = if first_differs {
@@ -555,7 +684,9 @@ impl<'a> Out<'a> {
                 let _ = write!(xml, r#"<w:{kind}Reference w:type="{which}" r:id="{rid}"/>"#);
                 self.media.push((
                     format!("word/{name}"),
-                    Arc::from(header_part(kind, text, with_number, s.number_align).into_bytes()),
+                    Arc::from(
+                        header_part(kind, text, with_number, s.number_align, mark).into_bytes(),
+                    ),
                 ));
             }
         }
@@ -575,6 +706,23 @@ impl<'a> Out<'a> {
             twips(p.bottom_mm),
             twips(p.left_mm),
         );
+        if let Some(b) = s.design.border {
+            let line = match b.line {
+                BorderLine::Single => "single",
+                BorderLine::Double => "double",
+            };
+            // Eighths of a point, within what Word takes.
+            let size = (b.width_pt * 8.0).round().clamp(2.0, 48.0) as u32;
+            xml.push_str(r#"<w:pgBorders w:offsetFrom="page">"#);
+            for side in ["top", "left", "bottom", "right"] {
+                let _ = write!(
+                    xml,
+                    r#"<w:{side} w:val="{line}" w:sz="{size}" w:space="24" w:color="{}"/>"#,
+                    rgb(b.color)
+                );
+            }
+            xml.push_str("</w:pgBorders>");
+        }
         if first_differs {
             xml.push_str("<w:titlePg/>");
         }
@@ -659,8 +807,38 @@ fn field_end(xml: &mut String) {
     xml.push_str(r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#);
 }
 
-/// A header or footer part: its text centred, one line a paragraph, then the page number.
-fn header_part(kind: &str, text: &str, number: bool, align: Align) -> String {
+/// VML, which Word uses for text watermarks.
+const NS_V: &str = "urn:schemas-microsoft-com:vml";
+const NS_O: &str = "urn:schemas-microsoft-com:office:office";
+const NS_W10: &str = "urn:schemas-microsoft-com:office:word";
+
+/// The shape type of text set along a path, as the VML specification defines it.
+const TEXT_PATH_TYPE: &str = r##"<v:shapetype id="_x0000_t136" coordsize="21600,21600" o:spt="136" adj="10800" path="m@7,l@8,m@5,21600l@6,21600e"><v:formulas><v:f eqn="sum #0 0 10800"/><v:f eqn="prod #0 2 1"/><v:f eqn="sum 21600 0 @1"/><v:f eqn="sum 0 0 @2"/><v:f eqn="sum 21600 0 @3"/><v:f eqn="if @0 @3 0"/><v:f eqn="if @0 21600 @1"/><v:f eqn="if @0 0 @2"/><v:f eqn="if @0 @4 21600"/><v:f eqn="mid @5 @6"/><v:f eqn="mid @8 @5"/><v:f eqn="mid @7 @8"/><v:f eqn="mid @6 @7"/><v:f eqn="sum @6 0 @5"/></v:formulas><v:path textpathok="t" o:connecttype="custom" o:connectlocs="@9,0;@10,10800;@11,21600;@12,10800" o:connectangles="270,180,90,0"/><v:textpath on="t" fitshape="t"/><v:handles><v:h position="#0,bottomRight" xrange="6629,14971"/></v:handles><o:lock v:ext="edit" text="t" shapetype="t"/></v:shapetype>"##;
+
+/// A text watermark: a half-transparent text path behind the text, in the middle of the page.
+fn watermark_paragraph(x: &mut String, w: &Watermark) {
+    // About as wide as the text area of a portrait A4 page, as tall as the words need.
+    let chars = w.text.chars().count().max(1) as f32;
+    let width = 440.0_f32;
+    let height = (width / chars * 1.6).clamp(40.0, 180.0);
+    let rotation = if w.diagonal { ";rotation:315" } else { "" };
+    let _ = write!(
+        x,
+        r##"<w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr><w:r><w:rPr><w:noProof/></w:rPr><w:pict>{TEXT_PATH_TYPE}<v:shape id="PowerPlusWaterMarkObject" o:spid="_x0000_s2049" type="#_x0000_t136" style="position:absolute;margin-left:0;margin-top:0;width:{width:.1}pt;height:{height:.1}pt{rotation};z-index:-251657216;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin" o:allowincell="f" fillcolor="{}" stroked="f"><v:fill opacity=".5"/><v:textpath style="font-family:&quot;Times New Roman&quot;;font-size:1pt" string="{}"/><w10:wrap anchorx="margin" anchory="margin"/></v:shape></w:pict></w:r></w:p>"##,
+        format_args!("#{}", rgb(w.color).to_lowercase()),
+        escape(&w.text)
+    );
+}
+
+/// A header or footer part: its text centred, one line a paragraph, then the page number, and
+/// in a header the watermark.
+fn header_part(
+    kind: &str,
+    text: &str,
+    number: bool,
+    align: Align,
+    watermark: Option<&Watermark>,
+) -> String {
     let (tag, style) = if kind == "header" {
         ("hdr", "Header")
     } else {
@@ -668,9 +846,13 @@ fn header_part(kind: &str, text: &str, number: bool, align: Align) -> String {
     };
     let mut x = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:{tag} xmlns:w="{NS_W}" xmlns:r="{NS_R}">"#
+<w:{tag} xmlns:w="{NS_W}" xmlns:r="{NS_R}" xmlns:v="{NS_V}" xmlns:o="{NS_O}" xmlns:w10="{NS_W10}">"#
     );
     let mut any = false;
+    if let Some(w) = watermark {
+        watermark_paragraph(&mut x, w);
+        any = true;
+    }
     for line in text.split('\n').filter(|l| !l.is_empty()) {
         let _ = write!(
             x,
@@ -725,7 +907,10 @@ pub(crate) fn package(doc: &Document, options: &WriteOptions) -> Result<Vec<u8>,
         (DOCUMENT.into(), document.into_bytes()),
         (STYLES.into(), styles(doc).into_bytes()),
         (NUMBERING.into(), numbering().into_bytes()),
-        (SETTINGS.into(), settings(has_notes).into_bytes()),
+        (
+            SETTINGS.into(),
+            settings(has_notes, doc.settings().design.page_color.is_some()).into_bytes(),
+        ),
     ];
     if has_notes {
         parts.push(("word/footnotes.xml".into(), out.footnotes().into_bytes()));
@@ -842,15 +1027,21 @@ pub(crate) fn package(doc: &Document, options: &WriteOptions) -> Result<Vec<u8>,
     Ok(zip.finish().map_err(|e| failed(&e))?.into_inner())
 }
 
-fn settings(footnotes: bool) -> String {
+fn settings(footnotes: bool, background: bool) -> String {
     let notes = if footnotes {
         r#"<w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr>"#
     } else {
         ""
     };
+    // Word shows a page colour only when asked to.
+    let background = if background {
+        "<w:displayBackgroundShape/>"
+    } else {
+        ""
+    };
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:settings xmlns:w="{NS_W}"><w:defaultTabStop w:val="720"/>{notes}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
+<w:settings xmlns:w="{NS_W}">{background}<w:defaultTabStop w:val="720"/>{notes}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
     )
 }
 
@@ -891,8 +1082,21 @@ fn paragraph_props(style: Option<&str>, p: &ParaProps) -> String {
     if !spacing.is_empty() {
         let _ = write!(x, "<w:spacing{spacing}/>");
     }
+    let mut ind = String::new();
     if p.list.is_none() && p.indent > 0 {
-        let _ = write!(x, r#"<w:ind w:left="{}"/>"#, u32::from(p.indent) * 720);
+        let _ = write!(ind, r#" w:left="{}""#, u32::from(p.indent) * 720);
+    }
+    match p.first_line_pt {
+        Some(pt) if p.list.is_none() && pt > 0.0 => {
+            let _ = write!(ind, r#" w:firstLine="{}""#, (pt * 20.0).round() as i64);
+        }
+        Some(pt) if p.list.is_none() && pt < 0.0 => {
+            let _ = write!(ind, r#" w:hanging="{}""#, (-pt * 20.0).round() as i64);
+        }
+        _ => {}
+    }
+    if !ind.is_empty() {
+        let _ = write!(x, "<w:ind{ind}/>");
     }
     let jc = match p.align {
         Align::Left => None,
@@ -995,8 +1199,8 @@ fn styles(doc: &Document) -> String {
     let mut x = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="{NS_W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="{f}" w:hAnsi="{f}" w:eastAsia="{f}" w:cs="{f}"/><w:sz w:val="{s}"/><w:szCs w:val="{s}"/><w:lang w:val="vi-VN" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>"#,
-        f = DEFAULT_FONT,
-        s = (DEFAULT_SIZE_PT * 2.0) as u32
+        f = escape(doc.settings().base.font.as_deref().unwrap_or(DEFAULT_FONT)),
+        s = (doc.settings().base.size_pt.unwrap_or(DEFAULT_SIZE_PT) * 2.0).round() as u32
     );
     for s in BUILTIN_STYLES {
         let default = if s.id == "Normal" {
@@ -1025,6 +1229,9 @@ fn styles(doc: &Document) -> String {
             }
             if s.italic {
                 x.push_str("<w:i/>");
+            }
+            if let Some(c) = doc.settings().base.heading_color {
+                let _ = write!(x, r#"<w:color w:val="{}"/>"#, rgb(c));
             }
             let half = (s.size_pt * 2.0) as u32;
             let _ = write!(

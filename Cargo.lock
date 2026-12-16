@@ -3951,10 +3951,12 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 name = "vs-ai-client"
 version = "0.1.0"
 dependencies = [
+ "getrandom",
  "keyring",
  "proptest",
  "serde",
  "serde_json",
+ "sha2",
  "ureq",
  "windows-registry",
 ]
@@ -4006,7 +4008,20 @@ dependencies = [
  "vw-doc",
  "vw-docx",
  "vw-engine",
+ "vw-layout",
  "vw-mcp",
+]
+
+[[package]]
+name = "vw-cli"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "vw-agent",
+ "vw-doc",
+ "vw-docx",
+ "vw-engine",
+ "vw-layout",
 ]
 
 [[package]]
@@ -4021,6 +4036,7 @@ name = "vw-docx"
 version = "0.1.0"
 dependencies = [
  "quick-xml 0.42.0",
+ "unicode-normalization",
  "vw-doc",
  "zip",
 ]
@@ -4030,7 +4046,17 @@ name = "vw-engine"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "unicode-normalization",
  "vw-doc",
+]
+
+[[package]]
+name = "vw-layout"
+version = "0.1.0"
+dependencies = [
+ "epaint",
+ "vw-doc",
+ "vw-docx",
 ]
 
 [[package]]
@@ -4044,6 +4070,7 @@ dependencies = [
  "vw-doc",
  "vw-docx",
  "vw-engine",
+ "vw-layout",
  "zip",
 ]
 

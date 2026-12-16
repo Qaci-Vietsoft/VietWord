@@ -136,3 +136,21 @@ VietWord SHALL hiện bảng "Hoạt động của agent" liệt kê các lần 
 - **WHEN** người dùng chọn "Hoàn tác mọi thay đổi của phiên agent này"
 - **THEN** 20 thay đổi của agent bị bỏ
 - **AND** câu người dùng tự gõ vẫn còn
+
+### Requirement: Dòng lệnh dùng cùng cửa lệnh (WRD-F14.9, AR-01)
+VietWord SHALL có công cụ dòng lệnh `vietword-cli` chạy không cần cửa sổ, dùng cùng cửa lệnh `vw-engine` mà giao diện và cổng MCP dùng, để: liệt kê lệnh, lấy dàn ý kèm trang bắt đầu, chạy kiểm tra kèm tổng số trang, và áp dụng một lô lệnh đọc từ tệp JSON lên tệp .docx; lô SHALL nguyên tử như lô của agent và chạy thử được; công cụ SHALL không ghi đè tệp gốc mà ghi kết quả ra tệp người dùng chỉ định; lỗi SHALL được báo bằng tiếng Việt kèm mã thoát khác 0 và khi đó không tệp nào được ghi.
+
+#### Scenario: Áp dụng lô từ dòng lệnh
+- **GIVEN** tệp `bao-cao.docx` có đoạn "Chương 1. Mở đầu" mang ID `p:3F2A10B7`
+- **WHEN** người dùng chạy `vietword-cli apply bao-cao.docx lo.json --out bao-cao-moi.docx` với lô đặt kiểu "Heading1" cho `p:3F2A10B7`
+- **THEN** trong `bao-cao-moi.docx`, đoạn `p:3F2A10B7` có kiểu "Heading1"
+- **AND** `bao-cao.docx` không đổi
+
+#### Scenario: Lô có lệnh sai
+- **WHEN** lô có một lệnh ghi sai tên tham số `styel`
+- **THEN** mã thoát khác 0, thông báo tiếng Việt gợi ý tên đúng `style`
+- **AND** không tệp nào được ghi
+
+#### Scenario: Dàn ý và kiểm tra không cần cửa sổ
+- **WHEN** người dùng chạy `vietword-cli check bao-cao.docx` và `vietword-cli outline bao-cao.docx`
+- **THEN** kết quả JSON có tổng số trang, và mỗi tiêu đề có trang bắt đầu

@@ -49,6 +49,8 @@ D1 tính phủ Ollama bằng OpenAI-compatible. Địa chỉ đó cắt bớt v�
 |---|---|---|
 | `ureq` 3.6, dùng `native-tls` | MIT OR Apache-2.0 | HTTP tới nhà cung cấp, chứng chỉ của hệ điều hành. Thay `reqwest` vì không cần async. Trên Linux kéo theo `openssl` (Apache-2.0) |
 | `keyring` 4.2 | MIT OR Apache-2.0 | Windows Credential Manager, macOS Keychain, Secret Service |
+| `sha2` 0.11 | MIT OR Apache-2.0 | Mã PKCE (SHA-256) cho kết nối một chạm; đã có sẵn trong cây phụ thuộc |
+| `getrandom` 0.4 | MIT OR Apache-2.0 | Mã ngẫu nhiên cho PKCE và `state`; workspace đã dùng ở `vw-mcp` |
 | `windows-registry` 0.101 | MIT OR Apache-2.0 | Đọc chính sách tổ chức trên Windows |
 | `proptest` (chỉ để test) | MIT OR Apache-2.0 | Test che dữ liệu cá nhân |
 

@@ -6,13 +6,26 @@ VietWord cài xong thì AI đang tắt. Khi chưa kết nối mô hình nào, Vi
 
 ## 1. Kết nối một mô hình AI
 
-Mở thẻ **AI**, bấm **Cài đặt AI**, rồi chọn một trong ba cách.
+Bấm **Trợ lý AI** ở cạnh phải cửa sổ. Khi chưa kết nối, ngăn trợ lý hiện danh sách tài khoản AI để chọn: **Claude, ChatGPT, Gemini** (kết nối một chạm), Claude, OpenAI, Google Gemini, OpenRouter, mô hình trên máy, máy chủ khác, và ứng dụng AI bạn đang dùng. Danh sách này cũng có trong **Cài đặt AI**, mục **Mô hình**. Các cách:
 
 | Cách | Hợp khi | Chữ trong tài liệu đi đâu |
 |---|---|---|
+| Kết nối một chạm | Muốn dùng ngay Claude, ChatGPT hoặc Gemini, không muốn chép khóa | Gửi tới OpenRouter rồi tới hãng của mô hình bạn chọn |
 | Mô hình trên máy | Tài liệu có thông tin riêng tư, hoặc máy không có mạng | Không rời khỏi máy |
 | Khóa API của bạn | Cần câu trả lời tốt hơn, chấp nhận trả tiền cho nhà cung cấp | Gửi tới nhà cung cấp bạn chọn |
 | Agent bên ngoài | Bạn đã dùng sẵn một ứng dụng AI có hỗ trợ MCP | Ứng dụng đó đọc qua VietWord, xem mục 5 |
+
+### Tài khoản tổ chức
+
+Nếu trường hoặc công ty của bạn có cổng AI riêng, thẻ đầu tiên là **Tài khoản tổ chức**. Bấm vào, trình duyệt mở trang đăng nhập của tổ chức (thường là tài khoản Microsoft của trường, công ty). Đăng nhập xong, quay lại VietWord là Trợ lý AI dùng được ngay với mô hình tổ chức chọn sẵn. Bạn không cần khóa và không trả tiền; khóa Claude, OpenAI nằm trên cổng của tổ chức. Thẻ này chỉ có khi người quản lý máy đã đặt cổng (mục 7).
+
+### Kết nối một chạm: Claude, ChatGPT, Gemini
+
+1. Bấm thẻ đầu tiên, **Claude, ChatGPT, Gemini**.
+2. Trình duyệt mở trang của OpenRouter, một cổng cho dùng mô hình của nhiều hãng bằng một tài khoản. Vào tài khoản của bạn ở đó (chưa có thì tạo bằng tài khoản Google trong vài giây) rồi bấm cho phép VietWord.
+3. Quay lại VietWord: đã kết nối, không phải chép hay dán khóa. Bấm **Dùng Claude**, **Dùng ChatGPT** hoặc **Dùng Gemini** là dùng được ngay. Muốn mô hình khác, mở **Mô hình khác**.
+
+Chi phí tính vào tài khoản OpenRouter của bạn theo lượng dùng; nạp tiền tại openrouter.ai. VietWord không thấy mật khẩu của bạn: trang cho phép là của OpenRouter, và VietWord chỉ nhận một khóa của tài khoản bạn, cất trong kho mật khẩu của hệ điều hành. Muốn thu hồi, xóa khóa "VietWord" trong trang Keys của OpenRouter, hoặc bấm **Gỡ** trong **Cài đặt AI**.
 
 ### Mô hình trên máy
 
@@ -25,13 +38,20 @@ Mô hình nhỏ viết tiếng Việt kém hơn và chậm hơn trên máy yếu
 
 ### Khóa API của bạn
 
-1. Vào trang của nhà cung cấp (Anthropic, OpenAI, Google Gemini hoặc OpenRouter), tạo một khóa API. Đây là dịch vụ trả tiền theo lượng dùng, tách khỏi gói chat hằng tháng.
-2. Trong VietWord, chọn **Khóa API của bạn**, chọn nhà cung cấp, dán khóa, bấm **Kiểm tra kết nối**.
-3. Chọn mô hình, bấm **Dùng mô hình này**.
+1. Bấm thẻ của nhà cung cấp, ví dụ **Claude (Anthropic)**.
+2. Bấm **Mở trang lấy khóa**. Trình duyệt mở trang khóa API của nhà cung cấp (Claude Console, OpenAI Platform, Google AI Studio hoặc OpenRouter). Đăng nhập bằng tài khoản của bạn ở đó và tạo một khóa. Đây là dịch vụ trả tiền theo lượng dùng, tách khỏi gói chat hằng tháng như Claude Pro hay ChatGPT Plus.
+3. Chép khóa, dán vào ô **Khóa API**, bấm **Bước 3. Kết nối**. Dán nhầm khóa của hãng khác thì VietWord báo ngay và chưa gửi khóa đi đâu.
+4. Chọn mô hình, bấm **Dùng mô hình này**.
 
-Khóa nằm trong kho mật khẩu của hệ điều hành (trên Windows là Credential Manager). VietWord không ghi khóa vào tệp nào và chỉ hiện 4 ký tự cuối. Muốn xóa khóa, bấm **Gỡ kết nối này**.
+Khóa nằm trong kho mật khẩu của hệ điều hành (trên Windows là Credential Manager). VietWord không ghi khóa vào tệp nào và chỉ hiện 4 ký tự cuối.
 
-Trường có máy chủ AI riêng thì chọn **Địa chỉ tự nhập** và điền địa chỉ người quản lý đưa.
+Muốn dùng gói chat bạn đang trả tiền hằng tháng, chọn thẻ **Ứng dụng AI bạn đang dùng** (mục 5): ứng dụng đó, ví dụ Claude Desktop, làm việc trong VietWord bằng gói của bạn. Nhà cung cấp không cho ứng dụng khác dùng đăng nhập của gói chat, nên VietWord không có nút đăng nhập Claude.ai hay ChatGPT.
+
+Trường có máy chủ AI riêng thì chọn **Máy chủ khác** và điền địa chỉ người quản lý đưa.
+
+### Nhiều tài khoản
+
+VietWord nhớ mọi tài khoản đã kết nối. Dòng tên mô hình ở đầu ngăn trợ lý là một menu: bấm vào để chuyển sang tài khoản khác mà không phải dán lại khóa, hoặc bấm **Thêm tài khoản…**. Trong **Cài đặt AI**, mục **Tài khoản AI của bạn**, bấm **Dùng** để chuyển, **Gỡ** để xóa khóa của một tài khoản; các tài khoản khác giữ nguyên.
 
 ## 2. Viết lại, tóm tắt, lập dàn ý
 
@@ -76,10 +96,13 @@ Cài thêm gói bằng **Cài thêm gói…**. Gói chỉ chứa chữ; VietWord
 
 Ứng dụng AI có hỗ trợ MCP có thể đọc và đề xuất sửa tài liệu đang mở trong VietWord.
 
-1. Mở **Cài đặt AI**, mục **Agent bên ngoài**, bật **Cho phép AI điều khiển VietSoft**.
-2. Bấm **Thêm thư mục…** và chọn thư mục chứa bài bạn muốn giao cho AI. Nên dùng một thư mục riêng.
-3. Bấm **Sao chép đoạn cài đặt** rồi dán vào phần cài đặt máy chủ MCP của ứng dụng AI. Mở lại ứng dụng đó.
-4. Nhờ ứng dụng AI làm việc, ví dụ: "Đọc dàn ý tài liệu đang mở và sửa lỗi chính tả ở chương 2".
+1. Mở **Cài đặt AI**, mục **Agent bên ngoài**.
+2. Bấm **Thêm vào Claude Desktop** (hoặc **Thêm vào Cursor**). VietWord tự bật cổng và tự ghi VietSoft vào tệp cài đặt của ứng dụng đó, kể cả Claude Desktop cài từ Microsoft Store. Các máy chủ MCP bạn đã có giữ nguyên; tệp cũ được chép thành `claude_desktop_config.json.truoc-vietsoft`.
+3. Thoát hẳn Claude Desktop: bấm chuột phải biểu tượng Claude ở khay hệ thống (góc phải thanh tác vụ), chọn Quit, rồi mở lại. Đóng cửa sổ thôi thì chưa đủ.
+4. Để VietWord mở, rồi nhờ Claude làm việc, ví dụ: "Đọc dàn ý tài liệu đang mở trong VietWord và sửa lỗi chính tả ở chương 2".
+5. Muốn giao tệp trong một thư mục, bấm **Thêm thư mục…** và chọn thư mục đó. Nên dùng một thư mục riêng.
+
+Ứng dụng AI khác: mở **Ứng dụng khác: tự dán đoạn cài đặt**, bấm **Sao chép đoạn cài đặt** rồi dán vào phần cài đặt máy chủ MCP của ứng dụng đó. Ví dụ với Claude Desktop làm tay: Settings → Developer → Edit Config, mở tệp `claude_desktop_config.json`, dán vào trong mục `mcpServers`.
 
 VietWord giữ cho bạn các quyền sau:
 
@@ -111,10 +134,16 @@ Trên Windows, đặt chính sách trong `HKLM\SOFTWARE\Policies\VietSoft\AI`:
 | `Providers` | Chuỗi | Danh sách cách nhau bằng dấu phẩy: `anthropic`, `open_ai`, `gemini`, `open_router`, `custom`, `ollama`, `lm_studio` |
 | `ForceMask` | DWORD | `1`: luôn che dữ liệu cá nhân khi gửi ra ngoài máy |
 | `AllowAgents` | DWORD | `0`: không cho mở cổng cho agent bên ngoài |
+| `GatewayName` | Chuỗi | Tên tổ chức hiện trên thẻ "Tài khoản tổ chức", ví dụ `Trường Đại học Việt Nhật` |
+| `GatewayUrl` | Chuỗi | Địa chỉ cổng AI của tổ chức, tương thích OpenAI, phải là `https`, ví dụ `https://ai.truong.edu.vn/v1` |
+| `GatewayLoginPage` | Chuỗi | Trang đăng nhập cho VietSoft, phải là `https` |
+| `GatewayModel` | Chuỗi | Mô hình dùng ngay sau khi đăng nhập; bỏ trống thì dùng mô hình đầu tiên cổng trả về |
 
 `Mode` viết sai thì AI bị tắt, để lỗi gõ không vô tình mở giới hạn.
 
-Trên macOS và Linux, dùng tệp JSON `/Library/Application Support/VietSoft/ai-policy.json` hoặc `/etc/vietsoft/ai-policy.json`, với các tên `mode`, `providers`, `force_mask`, `allow_agents`.
+Trên macOS và Linux, dùng tệp JSON `/Library/Application Support/VietSoft/ai-policy.json` hoặc `/etc/vietsoft/ai-policy.json`, với các tên `mode`, `providers`, `force_mask`, `allow_agents`, và cổng AI trong mục `gateway` (`name`, `url`, `login_page`, `model`).
+
+Cổng của tổ chức luôn được dùng khi đã đặt, kể cả khi `Mode` là `only` với danh sách khác; chỉ `off` và `local` chặn nó. Cổng cần làm theo [giao diện cổng AI cho ứng dụng VietSoft](../../02-nen-tang-chung/giao-dien-cong-ai-to-chuc.md).
 
 Ví dụ cho phòng thi:
 

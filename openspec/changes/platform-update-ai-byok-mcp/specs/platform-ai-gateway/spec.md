@@ -50,6 +50,67 @@ Người dùng SHALL kết nối được nhà cung cấp theo hai chuẩn giao 
 - **WHEN** QA tìm chuỗi khóa trong thư mục cài đặt, thư mục cấu hình, nhật ký và crash report
 - **THEN** không tìm thấy chuỗi khóa
 
+### Requirement: Danh sách tài khoản AI (AI-F01, AI-F02)
+Khi người dùng mở ngăn Trợ lý AI lúc chưa kết nối, hoặc mở Cài đặt AI, ứng dụng SHALL hiện danh sách nhà cung cấp để chọn: Claude, OpenAI, Gemini, OpenRouter, Ollama, LM Studio, máy chủ tự nhập, kèm lối dùng gói chat có sẵn của người dùng qua agent MCP; với nhà cung cấp cần khóa, ứng dụng SHALL có nút mở trang của nhà cung cấp trong trình duyệt để người dùng đăng nhập tài khoản API của chính họ và tạo khóa, rồi dán khóa vào app; ứng dụng SHALL nhận ra khóa dán nhầm nhà cung cấp trước khi gửi đi đâu; ứng dụng SHALL nhớ mọi tài khoản đã kết nối và cho chuyển giữa chúng mà không nhập lại khóa; gỡ một tài khoản SHALL xóa khóa của tài khoản đó và giữ nguyên các tài khoản khác. Trang mở ra SHALL là trang quản lý khóa API, không phải trang đăng nhập của sản phẩm chat (claude.ai, chatgpt.com).
+
+#### Scenario: Chọn nhà cung cấp từ danh sách
+- **WHEN** người dùng mở ngăn Trợ lý AI khi chưa kết nối tài khoản nào
+- **THEN** ứng dụng hiện danh sách nhà cung cấp kèm mô tả ngắn về chi phí và nơi dữ liệu đi tới
+- **AND** chọn "Claude (Anthropic)" thì có nút mở trang tạo khóa của Claude Console trong trình duyệt
+- **AND** không có nút đăng nhập Claude.ai hay ChatGPT
+
+#### Scenario: Nhận ra khóa
+- **GIVEN** người dùng đang ở mục OpenAI
+- **WHEN** người dùng dán một khóa bắt đầu bằng `sk-ant-`
+- **THEN** ứng dụng báo khóa này là của Anthropic (Claude) và đề nghị chuyển sang Claude, chưa gửi khóa đi đâu
+
+#### Scenario: Chuyển tài khoản
+- **GIVEN** người dùng đã kết nối Claude và một mô hình trên máy
+- **WHEN** người dùng chọn Claude trong menu mô hình của ngăn trợ lý
+- **THEN** yêu cầu tiếp theo đi tới Claude mà không phải nhập lại khóa
+- **AND** sau khi đóng và mở lại ứng dụng, cả hai tài khoản vẫn còn trong danh sách
+
+#### Scenario: Gỡ một tài khoản
+- **GIVEN** người dùng đã kết nối OpenAI và Claude
+- **WHEN** người dùng gỡ OpenAI
+- **THEN** khóa OpenAI bị xóa khỏi kho khóa
+- **AND** Claude vẫn dùng được
+
+### Requirement: Kết nối một chạm (AI-F01, AI-F02)
+Đứng đầu danh sách tài khoản AI, ứng dụng SHALL có thẻ "Claude, ChatGPT, Gemini". Bấm thẻ, ứng dụng SHALL mở trong trình duyệt trang cho phép ứng dụng của một cổng nhiều mô hình (OpenRouter, theo chuẩn OAuth PKCE), nơi người dùng vào tài khoản của chính họ và bấm cho phép; ứng dụng SHALL tự nhận khóa qua địa chỉ `http://localhost:<cổng>/callback` mà người dùng không phải chép hay dán gì, rồi SHALL hiện các nút "Dùng Claude", "Dùng ChatGPT", "Dùng Gemini" để dùng ngay. Ứng dụng SHALL chỉ nhận mã có `state` khớp với lần bấm đó, SHALL không mở cổng nào ngoài `127.0.0.1`, và SHALL thôi chờ khi người dùng bấm Hủy hoặc sau 10 phút. Khóa nhận được là khóa của tài khoản người dùng, cất trong kho khóa của hệ điều hành như mọi khóa khác. Đây không phải đăng nhập Claude.ai hay ChatGPT (ADR-0012): chi phí tính vào tài khoản cổng của người dùng.
+
+#### Scenario: Kết nối một chạm rồi dùng Claude
+- **GIVEN** người dùng chưa kết nối tài khoản AI nào
+- **WHEN** người dùng bấm thẻ "Claude, ChatGPT, Gemini", vào tài khoản trên trang mở ra và bấm cho phép
+- **THEN** ứng dụng tự nhận khóa, không có ô dán khóa nào phải điền
+- **AND** bấm "Dùng Claude" thì Trợ lý AI dùng được ngay với một mô hình Claude
+
+#### Scenario: Mã trả về không khớp lần bấm
+- **WHEN** địa chỉ callback nhận một mã kèm `state` khác với lần bấm
+- **THEN** ứng dụng không đổi mã lấy khóa và báo lỗi bằng tiếng Việt
+
+#### Scenario: Người dùng bấm Hủy khi đang chờ
+- **WHEN** người dùng bấm Hủy lúc ứng dụng đang chờ trình duyệt
+- **THEN** ứng dụng thôi chờ và đóng cổng đã mở
+
+### Requirement: Đăng nhập tài khoản tổ chức (AI-F01, AI-F12, ADR-0005)
+Khi người quản trị đặt cổng AI của tổ chức trong chính sách (Windows: `HKLM\SOFTWARE\Policies\VietSoft\AI`, giá trị `GatewayName`, `GatewayUrl`, `GatewayLoginPage`, `GatewayModel`; nơi khác: mục `gateway` trong tệp chính sách), ứng dụng SHALL đặt thẻ "Tài khoản tổ chức" đầu danh sách tài khoản AI. Bấm thẻ, ứng dụng SHALL mở trang đăng nhập của tổ chức trong trình duyệt (ví dụ tài khoản Microsoft của trường, công ty), nhận mã qua `http://localhost:<cổng>/callback` theo cùng giao thức PKCE với "Kết nối một chạm", đổi mã lấy phiên tại `POST <GatewayUrl>/auth/keys`, rồi SHALL tự chọn mô hình mặc định của tổ chức (`GatewayModel`, không có thì mô hình đầu tiên cổng trả về) để người dùng dùng ngay, không phải chọn hay dán gì. Khóa của Claude, OpenAI nằm trên cổng của tổ chức, không nằm trên máy. Cổng SHALL nói giao thức tương thích OpenAI (`GET /models`, `POST /chat/completions`, `Authorization: Bearer <phiên>`). Chỉ cổng đúng địa chỉ trong chính sách được dùng; địa chỉ cổng ngoài máy SHALL là `https`. Thiếu chính sách cổng thì không có thẻ này.
+
+#### Scenario: Đăng nhập là dùng
+- **GIVEN** chính sách có cổng AI của "Trường Đại học Việt Nhật" với mô hình mặc định
+- **WHEN** người dùng bấm thẻ "Tài khoản tổ chức" và đăng nhập trên trang mở ra
+- **THEN** Trợ lý AI dùng được ngay với mô hình mặc định của trường, người dùng không bấm thêm gì
+
+#### Scenario: Chỉ cổng của tổ chức
+- **GIVEN** chính sách chỉ cho dùng Claude và có cổng AI của tổ chức
+- **WHEN** ứng dụng kiểm tra một cổng khác địa chỉ
+- **THEN** cổng đó bị từ chối, còn cổng của tổ chức được dùng
+
+#### Scenario: Không có cổng
+- **GIVEN** chính sách không đặt cổng AI
+- **WHEN** người dùng mở danh sách tài khoản AI
+- **THEN** không có thẻ "Tài khoản tổ chức"
+
 ### Requirement: Mô hình chạy trên máy (AI-F01, AI-F03)
 Ứng dụng SHALL tự dò Ollama tại `http://localhost:11434` và LM Studio tại `http://127.0.0.1:1234/v1` khi người dùng chọn "Mô hình trên máy", không cần khóa; mỗi tác vụ AI SHALL khai báo năng lực tối thiểu (gọi công cụ, độ dài ngữ cảnh, đọc ảnh) và tác vụ vượt năng lực mô hình đang chọn SHALL bị làm mờ kèm lý do.
 

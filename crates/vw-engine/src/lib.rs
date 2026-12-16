@@ -9,7 +9,7 @@ mod base64;
 pub use base64::{decode_base64, encode_base64};
 mod commands;
 mod format;
-pub use format::FormatPatch;
+pub use format::{FormatPatch, valid_link};
 mod params;
 mod tabs;
 pub use tabs::TOC_TITLE_STYLE;

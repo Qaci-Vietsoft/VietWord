@@ -6,8 +6,7 @@ use std::ops::Range;
 
 use serde_json::{Map, Value, json};
 use vs_text_vi::Marks;
-use vw_doc::{Align, BlockId, Document, ListKind, Paragraph, RevisionKind, TextFormat, VertAlign};
-use vw_docx::{BUILTIN_STYLES, BuiltinStyle, DEFAULT_FONT, DEFAULT_SIZE_PT};
+use vw_doc::{Align, BlockId, Document, ListKind, Paragraph, TextFormat, VertAlign};
 use vw_engine::{Call, CmdError, FormatPatch, Origin, Session, TOC_TITLE_STYLE, encode_base64};
 
 /// Sizes the size box offers and the grow and shrink buttons step through, in points.
@@ -18,12 +17,10 @@ pub const FONT_SIZES: [f32; 17] = [
 
 const USER: Origin = Origin::User;
 
-/// A caret position: a paragraph and a byte offset in its text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Pos {
-    pub para: BlockId,
-    pub offset: usize,
-}
+pub use vw_layout::style::{
+    Effective, Mark, Pos, ai_spans, effective_format, effective_format_in, mark_at,
+    reference_style, style_of,
+};
 
 /// A selection: where it started and where the caret is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,63 +63,6 @@ pub enum Move {
     DocEnd,
 }
 
-/// Character format with the paragraph style filled in: what the toolbar shows.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Effective {
-    pub font: String,
-    pub size_pt: f32,
-    pub bold: bool,
-    pub italic: bool,
-    pub underline: bool,
-    pub strike: bool,
-    pub vert: VertAlign,
-    pub color: Option<[u8; 3]>,
-    pub highlight: Option<[u8; 3]>,
-}
-
-/// The built-in style a paragraph style id names; `None` is the body style.
-pub fn style_of(id: Option<&str>) -> Option<&'static BuiltinStyle> {
-    let id = id.unwrap_or("Normal");
-    BUILTIN_STYLES.iter().find(|s| s.id == id)
-}
-
-/// Size, bold and italic of the styles the app adds for references: the table of contents,
-/// captions and footnotes, as the file writer defines them.
-pub fn reference_style(id: Option<&str>) -> Option<(f32, bool, bool)> {
-    match id? {
-        "TOCHeading" => Some((14.0, true, false)),
-        "TOC1" | "TOC2" | "TOC3" => Some((DEFAULT_SIZE_PT, false, false)),
-        "Caption" => Some((12.0, false, true)),
-        "FootnoteText" => Some((10.0, false, false)),
-        _ => None,
-    }
-}
-
-/// A run's format with what the paragraph style gives for anything it leaves unset.
-pub fn effective_format(style: Option<&str>, f: &TextFormat) -> Effective {
-    let st = style_of(style);
-    let reference = reference_style(style);
-    Effective {
-        font: f.font.clone().unwrap_or_else(|| DEFAULT_FONT.to_owned()),
-        size_pt: f.size_pt.unwrap_or(match (st, reference) {
-            (Some(s), _) => s.size_pt,
-            (None, Some((size, _, _))) => size,
-            (None, None) => DEFAULT_SIZE_PT,
-        }),
-        bold: f
-            .bold
-            .unwrap_or_else(|| st.map_or(reference.is_some_and(|r| r.1), |s| s.bold)),
-        italic: f
-            .italic
-            .unwrap_or_else(|| st.map_or(reference.is_some_and(|r| r.2), |s| s.italic)),
-        underline: f.underline.unwrap_or(false),
-        strike: f.strike.unwrap_or(false),
-        vert: f.vert.unwrap_or_default(),
-        color: f.color,
-        highlight: f.highlight,
-    }
-}
-
 /// Every key of a format as an engine format patch, unset keys as `null`.
 pub fn format_patch(f: &TextFormat) -> Map<String, Value> {
     let vert = f.vert.map(|v| match v {
@@ -146,51 +86,6 @@ pub fn format_patch(f: &TextFormat) -> Map<String, Value> {
 /// `#RRGGBB` for a colour.
 pub fn hex(c: [u8; 3]) -> String {
     format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
-}
-
-/// How a stretch of text shows because of a tracked change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Mark {
-    Added,
-    Removed,
-    /// Only its format changed: the text itself is nobody's addition.
-    Restyled,
-}
-
-/// The tracked change to show on bytes `range` of a paragraph, and who made it.
-pub fn mark_at<'a>(p: &'a Paragraph, range: &Range<usize>) -> Option<(Mark, &'a str)> {
-    let on = p.revisions().iter().filter_map(|r| {
-        let covered = r.kind.range()?;
-        let mark = match r.kind {
-            RevisionKind::Delete { .. } => Mark::Removed,
-            RevisionKind::Insert { .. } => Mark::Added,
-            _ => Mark::Restyled,
-        };
-        (covered.start <= range.start && range.end <= covered.end)
-            .then_some((mark, r.author.as_str()))
-    });
-    // What was added and then deleted is on its way out; a format matters least.
-    on.min_by_key(|(mark, _)| match mark {
-        Mark::Removed => 0,
-        Mark::Added => 1,
-        Mark::Restyled => 2,
-    })
-}
-
-/// The stretches of a paragraph written by AI, each with the name of the model or agent
-/// (WRD-F12.1, AI-F08).
-pub fn ai_spans(p: &Paragraph) -> Vec<(Range<usize>, String)> {
-    let mut out: Vec<(Range<usize>, String)> = Vec::new();
-    for (range, format) in p.spans() {
-        let Some(name) = &format.ai else {
-            continue;
-        };
-        match out.last_mut() {
-            Some((last, by)) if last.end == range.start && by == name => last.end = range.end,
-            _ => out.push((range, name.clone())),
-        }
-    }
-    out
 }
 
 /// Words in the document: runs of characters between spaces.
@@ -788,7 +683,11 @@ impl Editor {
             .paragraph(start.para)
             .ok()
             .and_then(|p| p.style().map(str::to_owned));
-        effective_format(style.as_deref(), &self.current_format(doc))
+        effective_format_in(
+            &doc.settings().base,
+            style.as_deref(),
+            &self.current_format(doc),
+        )
     }
 
     /// Applies a format patch to the selection as one undo step; with nothing selected, keeps
@@ -1329,6 +1228,43 @@ impl Editor {
         Ok(())
     }
 
+    /// Runs a picture command (`image.*`) on the picture of paragraph `id`, as one undo step.
+    pub fn picture(
+        &mut self,
+        s: &mut Session,
+        id: BlockId,
+        command: &str,
+        mut params: Value,
+    ) -> Result<Value, CmdError> {
+        let target = reference(s.doc(), id)?;
+        if let Some(p) = params.as_object_mut() {
+            p.insert("target".into(), json!(target));
+        }
+        self.one(s, command, params)
+    }
+
+    /// Takes a picture away, with its paragraph when that holds nothing else.
+    pub fn delete_picture(&mut self, s: &mut Session, id: BlockId) -> Result<(), CmdError> {
+        let alone = s.doc().paragraph(id)?.text().is_empty() && s.doc().paragraphs().count() > 1;
+        let target = reference(s.doc(), id)?;
+        if alone {
+            let here = Pos {
+                para: id,
+                offset: 0,
+            };
+            let mut next = Self::step(s.doc(), here, Move::Right);
+            if next.para == id {
+                next = Self::step(s.doc(), here, Move::Left);
+            }
+            self.one(s, "para.delete", json!({"target": target}))?;
+            self.sel = Selection::caret(Self::clamp(s.doc(), next));
+        } else {
+            self.one(s, "image.delete", json!({"target": target}))?;
+        }
+        self.fix(s.doc());
+        Ok(())
+    }
+
     /// Resizes the caret paragraph's image to `width` points.
     pub fn resize_image(&mut self, s: &mut Session, width: f32) -> Result<(), CmdError> {
         let target = self.head_ref(s)?;
@@ -1356,19 +1292,59 @@ impl Editor {
         self.current_format(doc).link
     }
 
+    /// The linked text the caret is in or just after, as one range even when parts of it are
+    /// formatted differently, and its address.
+    fn link_range(doc: &Document, head: Pos) -> Option<(Range<usize>, String)> {
+        let p = doc.paragraph(head.para).ok()?;
+        let spans = p.spans();
+        let probe = head.offset.saturating_sub(1);
+        let i = spans.iter().position(|(r, f)| {
+            f.link.is_some() && (r.contains(&probe) || r.contains(&head.offset))
+        })?;
+        let url = spans[i].1.link.clone()?;
+        let same = |k: usize| spans[k].1.link.as_ref() == Some(&url);
+        let (mut a, mut b) = (i, i);
+        while a > 0 && same(a - 1) && spans[a - 1].0.end == spans[a].0.start {
+            a -= 1;
+        }
+        while b + 1 < spans.len() && same(b + 1) && spans[b].0.end == spans[b + 1].0.start {
+            b += 1;
+        }
+        Some((spans[a].0.start..spans[b].0.end, url))
+    }
+
+    /// The address of the link the caret is in, when nothing is selected.
+    pub fn link_around(&self, doc: &Document) -> Option<String> {
+        if !self.sel.is_empty() {
+            return None;
+        }
+        Self::link_range(doc, Self::clamp(doc, self.sel.head)).map(|(_, url)| url)
+    }
+
+    /// Selects the whole linked text around the caret, to change its address.
+    pub fn select_link(&mut self, doc: &Document) -> Option<String> {
+        let head = Self::clamp(doc, self.sel.head);
+        let (r, url) = Self::link_range(doc, head)?;
+        self.sel = Selection {
+            anchor: Pos {
+                offset: r.start,
+                ..head
+            },
+            head: Pos {
+                offset: r.end,
+                ..head
+            },
+        };
+        self.pending.clear();
+        Some(url)
+    }
+
     /// Removes the link from the selection, or from the linked text around the caret.
     pub fn remove_link(&mut self, s: &mut Session) -> Result<(), CmdError> {
         if !self.sel.is_empty() {
             return self.format(s, one("link", Value::Null));
         }
-        let head = self.sel.head;
-        let p = para(s.doc(), head.para)?;
-        let probe = head.offset.saturating_sub(1);
-        let Some((r, _)) = p
-            .spans()
-            .into_iter()
-            .find(|(r, f)| f.link.is_some() && (r.contains(&probe) || r.contains(&head.offset)))
-        else {
+        let Some((r, _)) = Self::link_range(s.doc(), self.sel.head) else {
             return Ok(());
         };
         let target = self.head_ref(s)?;
@@ -1460,8 +1436,8 @@ impl Editor {
         Ok(())
     }
 
-    /// The table of contents after the caret's paragraph, or brought up to date when the
-    /// document has one.
+    /// The table of contents after the caret's paragraph (before it when the caret starts a
+    /// body paragraph), or brought up to date when the document has one.
     pub fn insert_toc(&mut self, s: &mut Session) -> Result<(), CmdError> {
         let has = s
             .doc()
@@ -1470,8 +1446,11 @@ impl Editor {
         if has {
             self.one(s, "toc.update", json!({}))?;
         } else {
+            // At the start of a paragraph the contents go before it, as typed there.
             let target = self.head_ref(s)?;
-            self.one(s, "toc.insert", json!({"target": target}))?;
+            let head = self.sel.head;
+            let before = head.offset == 0 && s.doc().cell_of(head.para).is_none();
+            self.one(s, "toc.insert", json!({"target": target, "before": before}))?;
         }
         Ok(())
     }

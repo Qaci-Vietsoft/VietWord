@@ -20,6 +20,25 @@ Hệ thống SHALL cung cấp một mục kết nối MCP tên "VietSoft" để 
 - **WHEN** agent gọi công cụ của VietPDF trong khi VietPDF chưa chạy
 - **THEN** cổng trả lỗi có mã `app_not_running` và thông điệp tiếng Việt, không treo
 
+### Requirement: Thêm "VietSoft" vào ứng dụng AI bằng một nút (AI-F10)
+Trong Cài đặt AI, mục Agent bên ngoài, ứng dụng SHALL có nút "Thêm vào Claude Desktop" và "Thêm vào Cursor" để người dùng không phải tự tìm tệp cài đặt và dán đoạn JSON. Bấm nút, ứng dụng SHALL bật cổng nếu đang tắt, SHALL ghi mục "VietSoft" vào tệp cài đặt MCP của ứng dụng đó (Claude Desktop: `claude_desktop_config.json` trong thư mục dữ liệu Roaming, và cả bản riêng của bản Microsoft Store nếu có; Cursor: `~/.cursor/mcp.json`), SHALL giữ nguyên mọi máy chủ và cài đặt khác trong tệp, SHALL lưu bản sao tệp cũ, và SHALL không sửa tệp không đọc được dạng JSON. Sau đó ứng dụng SHALL nhắc thoát hẳn rồi mở lại ứng dụng AI. Không thấy ứng dụng AI trên máy thì ứng dụng SHALL đưa liên kết tải về. Đoạn JSON để tự dán vẫn có cho ứng dụng khác.
+
+#### Scenario: Thêm vào Claude Desktop giữ cài đặt cũ
+- **GIVEN** tệp cài đặt của Claude Desktop đã có máy chủ MCP "Thư viện" và một phím tắt
+- **WHEN** người dùng bấm "Thêm vào Claude Desktop"
+- **THEN** tệp có thêm mục "VietSoft" trỏ tới chương trình cầu nối, còn "Thư viện" và phím tắt giữ nguyên
+- **AND** có bản sao của tệp cũ, và bấm lần nữa không thêm mục trùng
+
+#### Scenario: Tệp cài đặt hỏng
+- **GIVEN** tệp cài đặt của Claude Desktop không phải JSON hợp lệ
+- **WHEN** người dùng bấm "Thêm vào Claude Desktop"
+- **THEN** ứng dụng không sửa tệp và báo lỗi bằng tiếng Việt kèm đường dẫn tệp
+
+#### Scenario: Claude Desktop bản Microsoft Store
+- **GIVEN** Claude Desktop cài từ Microsoft Store
+- **WHEN** người dùng bấm "Thêm vào Claude Desktop"
+- **THEN** mục "VietSoft" được ghi cả vào bản cài đặt riêng của bản Store
+
 ### Requirement: Cổng MCP an toàn theo mặc định (AI-F10, AR-06)
 Cổng MCP SHALL tắt mặc định; khi bật SHALL chỉ nhận kết nối trên máy (stdio hoặc loopback có mã truy cập), SHALL từ chối yêu cầu mang header `Origin` của trình duyệt; agent SHALL chỉ đọc, ghi tệp trong "thư mục agent" người dùng đã chọn; ứng dụng SHALL hiện danh sách agent đang kết nối và cho ngắt từng agent.
 

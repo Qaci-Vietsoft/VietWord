@@ -6,7 +6,7 @@
 //! openspec/specs/vietword (WRD-F7.1 Chú thích cuối trang).
 
 use serde_json::{Value, json};
-use vw_doc::{Block, BlockId, Document, NumberPlace, RevisionKind};
+use vw_doc::{Block, BlockId, BorderLine, Document, NumberPlace, RevisionKind};
 use vw_engine::{Origin, Session, encode_base64};
 
 fn agent() -> Origin {
@@ -97,6 +97,102 @@ fn header_footer_and_page_numbers_are_one_command_the_person_runs() {
         .run("page.header_footer", &json!({"footer": "x"}), &agent())
         .expect_err("not trackable");
     assert_eq!(err.code(), "unsupported");
+}
+
+// ---- WRD-F4.4 Thiết kế trang: theme, watermark, màu và viền trang
+
+// WRD-F4.4, Scenario: Watermark "BẢN NHÁP": the watermark belongs to the whole document, typed
+// with composed letters it is kept whole (NFC) so it shows with its marks; page colour, border
+// and the theme (body font, size, heading colour) come from the same command, each one undo step.
+#[test]
+fn the_design_sets_a_watermark_page_colour_border_and_theme_each_as_one_undo_step() {
+    let (mut s, _) = doc_of(&[("Báo cáo thực tập", Some("Heading1")), ("Nội dung", None)]);
+    let draft: String = unicode_normalization::UnicodeNormalization::nfd("BẢN NHÁP").collect();
+    run(
+        &mut s,
+        "design.set",
+        json!({"watermark": draft, "watermark_layout": "diagonal"}),
+    );
+    let w = s
+        .doc()
+        .settings()
+        .design
+        .watermark
+        .clone()
+        .expect("a watermark");
+    assert_eq!(w.text, "BẢN NHÁP");
+    assert!(w.diagonal);
+
+    run(
+        &mut s,
+        "design.set",
+        json!({"page_color": "#FFF2CC", "border": "double", "border_color": "#1F3864", "border_width": 1.5}),
+    );
+    let d = &s.doc().settings().design;
+    assert_eq!(d.page_color, Some([0xFF, 0xF2, 0xCC]));
+    let b = d.border.expect("a border");
+    assert_eq!(
+        (b.line, b.color, b.width_pt),
+        (BorderLine::Double, [0x1F, 0x38, 0x64], 1.5)
+    );
+
+    run(
+        &mut s,
+        "design.set",
+        json!({"font": "Arial", "size": 12, "heading_color": "#2F5496"}),
+    );
+    let base = &s.doc().settings().base;
+    assert_eq!(
+        (base.font.as_deref(), base.size_pt, base.heading_color),
+        (Some("Arial"), Some(12.0), Some([0x2F, 0x54, 0x96]))
+    );
+
+    assert!(s.undo());
+    assert_eq!(s.doc().settings().base.font, None);
+    assert!(s.undo());
+    assert!(s.doc().settings().design.border.is_none());
+    assert!(s.doc().settings().design.watermark.is_some());
+    assert!(s.undo());
+    assert!(s.doc().settings().design.watermark.is_none());
+}
+
+// WRD-F4.4: an empty watermark, "none" border and a null colour take them away; a colour that is
+// not #RRGGBB or a watermark too long for a page is refused and changes nothing; agents are
+// refused, as for the page setup, because a page design cannot be a tracked change.
+#[test]
+fn a_design_is_cleared_with_empty_values_and_bad_ones_are_refused() {
+    let (mut s, _) = doc_of(&[("Công văn", None)]);
+    run(
+        &mut s,
+        "design.set",
+        json!({"watermark": "MẬT", "page_color": "#DEEAF6", "border": "single"}),
+    );
+    let before = s.doc().settings().clone();
+    for bad in [
+        json!({"page_color": "xanh"}),
+        json!({"border": "zigzag"}),
+        json!({"border_width": 40}),
+        json!({"watermark": "Đ".repeat(200)}),
+        json!({"watermark_layout": "upside"}),
+    ] {
+        let err = s
+            .run("design.set", &bad, &Origin::User)
+            .expect_err("refused");
+        assert_eq!(err.code(), "invalid_params", "{bad}");
+        assert_eq!(s.doc().settings(), &before, "nothing changed by {bad}");
+    }
+    let err = s
+        .run("design.set", &json!({"watermark": "BẢN NHÁP"}), &agent())
+        .expect_err("not trackable");
+    assert_eq!(err.code(), "unsupported");
+
+    run(
+        &mut s,
+        "design.set",
+        json!({"watermark": "", "page_color": null, "border": "none"}),
+    );
+    let d = &s.doc().settings().design;
+    assert!(d.watermark.is_none() && d.page_color.is_none() && d.border.is_none());
 }
 
 // ---- WRD-F4.2 Ngắt trang; WRD-F1.2 khoảng cách đoạn
@@ -258,6 +354,160 @@ fn an_image_goes_in_a_new_centred_paragraph_and_keeps_its_aspect() {
     assert_eq!(bad.map_err(|e| e.code()), Err("invalid_params"));
 }
 
+fn picture(s: &Session, id: BlockId) -> vw_doc::Image {
+    s.doc()
+        .paragraph(id)
+        .expect("known")
+        .image()
+        .cloned()
+        .expect("a picture")
+}
+
+fn with_picture() -> (Session, Vec<BlockId>, BlockId) {
+    let (mut s, ids) = doc_of(&[("Sơ đồ khối:", None), ("Hệ thống gồm ba phần.", None)]);
+    let first = r(&s, ids[0]);
+    let out = run(
+        &mut s,
+        "image.insert",
+        json!({"target": first, "data": encode_base64(PNG_40X20), "width": 200}),
+    );
+    let pic = out["changes"][0]["target"].as_str().expect("a reference");
+    let pic = BlockId::parse_reference(pic).expect("parses");
+    (s, ids, pic)
+}
+
+// WRD-F3.2 "cắt, xoay, đổi kích thước giữ tỷ lệ … thêm văn bản thay thế": cropping keeps the
+// scale, so the picture shown gets smaller; one side can be stretched; a turn of 90° swaps the
+// room it takes; reset brings the picture back as it came. Each is one undo step.
+#[test]
+fn a_picture_is_cropped_stretched_turned_flipped_described_and_reset() {
+    let (mut s, _, pic) = with_picture();
+    let pr = r(&s, pic);
+    let before = picture(&s, pic);
+    run(
+        &mut s,
+        "image.crop",
+        json!({"target": pr, "left": 0.25, "top": 0.0, "right": 0.25, "bottom": 0.0}),
+    );
+    let cut = picture(&s, pic);
+    assert_eq!(cut.crop, [0.25, 0.0, 0.25, 0.0]);
+    assert!(
+        (cut.width_pt - before.width_pt / 2.0).abs() < 0.01,
+        "same scale, half shown"
+    );
+    assert_eq!(cut.height_pt, before.height_pt);
+    assert!(s.undo());
+    assert_eq!(picture(&s, pic), before);
+    assert!(s.redo());
+
+    run(&mut s, "image.resize", json!({"target": pr, "height": 50}));
+    let kept = picture(&s, pic);
+    assert!((kept.width_pt / kept.height_pt - cut.width_pt / cut.height_pt).abs() < 0.01);
+    run(
+        &mut s,
+        "image.resize",
+        json!({"target": pr, "width": 120, "height": 40}),
+    );
+    let stretched = picture(&s, pic);
+    assert_eq!((stretched.width_pt, stretched.height_pt), (120.0, 40.0));
+
+    let alt = "Sơ đồ khối của hệ thống quản lý thư viện";
+    let nfd: String = unicode_normalization::UnicodeNormalization::nfd(alt).collect();
+    run(
+        &mut s,
+        "image.set",
+        json!({"target": pr, "rotation": 90, "flip_h": true, "alt": nfd}),
+    );
+    let turned = picture(&s, pic);
+    assert_eq!(
+        (turned.rotation, turned.flip_h, turned.flip_v),
+        (90, true, false)
+    );
+    assert_eq!(
+        turned.box_size(),
+        (40.0, 120.0),
+        "a quarter turn swaps the room"
+    );
+    assert_eq!(turned.alt, alt, "kept composed (NFC)");
+
+    run(&mut s, "image.reset", json!({"target": pr}));
+    let reset = picture(&s, pic);
+    assert_eq!(reset.crop, [0.0; 4]);
+    assert_eq!((reset.rotation, reset.flip_h), (0, false));
+    assert_eq!(
+        (reset.width_pt, reset.height_pt),
+        (30.0, 15.0),
+        "40×20 px at 96 dpi"
+    );
+    assert_eq!(reset.alt, alt, "the description stays");
+
+    for bad in [
+        json!({"target": pr, "left": 0.6, "top": 0.0, "right": 0.5, "bottom": 0.0}),
+        json!({"target": pr, "left": -0.1, "top": 0.0, "right": 0.0, "bottom": 0.0}),
+    ] {
+        let e = s
+            .run("image.crop", &bad, &Origin::User)
+            .map_err(|e| e.code());
+        assert_eq!(e.err(), Some("invalid_params"), "{bad}");
+    }
+    let e = s.run(
+        "image.set",
+        &json!({"target": pr, "rotation": 45}),
+        &Origin::User,
+    );
+    assert_eq!(e.map_err(|e| e.code()).err(), Some("invalid_params"));
+}
+
+// WRD-F3.2, Scenario: Ảnh bao chữ vuông. A picture is set to square wrapping and dragged to the
+// right; an inline picture dragged elsewhere moves with its paragraph, keeping its id.
+#[test]
+fn a_picture_wraps_moves_and_is_dragged_to_another_place() {
+    let (mut s, ids, pic) = with_picture();
+    let pr = r(&s, pic);
+    run(
+        &mut s,
+        "image.set",
+        json!({"target": pr, "wrap": "square", "x": 250, "y": 12}),
+    );
+    let p = picture(&s, pic);
+    assert_eq!(p.wrap, vw_doc::Wrap::Square);
+    assert_eq!(p.offset, [250.0, 12.0]);
+    let e = s.run(
+        "image.set",
+        &json!({"target": pr, "wrap": "sát"}),
+        &Origin::User,
+    );
+    assert_eq!(e.map_err(|e| e.code()).err(), Some("invalid_params"));
+
+    let after = r(&s, ids[1]);
+    run(&mut s, "image.move", json!({"target": pr, "after": after}));
+    assert_eq!(
+        s.doc().index_of(pic),
+        Ok(2),
+        "now after the second paragraph"
+    );
+    assert_eq!(texts(&s), ["Sơ đồ khối:", "Hệ thống gồm ba phần.", ""]);
+    assert!(s.undo());
+    assert_eq!(s.doc().index_of(pic), Ok(1));
+
+    for (command, params) in [
+        (
+            "image.crop",
+            json!({"target": pr, "left": 0.1, "top": 0.0, "right": 0.0, "bottom": 0.0}),
+        ),
+        ("image.set", json!({"target": pr, "rotation": 90})),
+        ("image.move", json!({"target": pr, "after": after})),
+        ("image.reset", json!({"target": pr})),
+    ] {
+        let e = s.run(command, &params, &agent()).map_err(|e| e.code());
+        assert_eq!(
+            e.err(),
+            Some("unsupported"),
+            "{command}: not yet tracked for agents"
+        );
+    }
+}
+
 // ---- WRD-F2.2 Mục lục tự động
 
 #[test]
@@ -325,6 +575,35 @@ fn a_table_of_contents_without_headings_says_how_to_make_one() {
         "{:?}",
         texts(&s)
     );
+}
+
+// WRD-F2.2, Scenario: Con trỏ ở đầu đề mục. With `before`, the table of contents
+// goes right before the target, also when the target is the first paragraph.
+#[test]
+fn a_table_of_contents_can_go_before_the_target() {
+    let (mut s, ids) = doc_of(&[
+        ("Chương 1. Tổng quan", Some("Heading1")),
+        ("Nội dung nghiên cứu", None),
+    ]);
+    let first = r(&s, ids[0]);
+    run(
+        &mut s,
+        "toc.insert",
+        json!({"target": first, "before": true}),
+    );
+    let all = texts(&s);
+    let title = all.iter().position(|t| t == "Mục lục").expect("a title");
+    let heading = s
+        .doc()
+        .paragraphs()
+        .position(|p| p.id() == ids[0])
+        .expect("the heading");
+    let entry = s
+        .doc()
+        .paragraphs()
+        .position(|p| p.props().toc == Some(ids[0]))
+        .expect("an entry");
+    assert!(title < entry && entry < heading, "{all:?}");
 }
 
 // ---- WRD-F2.3 Chú thích hình, bảng

@@ -8,8 +8,32 @@ use eframe::egui::{self, Id, Margin, RichText, Stroke, Ui, vec2};
 use vs_ai_client::{Allowed, Kind, Price, Provider, Secret, Status, group as thousands};
 
 use super::ai::{OFF_BY_POLICY, bold, modal, muted, primary, primary_if};
+use super::ai_accounts::{self, Ask, Pick};
 use super::{VietWordApp, theme};
-use crate::agents::{bridge, setup_text};
+use crate::agents::{add_to_app, bridge, claude_desktop_here, cursor_here, setup_text};
+
+/// An AI app VietWord adds itself to with one button.
+#[derive(Debug, Clone, Copy)]
+enum AiApp {
+    ClaudeDesktop,
+    Cursor,
+}
+
+impl AiApp {
+    fn name(self) -> &'static str {
+        match self {
+            AiApp::ClaudeDesktop => "Claude Desktop",
+            AiApp::Cursor => "Cursor",
+        }
+    }
+
+    fn download(self) -> &'static str {
+        match self {
+            AiApp::ClaudeDesktop => "claude.ai/download",
+            AiApp::Cursor => "cursor.com/download",
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tab {
@@ -37,6 +61,10 @@ impl Tab {
 /// The form for connecting a model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Way {
+    /// Signing in with the organization's account at its own gateway.
+    Org,
+    /// Connecting in one step through the gateway.
+    Gateway,
     Key,
     Local,
 }
@@ -53,6 +81,8 @@ pub(super) struct Settings {
     /// The end of the saved key, read from the key store once and not every frame.
     hint: Option<String>,
     message: Option<(String, bool)>,
+    /// A page to open in the browser on the next frame.
+    open: Option<String>,
 }
 
 /// More models than this get a filter above them.
@@ -109,6 +139,7 @@ impl VietWordApp {
             filter: String::new(),
             hint: self.saved_key_hint(),
             message: None,
+            open: None,
         });
     }
 
@@ -141,11 +172,13 @@ impl VietWordApp {
                     }
                 });
                 ui.separator();
+                // As tall as the window allows, so the list of accounts fits without scrolling.
+                let tall = (ui.ctx().content_rect().height() - 230.0).clamp(430.0, 640.0);
                 ui.vertical(|ui| {
-                    ui.set_min_height(430.0);
+                    ui.set_min_height(tall);
                     egui::ScrollArea::vertical()
                         .id_salt(("ai-settings-scroll", st.tab.label()))
-                        .max_height(430.0)
+                        .max_height(tall)
                         .auto_shrink(false)
                         .show(ui, |ui| {
                             match st.tab {
@@ -190,111 +223,126 @@ impl VietWordApp {
             ));
             return;
         }
-        self.connected(ui, st, &status);
-        section(ui, "Kết nối mô hình");
-        let way = |ui: &mut Ui, on: bool, text: &str| {
-            let button = egui::Button::new(text).selected(on);
-            ui.add(button.min_size(vec2(160.0, 34.0)).frame_when_inactive(true))
-        };
-        ui.horizontal_wrapped(|ui| {
-            let key = way(ui, st.way == Some(Way::Key), "Khóa API của bạn");
-            if key.clicked() {
-                st.way = Some(Way::Key);
+        if st.way.is_some() {
+            // One provider's steps, with the way back to the list.
+            if ui.button("Quay lại danh sách tài khoản AI").clicked() {
+                st.way = None;
                 st.message = None;
                 self.assistant.forget_found();
+                return;
             }
-            let local = way(ui, st.way == Some(Way::Local), "Mô hình trên máy");
-            if local.clicked() {
-                st.way = Some(Way::Local);
-                st.message = None;
-                st.url.clear();
-                self.assistant.find_local();
+            match st.way {
+                Some(Way::Org) => self.org_form(ui, st),
+                Some(Way::Gateway) => self.gateway_form(ui, st),
+                Some(Way::Key) => self.key_form(ui, st),
+                Some(Way::Local) => self.local_form(ui, st),
+                None => {}
             }
-            if way(ui, false, "Agent bên ngoài").clicked() {
-                st.tab = Tab::Agents;
-            }
-        });
-        match st.way {
-            None => {
-                for text in [
-                    "Khóa API của bạn: dùng mô hình của một nhà cung cấp, trả tiền cho họ theo lượng dùng.",
-                    "Mô hình trên máy: chạy bằng Ollama hoặc LM Studio, miễn phí, dùng được khi mất mạng.",
-                    "Agent bên ngoài: để một ứng dụng AI có hỗ trợ MCP tự làm việc trong VietWord.",
-                ] {
-                    ui.label(muted(text));
-                }
-            }
-            Some(Way::Key) => self.key_form(ui, st),
-            Some(Way::Local) => self.local_form(ui, st),
+            return;
+        }
+        self.connected(ui, st, &status);
+        section(ui, "Thêm tài khoản AI");
+        ui.label(muted(
+            "Nhanh nhất là thẻ đầu tiên: vào tài khoản trên trình duyệt rồi bấm cho phép. Các thẻ khác dùng khóa API của chính bạn, hoặc mô hình chạy trên máy.",
+        ));
+        ui.add_space(2.0);
+        let picks = self.picks();
+        if let Some(pick) = ai_accounts::cards(ui, &picks, None, 2) {
+            self.pick(st, pick);
         }
     }
 
-    /// What is connected now.
+    /// Opens the form of a card.
+    pub(super) fn pick(&mut self, st: &mut Settings, pick: Pick) {
+        st.message = None;
+        st.model.clear();
+        match pick {
+            Pick::Key(Kind::Gateway) => {
+                st.way = Some(Way::Org);
+                st.message = None;
+                let org = self.assistant.ai().policy().gateway_provider();
+                match org.map(|(provider, page)| self.assistant.sign_in_at(provider, &page)) {
+                    Some(Ok(url)) => st.open = Some(url),
+                    Some(Err(why)) => st.message = Some((why, true)),
+                    None => {
+                        st.message = Some(("Tổ chức của bạn chưa đặt cổng AI.".into(), true));
+                    }
+                }
+            }
+            Pick::Gateway => {
+                st.way = Some(Way::Gateway);
+                if self.kinds_allowed().contains(&Kind::OpenRouter) {
+                    self.start_sign_in(st);
+                } else {
+                    self.assistant.forget_found();
+                }
+            }
+            Pick::Key(kind) => {
+                if st.way != Some(Way::Key) || st.kind != kind {
+                    self.assistant.forget_found();
+                    st.key.clear();
+                }
+                st.way = Some(Way::Key);
+                st.kind = kind;
+            }
+            Pick::Local => {
+                st.way = Some(Way::Local);
+                st.url.clear();
+                self.assistant.find_local();
+            }
+            Pick::Agents => st.tab = Tab::Agents,
+        }
+    }
+
+    /// The accounts connected so far, and the switch for AI as a whole.
     fn connected(&mut self, ui: &mut Ui, st: &mut Settings, status: &Status) {
         let settings = self.assistant.ai().settings();
-        let Some(provider) = settings.provider.clone() else {
-            ui.label("Chưa kết nối mô hình nào. AI đang tắt.");
+        if self.assistant.ai().accounts().is_empty() {
+            ui.label("Chưa kết nối tài khoản AI nào. AI đang tắt.");
             return;
-        };
+        }
+        section(ui, "Tài khoản AI của bạn");
+        if let (Some(chosen), Status::Ready { provider, .. }) = (&settings.provider, status)
+            && chosen != provider
+        {
+            danger(
+                ui,
+                &format!(
+                    "Tổ chức của bạn không cho dùng {}; đang dùng {} thay thế.",
+                    chosen.kind.label(),
+                    provider.kind.label()
+                ),
+            );
+        }
         let mut on = settings.enabled;
         if ui.checkbox(&mut on, "Bật tính năng AI").changed() {
             let done = self.assistant.ai_mut().update(|s| s.enabled = on);
             st.message = done.err().map(|e| (e.message_vi(), true));
         }
-        let model = match status {
-            Status::Ready { provider: p, model } => {
-                if *p != provider {
-                    danger(
-                        ui,
-                        &format!(
-                            "Tổ chức của bạn không cho dùng {}; đang dùng {} thay thế.",
-                            provider.kind.label(),
-                            p.kind.label()
-                        ),
-                    );
-                }
-                Some(model.clone())
+        match self.account_rows(ui) {
+            None => {}
+            Some(Ask::Use(provider)) => {
+                let done = self.assistant.ai_mut().use_account(&provider);
+                st.message = Some(match done {
+                    Ok(()) => (
+                        format!("Đã chuyển sang {}.", Pick::of(&provider).title()),
+                        false,
+                    ),
+                    Err(e) => (e.message_vi(), true),
+                });
             }
-            _ => self.assistant.ai().settings().model(&provider).cloned(),
-        };
-        let mut forget = false;
-        egui::Grid::new("ai-connected")
-            .num_columns(2)
-            .spacing(vec2(14.0, 6.0))
-            .show(ui, |ui| {
-                ui.label(muted("Nơi chạy"));
-                ui.label(format!("{} · {}", provider.kind.label(), provider.host()));
-                ui.end_row();
-                if let Some(m) = &model {
-                    ui.label(muted("Mô hình"));
-                    ui.label(format!(
-                        "{} (đọc được khoảng {} token)",
-                        m.id,
-                        thousands(f64::from(m.context))
-                    ));
-                    ui.end_row();
-                }
-                if let Some(hint) = &st.hint {
-                    ui.label(muted("Khóa"));
-                    ui.label(hint);
-                    ui.end_row();
-                }
-            });
-        if ui
-            .button("Gỡ kết nối này")
-            .on_hover_text("Xóa khóa khỏi máy và thôi dùng nhà cung cấp này")
-            .clicked()
-        {
-            forget = true;
+            Some(Ask::Remove(provider)) => {
+                let done = self.assistant.ai_mut().disconnect(&provider);
+                st.message = Some(match done {
+                    Ok(()) => (
+                        "Đã gỡ tài khoản và xóa khóa của nó khỏi máy.".to_owned(),
+                        false,
+                    ),
+                    Err(e) => (e.message_vi(), true),
+                });
+            }
         }
-        if forget {
-            let done = self.assistant.ai_mut().disconnect(&provider);
-            st.message = Some(match done {
-                Ok(()) => ("Đã gỡ kết nối và xóa khóa khỏi máy.".to_owned(), false),
-                Err(e) => (e.message_vi(), true),
-            });
-            st.hint = self.saved_key_hint();
-        }
+        st.hint = self.saved_key_hint();
     }
 
     /// Why a provider that costs money cannot be used here, if so.
@@ -317,62 +365,265 @@ impl VietWordApp {
 
     fn key_form(&mut self, ui: &mut Ui, st: &mut Settings) {
         let kinds = self.kinds_allowed();
-        let Some(first) = kinds.first() else {
+        if kinds.is_empty() {
             danger(ui, "Tổ chức của bạn chỉ cho dùng mô hình trên máy.");
             return;
-        };
+        }
         if !kinds.contains(&st.kind) {
-            st.kind = *first;
+            danger(ui, "Tổ chức của bạn không cho dùng nhà cung cấp này.");
+            return;
         }
-        let before = st.kind;
-        egui::Grid::new("ai-key-form")
-            .num_columns(2)
-            .spacing(vec2(14.0, 8.0))
+        let name = Pick::Key(st.kind).title();
+        egui::Frame::new()
+            .fill(theme::BG)
+            .corner_radius(10)
+            .inner_margin(Margin::same(12))
             .show(ui, |ui| {
-                field(ui, "Nhà cung cấp", |ui| {
-                    egui::ComboBox::from_id_salt("ai-kind")
-                        .width(320.0)
-                        .selected_text(st.kind.label())
-                        .show_ui(ui, |ui| {
-                            for k in kinds {
-                                ui.selectable_value(&mut st.kind, k, k.label());
-                            }
-                        })
-                        .response
-                });
-                if st.kind == Kind::Custom {
-                    field(ui, "Địa chỉ", |ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut st.url)
-                                .desired_width(320.0)
-                                .hint_text("https://may-chu-cua-truong.vn/v1"),
-                        )
-                    });
+                ui.set_width(ui.available_width());
+                ui.label(bold(format!("Kết nối {name}")));
+                if let Some(url) = st.kind.sign_in_url() {
+                    ui.label(format!(
+                        "Bước 1. Mở trang khóa API của {name}, dùng tài khoản của bạn ở đó để tạo một khóa."
+                    ));
+                    let open = ui.button(format!("Mở trang lấy khóa {name}"));
+                    if open.on_hover_text(url).clicked() {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                    }
+                    ui.label("Bước 2. Chép khóa vừa tạo và dán vào ô dưới đây.");
+                } else {
+                    ui.label("Nhập địa chỉ máy chủ, và khóa nếu máy chủ cần.");
                 }
-                field(ui, "Khóa API", |ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut st.key)
-                            .id(Id::unique(KEY_FIELD))
-                            .password(true)
-                            .desired_width(320.0)
-                            .hint_text("Dán khóa vào đây"),
-                    )
-                });
+                egui::Grid::new("ai-key-form")
+                    .num_columns(2)
+                    .spacing(vec2(14.0, 8.0))
+                    .show(ui, |ui| {
+                        if st.kind == Kind::Custom {
+                            field(ui, "Địa chỉ", |ui| {
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut st.url)
+                                        .desired_width(320.0)
+                                        .hint_text("https://may-chu-cua-truong.vn/v1"),
+                                )
+                            });
+                        }
+                        field(ui, "Khóa API", |ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut st.key)
+                                    .id(Id::unique(KEY_FIELD))
+                                    .password(true)
+                                    .desired_width(320.0)
+                                    .hint_text("Dán khóa vào đây"),
+                            )
+                        });
+                    });
+                if let Some(other) = ai_accounts::key_mismatch(st.kind, &st.key) {
+                    let other_name = Pick::Key(other).title();
+                    danger(
+                        ui,
+                        &format!("Khóa này có vẻ là của {other_name}, không phải {name}. Khóa chưa được gửi đi đâu."),
+                    );
+                    if kinds.contains(&other)
+                        && ui.button(format!("Chuyển sang {other_name}")).clicked()
+                    {
+                        st.kind = other;
+                        self.assistant.forget_found();
+                    }
+                }
+                ui.label(muted(
+                    "Gói chat trả theo tháng (Claude Pro, ChatGPT Plus…) không dùng được ở đây; muốn dùng gói đó, chọn thẻ \"Ứng dụng AI bạn đang dùng\". Khóa được cất trong kho khóa của hệ điều hành, không ghi vào tệp nào của VietWord.",
+                ));
+                let step = if st.kind.sign_in_url().is_some() {
+                    "Bước 3. Kết nối"
+                } else {
+                    "Kiểm tra kết nối"
+                };
+                let mismatch = ai_accounts::key_mismatch(st.kind, &st.key).is_some();
+                if self.test_button(ui, step, !mismatch) {
+                    let provider = match st.kind {
+                        Kind::Custom => Provider::at(Kind::Custom, &st.url),
+                        kind => Ok(Provider::new(kind)),
+                    };
+                    self.probe(st, provider);
+                }
+                self.found_models(ui, st);
             });
-        if st.kind != before {
-            self.assistant.forget_found();
+    }
+
+    fn start_sign_in(&mut self, st: &mut Settings) {
+        st.message = None;
+        match self.assistant.sign_in() {
+            Ok(url) => st.open = Some(url),
+            Err(why) => st.message = Some((why, true)),
         }
-        ui.label(muted(
-            "Tạo khóa ở trang quản trị của nhà cung cấp. Gói chat trả theo tháng không dùng được ở đây. Khóa được cất trong kho khóa của hệ điều hành, không ghi vào tệp nào của VietWord.",
-        ));
-        if self.test_button(ui, "Kiểm tra kết nối") {
-            let provider = match st.kind {
-                Kind::Custom => Provider::at(Kind::Custom, &st.url),
-                kind => Ok(Provider::new(kind)),
-            };
-            self.probe(st, provider);
+    }
+
+    /// Connecting in one step: the gateway's page is open in the browser; once the person allows
+    /// VietWord there, one button per family of models.
+    fn gateway_form(&mut self, ui: &mut Ui, st: &mut Settings) {
+        if let Some(url) = st.open.take() {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
         }
-        self.found_models(ui, st);
+        let kinds = self.kinds_allowed();
+        if kinds.is_empty() {
+            danger(ui, "Tổ chức của bạn chỉ cho dùng mô hình trên máy.");
+            return;
+        }
+        if !kinds.contains(&Kind::OpenRouter) {
+            danger(ui, "Tổ chức của bạn không cho dùng nhà cung cấp này.");
+            return;
+        }
+        egui::Frame::new()
+            .fill(theme::BG)
+            .corner_radius(10)
+            .inner_margin(Margin::same(12))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(bold("Claude, ChatGPT, Gemini bằng một tài khoản"));
+                match self.assistant.found() {
+                    Some(Ok(_)) => self.family_buttons(ui, st),
+                    Some(Err(why)) => {
+                        danger(ui, why);
+                        if primary(ui, "Thử lại") {
+                            self.start_sign_in(st);
+                        }
+                    }
+                    None => {
+                        ui.label("Trang OpenRouter đã mở trong trình duyệt. Vào tài khoản của bạn ở đó (chưa có thì tạo bằng tài khoản Google), rồi bấm cho phép.");
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(muted("VietWord đang chờ trình duyệt…"));
+                        });
+                        ui.horizontal(|ui| {
+                            let url = self.assistant.sign_in_url().map(str::to_owned);
+                            if let Some(url) = url
+                                && ui.button("Mở lại trang").on_hover_text(&url).clicked()
+                            {
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                            }
+                            if ui.button("Hủy").clicked() {
+                                self.assistant.forget_found();
+                                st.way = None;
+                            }
+                        });
+                    }
+                }
+                ui.label(muted(
+                    "Chi phí tính vào tài khoản OpenRouter của bạn theo lượng dùng; nạp tiền tại openrouter.ai. VietWord không thấy mật khẩu của bạn; khóa được cất trong kho khóa của hệ điều hành.",
+                ));
+            });
+    }
+
+    /// Signing in with the organization's account: its page is open in the browser; once the
+    /// person is signed in, the organization's model is used at once.
+    fn org_form(&mut self, ui: &mut Ui, st: &mut Settings) {
+        if let Some(url) = st.open.take() {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+        }
+        let Some(org) = self.assistant.ai().policy().gateway.clone() else {
+            danger(ui, "Tổ chức của bạn chưa đặt cổng AI.");
+            return;
+        };
+        let name = org.name.clone();
+        egui::Frame::new()
+            .fill(theme::BG)
+            .corner_radius(10)
+            .inner_margin(Margin::same(12))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(bold(format!("Đăng nhập tài khoản {name}")));
+                let found = self.assistant.found().map(|f| {
+                    f.as_ref()
+                        .map(|c| c.models.iter().map(|m| m.id.clone()).collect::<Vec<_>>())
+                        .map_err(Clone::clone)
+                });
+                match found {
+                    Some(Ok(models)) => {
+                        let wanted = org.model.filter(|m| models.contains(m));
+                        let Some(model) = wanted.or_else(|| models.first().cloned()) else {
+                            danger(ui, &format!("Cổng AI của {name} chưa có mô hình nào cho bạn. Hãy hỏi người quản lý."));
+                            return;
+                        };
+                        match self.assistant.connect(&model) {
+                            Ok(()) => {
+                                st.message = Some((
+                                    format!("Đã đăng nhập {name}. Trợ lý AI đang dùng {model}."),
+                                    false,
+                                ));
+                                st.way = None;
+                                self.assistant.forget_found();
+                            }
+                            Err(why) => st.message = Some((why, true)),
+                        }
+                    }
+                    Some(Err(why)) => {
+                        danger(ui, &why);
+                        if primary(ui, "Đăng nhập lại") {
+                            self.pick(st, Pick::Key(Kind::Gateway));
+                        }
+                    }
+                    None => {
+                        ui.label(format!("Trang đăng nhập của {name} đã mở trong trình duyệt. Đăng nhập bằng tài khoản của bạn ở đó."));
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(muted("VietWord đang chờ trình duyệt…"));
+                        });
+                        ui.horizontal(|ui| {
+                            let url = self.assistant.sign_in_url().map(str::to_owned);
+                            if let Some(url) = url
+                                && ui.button("Mở lại trang").on_hover_text(&url).clicked()
+                            {
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                            }
+                            if ui.button("Hủy").clicked() {
+                                self.assistant.forget_found();
+                                st.way = None;
+                            }
+                        });
+                    }
+                }
+                ui.label(muted(format!(
+                    "Khóa của Claude, OpenAI nằm trên cổng của {name}, không nằm trên máy bạn. VietWord chỉ giữ phiên đăng nhập, trong kho khóa của hệ điều hành."
+                )));
+            });
+    }
+
+    /// One button per family of models, to use it at once; every model under "Mô hình khác".
+    fn family_buttons(&mut self, ui: &mut Ui, st: &mut Settings) {
+        let picks: Vec<(String, String)> = match self.assistant.found() {
+            Some(Ok(checked)) => vs_ai_client::featured(&checked.models)
+                .into_iter()
+                .map(|(family, model)| (family.label().to_owned(), model.id.clone()))
+                .collect(),
+            _ => return,
+        };
+        ui.label(bold("Đã kết nối tài khoản. Chọn mô hình để dùng ngay:").color(theme::SAVED_FG));
+        let mut chosen = None;
+        ui.horizontal_wrapped(|ui| {
+            for (family, model) in &picks {
+                let button =
+                    egui::Button::new(bold(format!("Dùng {family}")).color(egui::Color32::WHITE))
+                        .fill(theme::PRIMARY)
+                        .corner_radius(8);
+                if ui.add(button).on_hover_text(model).clicked() {
+                    chosen = Some((family.clone(), model.clone()));
+                }
+            }
+        });
+        if let Some((family, model)) = chosen {
+            match self.assistant.connect(&model) {
+                Ok(()) => {
+                    st.message = Some((format!("Trợ lý AI đang dùng {family} ({model})."), false));
+                    st.way = None;
+                    self.assistant.forget_found();
+                    st.hint = self.saved_key_hint();
+                }
+                Err(why) => st.message = Some((why, true)),
+            }
+            return;
+        }
+        egui::CollapsingHeader::new(RichText::new("Mô hình khác").size(13.0))
+            .id_salt("ai-gateway-more")
+            .show(ui, |ui| self.found_models(ui, st));
     }
 
     fn local_form(&mut self, ui: &mut Ui, st: &mut Settings) {
@@ -412,17 +663,17 @@ impl VietWordApp {
                             )
                         });
                     });
-                if self.test_button(ui, "Kiểm tra kết nối") {
+                if self.test_button(ui, "Kiểm tra kết nối", true) {
                     st.key.clear();
                     self.probe(st, Provider::at(Kind::Custom, &st.url));
                 }
             });
     }
 
-    fn test_button(&self, ui: &mut Ui, label: &str) -> bool {
+    fn test_button(&self, ui: &mut Ui, label: &str, ready: bool) -> bool {
         let probing = self.assistant.is_probing();
         ui.horizontal(|ui| {
-            let clicked = primary_if(ui, label, !probing);
+            let clicked = primary_if(ui, label, ready && !probing);
             if probing {
                 ui.spinner();
             }
@@ -680,13 +931,63 @@ impl VietWordApp {
         section(ui, "Thêm VietSoft vào ứng dụng AI");
         match bridge() {
             Some(bridge) => {
-                ui.label("Dán đoạn này vào phần cài đặt máy chủ MCP của ứng dụng AI:");
-                let text = setup_text(&bridge);
-                mono(ui, &text);
-                if ui.button("Sao chép đoạn cài đặt").clicked() {
-                    ui.ctx().copy_text(text);
-                    st.message = Some(("Đã sao chép.".to_owned(), false));
+                ui.label("Bấm một nút: VietWord tự thêm VietSoft vào ứng dụng AI, bạn không phải dán gì.");
+                let mut to = None;
+                ui.horizontal(|ui| {
+                    if primary(ui, "Thêm vào Claude Desktop") {
+                        to = Some(AiApp::ClaudeDesktop);
+                    }
+                    if ui.button("Thêm vào Cursor").clicked() {
+                        to = Some(AiApp::Cursor);
+                    }
+                });
+                if let Some(app) = to {
+                    let files = match app {
+                        AiApp::ClaudeDesktop => claude_desktop_here(),
+                        AiApp::Cursor => cursor_here().into_iter().collect(),
+                    };
+                    st.message = Some(if files.is_empty() {
+                        (
+                            format!(
+                                "Chưa thấy {} trên máy này. Tải tại {}, mở một lần, rồi bấm lại.",
+                                app.name(),
+                                app.download()
+                            ),
+                            true,
+                        )
+                    } else {
+                        let on = if agents.is_on() {
+                            Ok(())
+                        } else {
+                            agents.turn_on()
+                        };
+                        let added =
+                            on.and_then(|()| files.iter().try_for_each(|f| add_to_app(f, &bridge)));
+                        match added {
+                            Ok(()) => (
+                                format!(
+                                    "Đã thêm VietSoft vào {name}. Thoát hẳn {name} (cả biểu tượng ở khay hệ thống), mở lại, rồi nhờ nó, ví dụ: \"Đọc tài liệu đang mở trong VietWord và tóm tắt\". Nhớ để VietWord mở.",
+                                    name = app.name()
+                                ),
+                                false,
+                            ),
+                            Err(why) => (why, true),
+                        }
+                    });
                 }
+                egui::CollapsingHeader::new(
+                    RichText::new("Ứng dụng khác: tự dán đoạn cài đặt").size(13.0),
+                )
+                .id_salt("mcp-setup-text")
+                .show(ui, |ui| {
+                    ui.label("Dán đoạn này vào phần cài đặt máy chủ MCP của ứng dụng AI:");
+                    let text = setup_text(&bridge);
+                    mono(ui, &text);
+                    if ui.button("Sao chép đoạn cài đặt").clicked() {
+                        ui.ctx().copy_text(text);
+                        st.message = Some(("Đã sao chép.".to_owned(), false));
+                    }
+                });
             }
             None => {
                 ui.label(muted(

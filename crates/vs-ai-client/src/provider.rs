@@ -16,6 +16,8 @@ pub enum Kind {
     OpenRouter,
     /// Any address that speaks the OpenAI-compatible protocol.
     Custom,
+    /// The organization's own AI gateway, set in its policy (ADR-0005).
+    Gateway,
     Ollama,
     LmStudio,
 }
@@ -33,12 +35,13 @@ pub(crate) enum Protocol {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 7] = [
+    pub const ALL: [Kind; 8] = [
         Kind::Anthropic,
         Kind::OpenAi,
         Kind::Gemini,
         Kind::OpenRouter,
         Kind::Custom,
+        Kind::Gateway,
         Kind::Ollama,
         Kind::LmStudio,
     ];
@@ -51,6 +54,7 @@ impl Kind {
             Kind::Gemini => "gemini",
             Kind::OpenRouter => "open_router",
             Kind::Custom => "custom",
+            Kind::Gateway => "gateway",
             Kind::Ollama => "ollama",
             Kind::LmStudio => "lm_studio",
         }
@@ -67,6 +71,7 @@ impl Kind {
             Kind::Gemini => "Google Gemini",
             Kind::OpenRouter => "OpenRouter",
             Kind::Custom => "Địa chỉ tự nhập (tương thích OpenAI)",
+            Kind::Gateway => "Cổng AI của tổ chức",
             Kind::Ollama => "Ollama (trên máy)",
             Kind::LmStudio => "LM Studio (trên máy)",
         }
@@ -78,7 +83,7 @@ impl Kind {
             Kind::OpenAi => "https://api.openai.com/v1",
             Kind::Gemini => "https://generativelanguage.googleapis.com/v1beta/openai",
             Kind::OpenRouter => "https://openrouter.ai/api/v1",
-            Kind::Custom => "",
+            Kind::Custom | Kind::Gateway => "",
             Kind::Ollama => "http://localhost:11434",
             Kind::LmStudio => "http://127.0.0.1:1234/v1",
         }
@@ -104,6 +109,9 @@ impl Kind {
                 "Hoa Kỳ (và nước khác theo điều khoản của nhà cung cấp)"
             }
             Kind::OpenRouter => "Hoa Kỳ, rồi chuyển tiếp tới nơi chạy mô hình bạn chọn",
+            Kind::Gateway => {
+                "Qua cổng của tổ chức, rồi tới nhà cung cấp mô hình theo hợp đồng của tổ chức"
+            }
             Kind::Custom | Kind::Ollama | Kind::LmStudio => {
                 "Không rõ: tùy nơi đặt máy chủ bạn đã nhập"
             }
@@ -122,6 +130,9 @@ impl Kind {
             }
             Kind::OpenRouter => {
                 "Tùy nơi chạy mô hình bạn chọn; một số nơi có thể dùng dữ liệu để huấn luyện."
+            }
+            Kind::Gateway => {
+                "Theo hợp đồng của tổ chức với nhà cung cấp; hỏi người quản lý của bạn."
             }
             Kind::Custom | Kind::Ollama | Kind::LmStudio => {
                 "Không rõ: hãy hỏi người quản lý máy chủ này."
@@ -234,8 +245,49 @@ impl Kind {
             Kind::Anthropic => 200_000,
             Kind::OpenAi => 128_000,
             Kind::Gemini => 1_000_000,
-            Kind::OpenRouter | Kind::Custom => 32_000,
+            Kind::OpenRouter | Kind::Custom | Kind::Gateway => 32_000,
             Kind::Ollama | Kind::LmStudio => 4_096,
         }
+    }
+}
+
+impl Kind {
+    /// The page where the person signs in to their own account at the provider and makes a
+    /// key, or downloads the program.
+    /// Never the chat product's sign-in, which other apps may not use (ADR-0012).
+    pub fn sign_in_url(self) -> Option<&'static str> {
+        match self {
+            Kind::Anthropic => Some("https://platform.claude.com/settings/keys"),
+            Kind::OpenAi => Some("https://platform.openai.com/api-keys"),
+            Kind::Gemini => Some("https://aistudio.google.com/apikey"),
+            Kind::OpenRouter => Some("https://openrouter.ai/settings/keys"),
+            Kind::Ollama => Some("https://ollama.com/download"),
+            Kind::LmStudio => Some("https://lmstudio.ai"),
+            Kind::Custom | Kind::Gateway => None,
+        }
+    }
+
+    /// The page where the person allows this app on their account and the key comes back by
+    /// itself (OAuth PKCE): only the gateway that offers it to other apps.
+    pub fn sign_in_page(self) -> Option<&'static str> {
+        match self {
+            Kind::OpenRouter => Some("https://openrouter.ai/auth"),
+            _ => None,
+        }
+    }
+
+    /// The provider a pasted key comes from, by how its keys begin.
+    pub fn from_key(key: &str) -> Option<Kind> {
+        let key = key.trim();
+        // The longer beginnings first: every one of these also starts with `sk-`.
+        [
+            ("sk-ant-", Kind::Anthropic),
+            ("sk-or-", Kind::OpenRouter),
+            ("AIza", Kind::Gemini),
+            ("sk-", Kind::OpenAi),
+        ]
+        .into_iter()
+        .find(|(start, _)| key.starts_with(start))
+        .map(|(_, kind)| kind)
     }
 }

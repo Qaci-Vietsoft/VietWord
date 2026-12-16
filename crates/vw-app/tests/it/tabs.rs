@@ -209,6 +209,27 @@ fn a_table_of_contents_and_a_caption_are_inserted_from_the_caret() {
     assert_eq!(cap.text(), "Kết quả khảo sát");
 }
 
+// WRD-F2.2, Scenario: Con trỏ ở đầu đề mục. The caret at the start of a heading
+// puts the table of contents before that heading; mid-paragraph it still goes after.
+#[test]
+fn a_table_of_contents_goes_before_the_heading_the_caret_starts() {
+    let mut s = session(&["Lời mở đầu", "Chương 1. Tổng quan"]);
+    let mut e = Editor::new(s.doc());
+    e.move_to(s.doc(), at(&s, 1, 0), false);
+    e.set_style(&mut s, Some("Heading1")).expect("styles");
+    e.move_to(s.doc(), at(&s, 1, 0), false);
+    e.insert_toc(&mut s).expect("inserts");
+    let all = texts(&s);
+    let title = all.iter().position(|t| t == "Mục lục").expect("a title");
+    let intro = all.iter().position(|t| t == "Lời mở đầu").expect("intro");
+    let heading = s
+        .doc()
+        .paragraphs()
+        .position(|p| p.text() == "Chương 1. Tổng quan" && p.props().toc.is_none())
+        .expect("the heading");
+    assert!(intro < title && title < heading, "{all:?}");
+}
+
 // WRD-F5.6: words, characters with and without spaces, paragraphs.
 #[test]
 fn word_stats_count_words_characters_and_paragraphs() {

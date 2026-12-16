@@ -14,12 +14,12 @@ use serde_json::{Value, json};
 use vs_ai_client::{Ai, Allowed, KeyStore, Kind, Policy, Provider, Secret};
 use vw_app::app::{Setup, VietWordApp};
 use vw_app::assistant::{Assistant, Stage};
-use vw_doc::{Document, ParaProps, TextFormat};
+use vw_doc::{BorderLine, Document, Image, ImageKind, ParaProps, TextFormat, Wrap};
 use vw_mcp::stdio::{self, Door};
 use vw_mcp::{KEY_ACCOUNT, ToolCall, announced, tools};
 
 use crate::agents::Shared;
-use crate::model::{KEY, MODEL, Server, reply, slow};
+use crate::model::{CLAUDE, KEY, MODEL, Server, reply, slow};
 use crate::temp_dir;
 
 const PLAIN: &str = "Mình thấy cái app này chạy cũng ok, dữ liệu thì chưa nhiều lắm.";
@@ -30,6 +30,8 @@ struct Desk {
     dir: PathBuf,
     keys: Shared,
     policy: Policy,
+    /// The gateway for connecting in one step, at this address.
+    gateway: Option<String>,
 }
 
 impl Desk {
@@ -38,6 +40,7 @@ impl Desk {
             dir: temp_dir(),
             keys: Shared::default(),
             policy: Policy::default(),
+            gateway: None,
         }
     }
 
@@ -78,6 +81,10 @@ impl Desk {
             dir: self.dir.clone(),
             policy: self.policy.clone(),
             keys: Box::new(move || Box::new(keys.clone())),
+            gateway: self.gateway.as_ref().map(|url| {
+                let provider = Provider::at(Kind::OpenRouter, url).expect("an address");
+                (provider, format!("{url}/auth"))
+            }),
         };
         let file = file.map(Path::to_owned);
         let mut window = Harness::builder()
@@ -182,25 +189,133 @@ impl Window<'_> {
         out
     }
 
-    fn open_ai_tab(&mut self) {
-        self.click("AI");
+    /// Opens the assistant's pane from the bar on the window's right edge.
+    fn open_assistant(&mut self) {
+        self.click("Trợ lý AI");
     }
 }
 
-// platform-ai-gateway, Scenario: Chưa kết nối mô hình nào; AI-F07, Scenario: Chưa kết nối mô hình
+// platform-ai-gateway, Scenario: Chưa kết nối mô hình nào; AI-F07, Scenario: Chưa kết nối mô hình;
+// AI-F01, Scenario: Chọn nhà cung cấp từ danh sách
 #[test]
 fn the_assistant_first_asks_for_a_model_in_three_ways() {
     let mut w = Desk::new().open(None);
-    w.open_ai_tab();
-    w.click("Bảng trợ lý");
+    w.open_assistant();
     assert!(w.shows("AI đang tắt"));
-    w.click("Kết nối mô hình");
-    for way in ["Khóa API của bạn", "Mô hình trên máy", "Agent bên ngoài"] {
+    for way in [
+        "Claude (Anthropic)",
+        "Mô hình trên máy",
+        "Ứng dụng AI bạn đang dùng",
+    ] {
         assert!(w.has(way), "{way}");
     }
+    w.click("Cài đặt AI");
     // AI-F02: nobody signs in with a chat subscription here.
     let all = w.everything().to_lowercase();
     assert!(!all.contains("đăng nhập") && !all.contains("claude.ai"));
+}
+
+/// A query parameter of an address, decoded.
+fn query_param(url: &str, name: &str) -> Option<String> {
+    let query = url.split_once('?')?.1;
+    let (_, value) = query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .find(|(n, _)| *n == name)?;
+    let bytes = value.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// The person allows the app on the gateway's page; the browser opens the callback address.
+fn allow_in_browser(page: &str) {
+    use std::io::{Read, Write};
+    let callback = query_param(page, "callback_url").expect("a callback");
+    let state = query_param(page, "state").expect("a state");
+    let rest = callback
+        .strip_prefix("http://localhost:")
+        .expect("on this computer");
+    let (port, path) = rest.split_once('/').expect("a path");
+    let (port, path): (u16, String) = (port.parse().expect("a port"), path.to_owned());
+    thread::spawn(move || {
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).expect("the app listens");
+        let get = format!(
+            "GET /{path}?code=ma-cho-phep&state={state} HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        );
+        s.write_all(get.as_bytes()).expect("sent");
+        let mut page = String::new();
+        let _ = s.read_to_string(&mut page);
+    });
+}
+
+// platform-ai-gateway, Scenario: Kết nối một chạm rồi dùng Claude
+#[test]
+fn one_card_one_allow_in_the_browser_then_claude_is_ready() {
+    let server = Server::start(reply(ACADEMIC));
+    let mut desk = Desk::new();
+    desk.gateway = Some(server.url());
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Claude, ChatGPT, Gemini");
+    let page = w.app().assistant().sign_in_url().map(str::to_owned);
+    let page = page.expect("the gateway's page is open in the browser");
+    allow_in_browser(&page);
+    w.wait("Dùng Claude", |w| w.has("Dùng Claude"));
+    assert!(w.has("Dùng ChatGPT") && w.has("Dùng Gemini"));
+    assert!(!w.has("Khóa API"), "nothing to paste");
+    w.click("Dùng Claude");
+    let ready = match w.app().assistant().ai().status() {
+        vs_ai_client::Status::Ready { model, .. } => Some(model.id),
+        _ => None,
+    };
+    assert_eq!(ready.as_deref(), Some(CLAUDE));
+}
+
+// platform-ai-gateway, Scenario: Đăng nhập là dùng
+#[test]
+fn signing_in_with_the_organizations_account_is_all_it_takes() {
+    let server = Server::start(reply(ACADEMIC));
+    let mut desk = Desk::new();
+    let url = server.url();
+    desk.policy.gateway = Some(vs_ai_client::OrgGateway {
+        name: "Trường Đại học Việt Nhật".into(),
+        login_page: format!("{url}/dang-nhap"),
+        url,
+        model: Some(MODEL.into()),
+    });
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Tài khoản tổ chức");
+    let page = w.app().assistant().sign_in_url().map(str::to_owned);
+    let page = page.expect("the organization's page is open in the browser");
+    assert!(page.contains("/dang-nhap?"), "{page}");
+    allow_in_browser(&page);
+    let model = |w: &Window| match w.app().assistant().ai().status() {
+        vs_ai_client::Status::Ready { model, provider } => Some((provider.kind, model.id)),
+        _ => None,
+    };
+    w.wait("the assistant ready", |w| model(w).is_some());
+    assert_eq!(model(&w), Some((Kind::Gateway, MODEL.to_owned())));
+}
+
+// platform-ai-gateway, Scenario: Không có cổng
+#[test]
+fn without_an_organization_gateway_there_is_no_card_for_it() {
+    let mut w = Desk::new().open(None);
+    w.open_assistant();
+    assert!(w.has("Claude, ChatGPT, Gemini"));
+    assert!(!w.has("Tài khoản tổ chức"));
 }
 
 // AI-F01, Scenarios: Nhập khóa Claude; Khóa sai
@@ -209,11 +324,9 @@ fn a_key_is_tried_then_only_its_end_shows() {
     let server = Server::start(reply("ok"));
     let desk = Desk::new();
     let mut w = desk.open(None);
-    w.open_ai_tab();
+    w.open_assistant();
     w.click("Cài đặt AI");
-    w.click("Khóa API của bạn");
-    w.click("Nhà cung cấp");
-    w.click(Kind::Custom.label());
+    w.click("Máy chủ khác");
     w.type_in("Địa chỉ", &server.url());
     w.type_in("Khóa API", "sk-khoa-da-thu-hoi");
     w.click("Kiểm tra kết nối");
@@ -233,6 +346,50 @@ fn a_key_is_tried_then_only_its_end_shows() {
         let bytes = std::fs::read(f.path()).unwrap_or_default();
         assert!(!String::from_utf8_lossy(&bytes).contains(KEY));
     }
+}
+
+// AI-F01, Scenario: Nhận ra khóa
+#[test]
+fn a_key_pasted_under_another_provider_is_caught_before_it_is_sent() {
+    let mut w = Desk::new().open(None);
+    w.open_assistant();
+    w.click("Cài đặt AI");
+    w.click("OpenAI");
+    assert!(w.has("Mở trang lấy khóa OpenAI"));
+    w.type_in("Khóa API", "sk-ant-api03-khoa-cua-toi");
+    assert!(w.shows("Khóa này có vẻ là của Claude (Anthropic)"));
+    assert!(w.disabled("Bước 3. Kết nối"));
+    w.click("Chuyển sang Claude (Anthropic)");
+    assert!(w.shows("Kết nối Claude (Anthropic)"));
+    assert!(!w.shows("Khóa này có vẻ là của"));
+}
+
+// AI-F01, Scenario: Chuyển tài khoản
+#[test]
+fn a_second_account_is_one_click_away_in_the_assistant() {
+    let first = Server::start(reply("một"));
+    let second = Server::start(reply("hai"));
+    let desk = Desk::with_model(Kind::Custom, &first);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Cài đặt AI");
+    w.click("Máy chủ khác");
+    w.type_in("Địa chỉ", &second.url());
+    w.click("Kiểm tra kết nối");
+    w.wait("success", |w| w.shows("Kết nối thành công"));
+    w.click(MODEL);
+    w.click("Dùng mô hình này");
+    assert!(w.shows("Đang dùng"));
+    w.click("Đóng");
+    let host = |s: &Server| Provider::at(Kind::Custom, &s.url()).expect("an address");
+    let using = |w: &Window| w.app().assistant().ai().settings().provider.clone();
+    assert_eq!(using(&w), Some(host(&second)));
+
+    w.click(&format!("{MODEL} · chạy trên máy, không gửi đi đâu · Đổi"));
+    let back = format!("Mô hình trên máy · {MODEL} · {}", host(&first).host());
+    w.click(&back);
+    assert_eq!(using(&w), Some(host(&first)));
+    assert!(w.shows("Trợ lý AI đang dùng Mô hình trên máy"));
 }
 
 /// Every file under a folder, as text.
@@ -289,7 +446,7 @@ fn a_rewrite_goes_from_the_selection_to_the_document_and_back() {
     let server = Server::start(reply(ACADEMIC));
     let desk = Desk::with_model(Kind::Custom, &server);
     let mut w = desk.open(Some(&desk.file(&[PLAIN])));
-    w.open_ai_tab();
+    w.open_assistant();
     assert!(w.disabled("Viết lại"), "nothing is selected");
     w.key(egui::Key::A);
     w.click("Viết lại");
@@ -312,8 +469,12 @@ fn the_policy_switches_the_buttons_off_and_editing_goes_on() {
     desk.policy = Policy::off();
     let mut w = desk.open(Some(&desk.file(&[PLAIN])));
     w.key(egui::Key::A);
-    w.open_ai_tab();
-    for button in ["Bảng trợ lý", "Viết lại", "Tóm tắt bài", "Dàn ý"] {
+    w.open_assistant();
+    assert!(
+        w.shows("Tổ chức của bạn đã tắt tính năng AI"),
+        "the pane says why"
+    );
+    for button in ["Viết lại", "Tóm tắt", "Tóm tắt bài", "Dàn ý", "Tác vụ mẫu"] {
         assert!(w.disabled(button), "{button}");
     }
     w.click("Cài đặt AI");
@@ -325,15 +486,469 @@ fn the_policy_switches_the_buttons_off_and_editing_goes_on() {
     assert_eq!(w.texts(), ["Đã sửa"]);
 }
 
+// AI-F07 "bảng trợ lý bên phải": the pane opens beside the page from the bar on the right edge
+// or with Ctrl+Alt+I, so one works and talks to the assistant at once; what was asked earlier
+// stays in sight, Enter sends, and a new conversation starts clean.
+#[test]
+fn the_assistant_sits_beside_the_page_and_keeps_the_conversation() {
+    let server = Server::start(reply(ACADEMIC));
+    let desk = Desk::with_model(Kind::Custom, &server);
+    let mut w = desk.open(Some(&desk.file(&[PLAIN])));
+    let pane = egui::Modifiers::COMMAND | egui::Modifiers::ALT;
+    w.0.key_press_modifiers(pane, egui::Key::I);
+    w.0.run_ok();
+    assert!(w.has("Gửi yêu cầu"), "Ctrl+Alt+I opens the pane");
+    let send = w.0.get_by_label("Gửi yêu cầu").rect();
+    let write = w.0.get_by_label("Viết lại").rect();
+    let width = w.0.ctx.content_rect().width();
+    assert!(
+        send.left() > width / 2.0 && write.left() > width / 2.0,
+        "on the right"
+    );
+
+    w.key(egui::Key::A);
+    w.click("Viết lại");
+    w.click("Học thuật");
+    w.wait("the proposal", |w| w.has("Chấp nhận"));
+    let first = w.app().assistant().card().expect("a card").title.clone();
+    w.click("Chấp nhận");
+    assert_eq!(w.texts(), [ACADEMIC]);
+    w.0.event(egui::Event::Text(" Hết.".into()));
+    w.0.run_ok();
+    assert!(
+        w.texts()[0].ends_with("Hết."),
+        "the page still takes the keys: {:?}",
+        w.texts()
+    );
+
+    let question = "Gợi ý một tiêu đề cho đoạn này";
+    w.type_in("Yêu cầu cho trợ lý", question);
+    w.0.key_press(egui::Key::Enter);
+    w.0.run_ok();
+    w.wait("the answer", |_| server.sent().len() == 2);
+    assert!(server.sent()[1].contains(question));
+    assert!(w.shows(question), "what was asked is in the conversation");
+    assert!(w.shows(&first), "the earlier turn stays in sight");
+
+    w.click("Cuộc trò chuyện mới");
+    assert!(!w.shows(&first) && !w.shows(question));
+    w.0.key_press_modifiers(pane, egui::Key::I);
+    w.0.run_ok();
+    assert!(!w.has("Gửi yêu cầu"), "Ctrl+Alt+I closes it again");
+}
+
+/// The addresses the window asked the system to open in the last frame.
+fn opened(w: &Window<'_>) -> Vec<String> {
+    w.0.output()
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            egui::OutputCommand::OpenUrl(u) => Some(u.url.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+// WRD-F7.5, Scenario: Chữ hiển thị khác địa chỉ thật. With the caret on a link, a bubble shows
+// the real address and opens, changes or removes the link, as one expects after inserting it.
+#[test]
+fn a_link_under_the_caret_shows_its_address_and_opens_from_a_bubble() {
+    let desk = Desk::new();
+    let mut w = desk.open(Some(&desk.file(&["fpt.edu.vn"])));
+    let real = "https://daotao.fpt.edu.vn/lich-thi";
+    w.key(egui::Key::A);
+    w.key(egui::Key::K);
+    w.type_in("Địa chỉ", real);
+    w.click("Đồng ý");
+    w.0.key_press(egui::Key::ArrowLeft);
+    w.0.run_ok();
+    assert!(w.shows(real), "the real address, not only the text shown");
+    w.0.get_by_label("Mở liên kết").click();
+    w.0.step();
+    assert_eq!(opened(&w), [real]);
+    w.0.run_ok();
+
+    let moved = "https://daotao.fpt.edu.vn/lich-thi-hk2";
+    w.click("Sửa liên kết");
+    w.type_in("Địa chỉ", moved);
+    w.click("Đồng ý");
+    assert_eq!(w.texts(), ["fpt.edu.vn"], "the text stays");
+    let doc = w.app().session().doc();
+    let p = doc.paragraphs().next().expect("a paragraph");
+    assert!(
+        p.spans()
+            .iter()
+            .all(|(_, f)| f.link.as_deref() == Some(moved))
+    );
+
+    w.0.key_press(egui::Key::ArrowRight);
+    w.0.run_ok();
+    w.click("Bỏ liên kết");
+    let doc = w.app().session().doc();
+    let p = doc.paragraphs().next().expect("a paragraph");
+    assert!(p.spans().iter().all(|(_, f)| f.link.is_none()));
+    assert_eq!(w.texts(), ["fpt.edu.vn"]);
+    assert!(!w.has("Mở liên kết"), "no link, no bubble");
+}
+
+// WRD-F7.5 with WRD-SEC: a link from a file that is not a web or mail address does not come in
+// as a link, so there is nothing to open; the text stays.
+#[test]
+fn a_link_that_is_not_a_web_or_mail_address_is_not_offered() {
+    let desk = Desk::new();
+    let mut doc = Document::with_seed(5);
+    let p = doc.push_paragraph("", None);
+    let link = TextFormat {
+        link: Some("file:///C:/Windows/System32/calc.exe".into()),
+        ..TextFormat::default()
+    };
+    doc.insert_text_with(p, 0, "Bảng điểm", link)
+        .expect("inserts");
+    let mut w = desk.open(Some(&desk.save(&doc)));
+    w.0.key_press(egui::Key::ArrowRight);
+    w.0.run_ok();
+    assert_eq!(w.texts(), ["Bảng điểm"]);
+    assert!(!w.shows("calc.exe") && !w.has("Mở liên kết"));
+}
+
+// VietSoft design system: the window is named "VietWord - <tên tệp>", with a dot while changes
+// are not saved, and the VietWord logo heads the row of tabs.
+#[test]
+fn the_window_is_named_after_its_file_and_shows_the_logo() {
+    let desk = Desk::new();
+    let mut w = desk.open(Some(&desk.file(&[PLAIN])));
+    assert!(w.has("VietWord"), "the logo, named for screen readers");
+    w.0.event(egui::Event::Text("A".into()));
+    let mut titles = Vec::new();
+    for _ in 0..4 {
+        w.0.step();
+        for out in w.0.output().viewport_output.values() {
+            for c in &out.commands {
+                if let egui::ViewportCommand::Title(t) = c {
+                    titles.push(t.clone());
+                }
+            }
+        }
+    }
+    assert_eq!(
+        titles.last().map(String::as_str),
+        Some("VietWord - Báo cáo •")
+    );
+}
+
+const LONG: &str = "Hệ thống quản lý thư viện gồm ba phần: máy chủ dữ liệu, ứng dụng cho thủ thư và \
+trang web tra cứu cho sinh viên. Mỗi phần chạy trên một máy riêng và trao đổi qua mạng nội bộ \
+của trường, nên khi một máy hỏng thì hai phần kia vẫn chạy.";
+
+/// A real picture, 80×40 pixels: blue on the left half, orange on the right.
+fn png_80x40() -> Vec<u8> {
+    let img = image::RgbaImage::from_fn(80, 40, |x, _| {
+        if x < 40 {
+            image::Rgba([35, 84, 206, 255])
+        } else {
+            image::Rgba([255, 140, 0, 255])
+        }
+    });
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png)
+        .expect("encodes");
+    out.into_inner()
+}
+
+/// A file with a heading line, a picture shown 120×60 pt and a long paragraph after it.
+fn with_picture(desk: &Desk) -> PathBuf {
+    let mut doc = Document::with_seed(4);
+    doc.push_paragraph("Sơ đồ khối:", None);
+    let pic = doc.push_paragraph("", None);
+    let image = Image::new(Arc::from(png_80x40()), ImageKind::Png, 120.0, 60.0);
+    doc.set_image(pic, Some(image)).expect("sets");
+    doc.push_paragraph(LONG, None);
+    desk.save(&doc)
+}
+
+fn picture_of(w: &Window<'_>) -> Image {
+    let doc = w.app().session().doc();
+    doc.paragraphs()
+        .find_map(|p| p.image().cloned())
+        .expect("a picture")
+}
+
+/// Where the picture is painted on screen.
+fn picture_on_screen(w: &Window<'_>) -> egui::Rect {
+    fn meshes(shape: &egui::Shape, out: &mut Vec<egui::Rect>) {
+        match shape {
+            egui::Shape::Mesh(m) if m.texture_id != egui::TextureId::default() => {
+                out.push(m.calc_bounds());
+            }
+            egui::Shape::Vec(all) => all.iter().for_each(|s| meshes(s, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for s in &w.0.output().shapes {
+        meshes(&s.shape, &mut out);
+    }
+    out.into_iter().next().expect("a picture on screen")
+}
+
+/// Where the painted text that starts with `start` ends on the right.
+fn text_right_edge(w: &Window<'_>, start: &str) -> f32 {
+    fn texts(shape: &egui::Shape, start: &str, out: &mut Vec<f32>) {
+        match shape {
+            egui::Shape::Text(t) if t.galley.text().starts_with(start) => {
+                out.push(t.pos.x + t.galley.rect.max.x);
+            }
+            egui::Shape::Vec(all) => all.iter().for_each(|s| texts(s, start, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for s in &w.0.output().shapes {
+        texts(&s.shape, start, &mut out);
+    }
+    out.into_iter()
+        .reduce(f32::max)
+        .expect("the text on screen")
+}
+
+fn press_at(w: &mut Window<'_>, at: egui::Pos2, pressed: bool) {
+    w.0.event(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    });
+}
+
+fn click_at(w: &mut Window<'_>, at: egui::Pos2) {
+    w.0.event(egui::Event::PointerMoved(at));
+    w.0.step();
+    press_at(w, at, true);
+    w.0.step();
+    press_at(w, at, false);
+    w.0.run_ok();
+}
+
+fn drag(w: &mut Window<'_>, from: egui::Pos2, to: egui::Pos2) {
+    w.0.event(egui::Event::PointerMoved(from));
+    w.0.step();
+    press_at(w, from, true);
+    w.0.step();
+    for k in 1..=6 {
+        w.0.event(egui::Event::PointerMoved(
+            from + (to - from) * (k as f32 / 6.0),
+        ));
+        w.0.step();
+    }
+    press_at(w, to, false);
+    w.0.run_ok();
+}
+
+// WRD-F3.2: a click on a picture picks it and opens its own tab; dragging a corner handle makes
+// it bigger with the same shape, a side handle stretches it; each drag is one undo step; Delete
+// takes the picked picture away.
+#[test]
+fn a_picture_is_picked_with_a_click_and_resized_from_its_handles() {
+    let desk = Desk::new();
+    let mut w = desk.open(Some(&with_picture(&desk)));
+    assert!(!w.has("Định dạng ảnh"), "no picture picked yet");
+    let shown = picture_on_screen(&w);
+    click_at(&mut w, shown.center());
+    assert!(w.has("Định dạng ảnh"), "the picture's own tab");
+
+    let before = picture_of(&w);
+    drag(
+        &mut w,
+        shown.right_bottom(),
+        shown.right_bottom() + egui::vec2(60.0, 60.0),
+    );
+    let bigger = picture_of(&w);
+    assert!(bigger.width_pt > before.width_pt, "{bigger:?}");
+    let shape = |i: &Image| i.width_pt / i.height_pt;
+    assert!(
+        (shape(&bigger) - shape(&before)).abs() < 0.02,
+        "the same shape"
+    );
+    w.key(egui::Key::Z);
+    assert_eq!(picture_of(&w).width_pt, before.width_pt, "one undo step");
+
+    let shown = picture_on_screen(&w);
+    let side = egui::pos2(shown.right(), shown.center().y);
+    drag(&mut w, side, side + egui::vec2(50.0, 0.0));
+    let wider = picture_of(&w);
+    assert!(wider.width_pt > before.width_pt && wider.height_pt == before.height_pt);
+
+    w.0.key_press(egui::Key::Delete);
+    w.0.run_ok();
+    let doc = w.app().session().doc();
+    assert!(doc.paragraphs().all(|p| p.image().is_none()), "gone");
+}
+
+// WRD-F3.2, Scenario: Ảnh bao chữ vuông, with "cắt, xoay … văn bản thay thế": from the picture's
+// tab it is turned, described, cropped and set to square wrapping; dragged to the right, the text
+// after it runs on its left.
+#[test]
+fn a_picture_is_turned_described_cropped_and_dragged_right_with_text_on_its_left() {
+    let desk = Desk::new();
+    let mut w = desk.open(Some(&with_picture(&desk)));
+    let shown = picture_on_screen(&w);
+    click_at(&mut w, shown.center());
+    w.click("Định dạng ảnh");
+
+    w.click("Xoay phải 90°");
+    assert_eq!(picture_of(&w).rotation, 90);
+    w.click("Xoay trái 90°");
+    w.click("Lật ngang");
+    let p = picture_of(&w);
+    assert_eq!((p.rotation, p.flip_h), (0, true));
+
+    w.click("Văn bản thay thế");
+    w.type_in("Mô tả ảnh", "Sơ đồ khối của hệ thống");
+    w.click("Đồng ý");
+    assert_eq!(picture_of(&w).alt, "Sơ đồ khối của hệ thống");
+
+    let before = picture_of(&w);
+    w.click("Cắt ảnh");
+    let shown = picture_on_screen(&w);
+    let side = egui::pos2(shown.right(), shown.center().y);
+    drag(&mut w, side, side - egui::vec2(shown.width() / 4.0, 0.0));
+    w.0.key_press(egui::Key::Enter);
+    w.0.run_ok();
+    let cut = picture_of(&w);
+    // The picture was flipped, so the right side on screen is the left side of the source
+    // image, which is what the crop (kept in source terms, as in the file) records.
+    assert!(cut.crop[0] > 0.1 && cut.crop[2] == 0.0, "{:?}", cut.crop);
+    assert!(cut.width_pt < before.width_pt && cut.height_pt == before.height_pt);
+
+    w.click("Bao chữ");
+    w.click("Vuông");
+    assert_eq!(picture_of(&w).wrap, Wrap::Square);
+    let shown = picture_on_screen(&w);
+    drag(
+        &mut w,
+        shown.center(),
+        shown.center() + egui::vec2(300.0, 0.0),
+    );
+    let moved = picture_of(&w);
+    assert!(moved.offset[0] > 100.0, "{:?}", moved.offset);
+    let shown = picture_on_screen(&w);
+    let right = text_right_edge(&w, "Hệ thống quản lý");
+    assert!(
+        right <= shown.left() + 1.0,
+        "text {right} runs left of the picture at {shown}"
+    );
+}
+
+/// Every shape painted in the last frame, in paint order, with groups opened up.
+fn flat(w: &Window<'_>) -> Vec<egui::Shape> {
+    fn walk(s: &egui::Shape, out: &mut Vec<egui::Shape>) {
+        match s {
+            egui::Shape::Vec(all) => all.iter().for_each(|s| walk(s, out)),
+            s => out.push(s.clone()),
+        }
+    }
+    let mut out = Vec::new();
+    for c in &w.0.output().shapes {
+        walk(&c.shape, &mut out);
+    }
+    out
+}
+
+fn rgb(c: [u8; 3]) -> egui::Color32 {
+    egui::Color32::from_rgb(c[0], c[1], c[2])
+}
+
+// WRD-F4.4, Scenario: Watermark "BẢN NHÁP" ("mọi trang có chữ BẢN NHÁP mờ, đủ dấu, nằm sau nội
+// dung"): from the Design tab, each page in view takes the page colour and a faint diagonal
+// "BẢN NHÁP" painted before its text; the double page border and a theme come from the same tab.
+#[test]
+fn the_design_tab_puts_a_draft_watermark_behind_the_text_of_every_page() {
+    let desk = Desk::new();
+    let texts: Vec<&str> = std::iter::repeat_n(LONG, 24).collect();
+    let mut w = desk.open(Some(&desk.file(&texts)));
+    w.click("Thiết kế");
+    w.click("Màu trang");
+    w.click("Vàng nhạt");
+    w.click("Hình mờ");
+    w.click("BẢN NHÁP");
+
+    let design = w.app().session().doc().settings().design.clone();
+    let paper = rgb(design.page_color.expect("a page colour"));
+    let shapes = flat(&w);
+    let pages: Vec<egui::Rect> = shapes
+        .iter()
+        .filter_map(|s| match s {
+            egui::Shape::Rect(r) if r.fill == paper && r.rect.height() > r.rect.width() => {
+                Some(r.rect)
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(!pages.is_empty(), "pages in the page colour");
+    let marks: Vec<(usize, &egui::epaint::TextShape)> = shapes
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| match s {
+            egui::Shape::Text(t) if t.galley.text() == "BẢN NHÁP" => Some((i, t)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(marks.len(), pages.len(), "one on each page in view");
+    let text = shapes
+        .iter()
+        .position(|s| matches!(s, egui::Shape::Text(t) if t.galley.text().starts_with("Hệ thống")))
+        .expect("the text");
+    for (i, t) in &marks {
+        assert!(*i < text, "behind the text");
+        assert!(t.angle < 0.0, "diagonal, rising to the right");
+        let at = t.visual_bounding_rect().center();
+        assert!(pages.iter().any(|p| p.contains(at)), "on a page");
+        let faint = t.opacity_factor < 1.0
+            || t.galley
+                .job
+                .sections
+                .iter()
+                .all(|s| s.format.color.a() < 255);
+        assert!(faint, "faint");
+    }
+
+    w.click("Viền trang");
+    w.click("Viền đôi");
+    let border = w
+        .app()
+        .session()
+        .doc()
+        .settings()
+        .design
+        .border
+        .expect("a border");
+    assert_eq!(border.line, BorderLine::Double);
+    let ink = rgb(border.color);
+    let lines = flat(&w)
+        .iter()
+        .filter(
+            |s| matches!(s, egui::Shape::Rect(r) if r.stroke.color == ink && r.stroke.width > 0.0),
+        )
+        .count();
+    assert!(lines >= 2 * pages.len(), "two lines round each page");
+
+    w.click("Chủ đề");
+    w.click("Hiện đại");
+    let base = w.app().session().doc().settings().base.clone();
+    assert_eq!(base.font.as_deref(), Some("Arial"));
+    assert!(base.heading_color.is_some(), "{base:?}");
+}
+
 // platform-ai-gateway, Scenario: Chỉ cho mô hình trên máy
 #[test]
 fn a_provider_the_organization_does_not_allow_is_not_offered() {
     let mut desk = Desk::new();
     desk.policy.allowed = Allowed::LocalOnly;
     let mut w = desk.open(None);
-    w.open_ai_tab();
+    w.open_assistant();
     w.click("Cài đặt AI");
-    w.click("Khóa API của bạn");
+    w.click("Claude (Anthropic)");
     assert!(w.shows("Tổ chức của bạn chỉ cho dùng mô hình trên máy"));
     assert!(!w.has("Khóa API"));
 }
@@ -344,7 +959,7 @@ fn the_first_send_names_the_provider_and_shows_the_size() {
     let server = Server::start(reply("- Ý chính"));
     let desk = Desk::with_model(Kind::OpenAi, &server);
     let mut w = desk.open(Some(&desk.file(&["SĐT 0987 654 321", PLAIN])));
-    w.open_ai_tab();
+    w.open_assistant();
     w.click("Tóm tắt bài");
     w.click("Cả tài liệu");
     for part in [
@@ -389,7 +1004,7 @@ fn hidden_text_is_warned_about_and_found() {
     doc.insert_text_with(hidden, 0, order, white)
         .expect("inserts");
     let mut w = desk.open(Some(&desk.save(&doc)));
-    w.open_ai_tab();
+    w.open_assistant();
     w.click("Tóm tắt bài");
     w.click("Cả tài liệu");
     w.wait("the summary", |w| w.has("Chèn vào tài liệu"));
@@ -406,7 +1021,7 @@ fn the_page_takes_keys_while_an_answer_comes() {
     let desk = Desk::with_model(Kind::Custom, &server);
     let mut w = desk.open(Some(&desk.file(&[PLAIN])));
     w.key(egui::Key::A);
-    w.open_ai_tab();
+    w.open_assistant();
     w.click("Tóm tắt");
     w.wait("the start", |w| w.shows("Ý một"));
     assert!(w.has("Dừng"));
@@ -426,7 +1041,7 @@ fn a_pack_task_is_read_and_changed_before_it_is_sent() {
     let mut w = desk.open(Some(&desk.file(&[PLAIN])));
     let pack = vs_task_pack::Pack::sample().expect("our pack");
     let task = &pack.tasks[0];
-    w.open_ai_tab();
+    w.open_assistant();
     w.click("Tác vụ mẫu");
     w.click(&task.name);
     assert!(w.shows(task.prompt.trim()));
@@ -476,7 +1091,7 @@ fn call_and(
 
 /// The person opens the gate and lets the agent into the document.
 fn let_in(w: &mut Window<'_>, desk: &Desk) {
-    w.open_ai_tab();
+    w.open_assistant();
     w.click("Cổng: tắt");
     w.click("Cho phép AI điều khiển VietSoft");
     w.click("Đóng");
@@ -491,7 +1106,7 @@ fn let_in(w: &mut Window<'_>, desk: &Desk) {
 fn an_agent_waits_for_the_person_to_allow_it() {
     let desk = Desk::new();
     let mut w = desk.open(Some(&desk.file(&[PLAIN])));
-    w.open_ai_tab();
+    w.open_assistant();
     w.click("Cổng: tắt");
     w.click("Cho phép AI điều khiển VietSoft");
     assert!(announced(&desk.dir).is_some());
@@ -617,7 +1232,7 @@ fn the_ai_log_is_read_and_cleared() {
     let server = Server::start(reply("- Ý chính"));
     let desk = Desk::with_model(Kind::Custom, &server);
     let mut w = desk.open(Some(&desk.file(&[PLAIN])));
-    w.open_ai_tab();
+    w.open_assistant();
     w.click("Tóm tắt bài");
     w.click("Cả tài liệu");
     w.wait("the summary", |w| w.has("Chèn vào tài liệu"));
@@ -691,7 +1306,7 @@ fn every_tab_and_dialog_names_its_controls() {
         "Tham chiếu",
         "Xem lại",
         "Xem",
-        "AI",
+        "Trợ lý AI",
     ] {
         w.click(tab);
     }

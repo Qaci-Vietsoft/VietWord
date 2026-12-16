@@ -8,7 +8,8 @@ use std::io::Read;
 use std::sync::Arc;
 
 use vw_doc::{
-    Align, Block, BlockId, Document, Image, ImageKind, NumberPlace, Revision, RevisionKind,
+    Align, Base, Block, BlockId, BorderLine, Design, Document, Image, ImageKind, NumberPlace,
+    PageBorder, Revision, RevisionKind, Watermark,
 };
 use vw_docx::WriteOptions;
 
@@ -107,12 +108,7 @@ const PNG_40X20: &[u8] = &[
 fn images_are_saved_as_media_and_come_back_the_same() {
     let mut doc = Document::with_seed(5);
     let pic = doc.push_paragraph("", None);
-    let image = Image {
-        data: Arc::from(PNG_40X20),
-        kind: ImageKind::Png,
-        width_pt: 150.0,
-        height_pt: 75.0,
-    };
+    let image = Image::new(Arc::from(PNG_40X20), ImageKind::Png, 150.0, 75.0);
     doc.set_image(pic, Some(image.clone())).expect("sets");
 
     let bytes = vw_docx::write(&doc).expect("writes");
@@ -123,6 +119,80 @@ fn images_are_saved_as_media_and_come_back_the_same() {
     assert_eq!(got.kind, ImageKind::Png);
     assert_eq!(&got.data[..], PNG_40X20);
     assert_eq!((got.width_pt, got.height_pt), (150.0, 75.0));
+}
+
+// WRD-F3.2: what was done to a picture (crop, turn, flips, description, wrapping, place) is
+// written where Word reads it and comes back the same.
+#[test]
+fn a_cropped_turned_described_floating_picture_comes_back_the_same() {
+    let mut doc = Document::with_seed(5);
+    let anchor = doc.push_paragraph("Hệ thống gồm ba phần, mỗi phần một máy chủ.", None);
+    let mut image = Image::new(Arc::from(PNG_40X20), ImageKind::Png, 120.0, 90.0);
+    image.crop = [0.1, 0.05, 0.2, 0.0];
+    image.rotation = 90;
+    image.flip_h = true;
+    image.alt = "Sơ đồ khối của hệ thống".into();
+    image.wrap = vw_doc::Wrap::Square;
+    image.offset = [250.0, 12.0];
+    doc.set_image(anchor, Some(image.clone())).expect("sets");
+
+    let bytes = vw_docx::write(&doc).expect("writes");
+    let xml = part(&bytes, "word/document.xml").expect("the body");
+    for piece in [
+        "<wp:anchor",
+        "<wp:wrapSquare",
+        r#"<a:srcRect l="10000" t="5000" r="20000""#,
+        r#"rot="5400000""#,
+        r#"flipH="1""#,
+        r#"descr="Sơ đồ khối của hệ thống""#,
+    ] {
+        assert!(xml.contains(piece), "{piece}");
+    }
+    let back = reopen(&doc);
+    let got = back
+        .paragraph(anchor)
+        .expect("known")
+        .image()
+        .expect("has it");
+    assert_eq!(got.wrap, image.wrap);
+    assert_eq!((got.rotation, got.flip_h, got.flip_v), (90, true, false));
+    assert_eq!(got.alt, image.alt);
+    for k in 0..4 {
+        assert!(
+            (got.crop[k] - image.crop[k]).abs() < 0.001,
+            "{:?}",
+            got.crop
+        );
+    }
+    for k in 0..2 {
+        assert!(
+            (got.offset[k] - image.offset[k]).abs() < 0.1,
+            "{:?}",
+            got.offset
+        );
+    }
+    assert!((got.width_pt - 120.0).abs() < 0.1 && (got.height_pt - 90.0).abs() < 0.1);
+    assert_eq!(
+        back.paragraph(anchor).expect("known").text(),
+        doc.paragraph(anchor).expect("known").text()
+    );
+
+    // Each way of wrapping is written as Word names it, and read back.
+    for wrap in vw_doc::Wrap::ALL {
+        let mut d = Document::with_seed(9);
+        let p = d.push_paragraph("Chữ", None);
+        let mut i = Image::new(Arc::from(PNG_40X20), ImageKind::Png, 30.0, 15.0);
+        i.wrap = wrap;
+        d.set_image(p, Some(i)).expect("sets");
+        let back = reopen(&d);
+        let got = back
+            .paragraph(p)
+            .expect("known")
+            .image()
+            .expect("has it")
+            .wrap;
+        assert_eq!(got, wrap);
+    }
 }
 
 // ---- WRD-F7.5 Liên kết; WRD-F6.1 Theo dõi thay đổi; WRD-F6.2 Bình luận; WRD-F7.1 Chú thích
@@ -324,4 +394,112 @@ fn a_link_and_a_deletion_written_by_word_are_read() {
             "Thầy Minh"
         )]
     );
+}
+
+// ---- WRD-F4.4 Thiết kế trang
+
+// WRD-F4.4, Scenario: Watermark "BẢN NHÁP" ("mọi trang có chữ BẢN NHÁP mờ, đủ dấu, nằm sau nội
+// dung"): the watermark is in every header Word shows, the first page's too when it differs,
+// behind the text; with the page colour, the border and the theme it comes back the same.
+#[test]
+fn a_watermark_page_colour_border_and_theme_come_back_the_same() {
+    let mut doc = Document::with_seed(5);
+    doc.push_paragraph("Báo cáo thực tập", Some("Heading1"));
+    doc.push_paragraph("Nội dung chính", None);
+    let mut s = doc.settings().clone();
+    s.footer = "Lưu hành nội bộ".into();
+    s.numbers = NumberPlace::Footer;
+    s.number_first_page = false;
+    s.design = Design {
+        watermark: Some(Watermark {
+            text: "BẢN NHÁP".into(),
+            diagonal: true,
+            color: [0xC0, 0xC0, 0xC0],
+        }),
+        page_color: Some([0xFF, 0xF2, 0xCC]),
+        border: Some(PageBorder {
+            line: BorderLine::Double,
+            color: [0x1F, 0x38, 0x64],
+            width_pt: 1.5,
+        }),
+    };
+    s.base = Base {
+        font: Some("Arial".into()),
+        size_pt: Some(12.0),
+        heading_color: Some([0x2F, 0x54, 0x96]),
+    };
+    doc.set_settings(s.clone());
+
+    let bytes = vw_docx::write(&doc).expect("writes");
+    let document = part(&bytes, "word/document.xml").expect("the body");
+    let refs = document.matches("<w:headerReference").count();
+    assert_eq!(refs, 2, "the usual header and the first page's: {document}");
+    for name in ["word/header1.xml", "word/header2.xml"] {
+        let h = part(&bytes, name).unwrap_or_else(|| panic!("{name}"));
+        assert!(h.contains(r#"string="BẢN NHÁP""#), "{name}: {h}");
+        assert!(h.contains("z-index:-"), "behind the text: {h}");
+    }
+    assert!(document.contains(r#"<w:background w:color="FFF2CC"/>"#));
+    assert!(document.contains("<w:pgBorders"));
+    let settings = part(&bytes, "word/settings.xml").expect("settings");
+    assert!(
+        settings.contains("<w:displayBackgroundShape/>"),
+        "{settings}"
+    );
+
+    let back = vw_docx::read(&bytes).expect("reads").doc;
+    let got = back.settings();
+    assert_eq!(got.design, s.design);
+    assert_eq!(got.base, s.base);
+    assert_eq!(got.header, "", "the watermark is not header text");
+    assert_eq!(got.footer, s.footer);
+
+    // A level watermark and no border stay so.
+    let mut level = s.clone();
+    level.design.watermark = Some(Watermark {
+        text: "MẬT".into(),
+        diagonal: false,
+        color: [0xFF, 0x00, 0x00],
+    });
+    level.design.border = None;
+    doc.set_settings(level.clone());
+    assert_eq!(reopen(&doc).settings().design, level.design);
+}
+
+// WRD-F4.4: a watermark, page border and page colour as Word writes them (a VML text path in the
+// header, the shape type first) are read.
+#[test]
+fn a_watermark_and_page_border_made_in_word_are_read() {
+    const VML: &str = r#"xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w10="urn:schemas-microsoft-com:office:word""#;
+    let header = format!(
+        r##"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" {VML}><w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr><w:r><w:rPr><w:noProof/></w:rPr><w:pict><v:shapetype id="_x0000_t136" coordsize="21600,21600" o:spt="136" adj="10800" path="m@7,l@8,m@5,21600l@6,21600e"><v:path textpathok="t" o:connecttype="custom"/><v:textpath on="t" fitshape="t"/><o:lock v:ext="edit" text="t" shapetype="t"/></v:shapetype><v:shape id="PowerPlusWaterMarkObject357922611" o:spid="_x0000_s2050" type="#_x0000_t136" style="position:absolute;margin-left:0;margin-top:0;width:494.9pt;height:164.95pt;rotation:315;z-index:-251657216;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin" o:allowincell="f" fillcolor="silver" stroked="f"><v:fill opacity=".5"/><v:textpath style="font-family:&quot;Times New Roman&quot;;font-size:1pt" string="MẬT"/><w10:wrap anchorx="margin" anchory="margin"/></v:shape></w:pict></w:r></w:p></w:hdr>"##
+    );
+    let rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId8" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/></Relationships>"#;
+    let body = format!(
+        "{}{}",
+        para("00000A01", None, &["Công văn số 12"]),
+        r#"<w:sectPr><w:headerReference w:type="default" r:id="rId8"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1701" w:header="567" w:footer="567" w:gutter="0"/><w:pgBorders w:offsetFrom="page"><w:top w:val="double" w:sz="4" w:space="24" w:color="auto"/><w:left w:val="double" w:sz="4" w:space="24" w:color="auto"/><w:bottom w:val="double" w:sz="4" w:space="24" w:color="auto"/><w:right w:val="double" w:sz="4" w:space="24" w:color="auto"/></w:pgBorders></w:sectPr>"#
+    );
+    let bytes = docx_with(
+        &body,
+        &[
+            ("word/_rels/document.xml.rels", rels),
+            ("word/header1.xml", &header),
+        ],
+    );
+    let doc = vw_docx::read(&bytes).expect("reads").doc;
+    let d = &doc.settings().design;
+    let w = d.watermark.as_ref().expect("the watermark");
+    assert_eq!(
+        (w.text.as_str(), w.diagonal, w.color),
+        ("MẬT", true, [0xC0, 0xC0, 0xC0])
+    );
+    let b = d.border.expect("the page border");
+    assert_eq!(
+        (b.line, b.color, b.width_pt),
+        (BorderLine::Double, [0, 0, 0], 0.5)
+    );
+    assert_eq!(doc.settings().header, "");
 }

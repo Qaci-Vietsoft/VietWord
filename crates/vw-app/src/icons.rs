@@ -698,3 +698,40 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32, accent: Color3
         }
     }
 }
+
+/// The VietWord logo from the VietSoft design system (assets/brand/VietWord.svg), drawn on its
+/// 64×64 grid: a blue tile, a white page with a folded corner and two lines, and a pen.
+pub fn paint_logo(p: &Painter, rect: Rect) {
+    let k = rect.width().min(rect.height()) / 64.0;
+    let at = |x: f32, y: f32| pos2(rect.min.x + x * k, rect.min.y + y * k);
+    let blue = theme::PRIMARY;
+    p.rect_filled(rect, 14.0 * k, blue);
+    // Rounded corners as short arcs around their centres.
+    let arc = |out: &mut Vec<Pos2>, cx: f32, cy: f32, r: f32, from: f32, to: f32| {
+        for i in 0..=6 {
+            let t = (from + (to - from) * i as f32 / 6.0).to_radians();
+            out.push(at(cx + r * t.cos(), cy + r * t.sin()));
+        }
+    };
+    let mut page = vec![at(38.0, 9.0), at(48.0, 19.0), at(48.0, 54.0)];
+    arc(&mut page, 18.0, 51.0, 3.0, 90.0, 180.0);
+    arc(&mut page, 18.0, 12.0, 3.0, 180.0, 270.0);
+    p.add(Shape::convex_polygon(page, Color32::WHITE, Stroke::NONE));
+    let line = Stroke::new(3.6 * k, blue);
+    p.add(Shape::line(
+        vec![at(37.0, 9.0), at(37.0, 21.0), at(49.0, 21.0)],
+        line,
+    ));
+    p.line_segment([at(22.0, 29.0), at(39.0, 29.0)], line);
+    p.line_segment([at(22.0, 36.0), at(33.0, 36.0)], line);
+    let mut pen = vec![at(31.0, 49.0), at(33.0, 40.0), at(48.0, 24.0)];
+    arc(&mut pen, 49.5, 25.3, 2.0, 220.0, 320.0);
+    pen.push(at(55.0, 28.0));
+    arc(&mut pen, 53.7, 29.5, 2.0, 310.0, 410.0);
+    pen.push(at(39.0, 47.0));
+    p.add(Shape::convex_polygon(
+        pen,
+        Color32::from_rgb(0x9D, 0xE3, 0xFF),
+        Stroke::new(2.8 * k, blue),
+    ));
+}

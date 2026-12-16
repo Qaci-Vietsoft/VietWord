@@ -1,23 +1,25 @@
-//! What the person sees of AI: the AI tab, the assistant's pane, the pane of what agents did,
+//! What the person sees of AI: the bar of panes on the right, the assistant's pane, the pane of what agents did,
 //! and the questions only the person can answer. The work itself is in [`crate::assistant`]
 //! and [`crate::agents`]; the settings are in the `ai_settings` module.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{self, Color32, Id, Margin, RichText, Stroke, Ui, vec2};
+use eframe::egui::{self, Color32, Id, Margin, Response, RichText, Stroke, Ui, vec2};
 use serde_json::json;
-use vs_ai_client::{Status, Stop, group as thousands};
+use vs_ai_client::{Provider, Status, Stop, group as thousands};
 use vw_agent::PageFacts;
 use vw_agent::assist::{Scope, Selection, Task, Tone};
 use vw_doc::{BlockId, Document};
 use vw_engine::{LogEntry, Origin, Session};
 use vw_mcp::{Host, tools};
 
+use super::ai_accounts::{self, Pick};
 use super::ai_settings::Tab as SettingsTab;
-use super::{Action, VietWordApp, big, big_on, group, theme, tool_small};
+use super::{Action, VietWordApp, theme, tool_small};
 use crate::agents;
 use crate::assistant::{Ask, Card, Place, Stage};
+use crate::editor::Pos;
 use crate::icons::Icon;
 
 pub(super) const OFF_BY_POLICY: &str = "Tổ chức của bạn đã tắt tính năng AI";
@@ -67,10 +69,14 @@ pub(super) enum Act {
     Accept(Place),
     Discard,
     Activity,
+    NewChat,
     Review(u64, bool),
     Export,
     Labels,
     Settings(SettingsTab),
+    /// Opens the settings at a card of the list of accounts.
+    Connect(Pick),
+    UseAccount(Provider),
 }
 
 /// The panes' own state.
@@ -87,6 +93,15 @@ pub(super) struct Panes {
     focus_request: bool,
     /// A request just started: bring its card into view.
     show_card: bool,
+    /// Earlier requests of this conversation and what came of them, oldest first.
+    history: Vec<Turn>,
+}
+
+/// One earlier exchange with the assistant, as the conversation shows it.
+pub(super) struct Turn {
+    you: String,
+    ai: String,
+    note: String,
 }
 
 pub(super) fn muted(text: impl Into<String>) -> RichText {
@@ -136,6 +151,53 @@ fn boxed<R>(ui: &mut Ui, fill: Color32, add: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 /// Text to read and copy, not to change.
+/// A small button with an icon and a word, for the row of quick commands.
+fn quick(ui: &mut Ui, icon: Icon, label: &str, enabled: bool) -> Response {
+    ui.add_enabled_ui(enabled, |ui| {
+        let galley = egui::WidgetText::from(label).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Button,
+        );
+        let size = vec2(32.0 + galley.size().x + 10.0, 28.0);
+        let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+        let hot = enabled && r.hovered();
+        let bg = if hot { theme::MUTED } else { theme::CARD };
+        let p = ui.painter();
+        p.rect(
+            rect,
+            6,
+            bg,
+            Stroke::new(1.0, theme::BORDER),
+            egui::StrokeKind::Inside,
+        );
+        let fg = if enabled { theme::FG } else { theme::MUTED_FG };
+        let at = egui::Rect::from_min_size(rect.left_top() + vec2(9.0, 6.0), vec2(16.0, 16.0));
+        crate::icons::paint(p, at, icon, fg, theme::PRIMARY, bg);
+        let text_at = egui::pos2(rect.left() + 32.0, rect.center().y - galley.size().y / 2.0);
+        p.galley(text_at, galley, fg);
+        r
+    })
+    .inner
+}
+
+/// What the person asked, on the right like a message they sent.
+fn you_said(ui: &mut Ui, text: &str) {
+    ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
+        egui::Frame::new()
+            .fill(theme::PRIMARY_SOFT)
+            .corner_radius(10)
+            .inner_margin(Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.set_max_width(ui.available_width() * 0.85);
+                ui.add(egui::Label::new(RichText::new(text).color(theme::HEADING)).wrap());
+            });
+    });
+    ui.add_space(4.0);
+}
+
 fn passage(ui: &mut Ui, text: &str) {
     // Columns justify their content; a proposal reads better with a ragged edge.
     let text = RichText::new(text).size(13.5);
@@ -263,11 +325,12 @@ impl VietWordApp {
     }
 
     fn start(&mut self, title: Option<String>, task: Task, scope: Scope, request: String) {
-        let doc = self.session.doc();
         let after = match &scope {
             Scope::Selection(s) => s.last,
             _ => self.editor.sel.head.para,
         };
+        self.remember(None);
+        let doc = self.session.doc();
         self.panes.next_hidden = 0;
         self.panes.show_card = true;
         self.assistant.ask(
@@ -297,7 +360,10 @@ impl VietWordApp {
         }
         let ready = matches!(self.assistant.ai().status(), Status::Ready { .. });
         // The page keeps the keyboard, so typing goes on; the request box and dialogs take it.
-        self.focus_page = !matches!(act, Act::UseTask(..) | Act::Settings(_) | Act::Export);
+        self.focus_page = !matches!(
+            act,
+            Act::UseTask(..) | Act::Settings(_) | Act::Export | Act::NewChat
+        );
         let scoped = |app: &mut Self, task: Task, with: With| match app.scope(with) {
             Ok(scope) => app.start(None, task, scope, String::new()),
             Err(why) => app.say(ctx, why, false),
@@ -336,7 +402,12 @@ impl VietWordApp {
                 }
                 let title = self.panes.task.as_ref().map(|(name, _)| name.clone());
                 match self.scope(self.panes.with) {
-                    Ok(scope) => self.start(title, Task::Ask, scope, request),
+                    Ok(scope) => {
+                        self.start(title, Task::Ask, scope, request);
+                        // Sent, as in a chat: the box is ready for the next message.
+                        self.panes.request.clear();
+                        self.panes.task = None;
+                    }
                     Err(why) => self.say(ctx, why, false),
                 }
             }
@@ -361,9 +432,64 @@ impl VietWordApp {
             }
             Act::Send => self.assistant.send(),
             Act::Stop => self.assistant.stop(),
-            Act::Discard => self.assistant.discard(),
+            Act::Discard => {
+                self.remember(Some("Đã bỏ"));
+                self.assistant.discard();
+            }
+            Act::NewChat => {
+                // An answer still coming is stopped, as when its card is closed.
+                self.assistant.discard();
+                self.panes.history.clear();
+                self.panes.request.clear();
+                self.panes.task = None;
+                self.panes.focus_request = true;
+            }
             Act::Accept(place) => {
+                let before: Vec<BlockId> =
+                    self.session.doc().paragraphs().map(|p| p.id()).collect();
+                let replaced = match (&place, self.assistant.card().map(|c| &c.ask.scope)) {
+                    (Place::Replace, Some(Scope::Selection(sel))) => Some(sel.clone()),
+                    _ => None,
+                };
+                // What follows the selection in its last paragraph is left as it was.
+                let rest = replaced.as_ref().and_then(|sel| {
+                    let p = self.session.doc().paragraph(sel.last).ok()?;
+                    Some(p.text().len().saturating_sub(sel.end))
+                });
                 let done = self.assistant.accept(&mut self.session, place);
+                if done.is_ok() {
+                    // As after typing: the caret ends up after what was put in, nothing selected.
+                    let doc = self.session.doc();
+                    let added = doc
+                        .paragraphs()
+                        .filter(|p| !before.contains(&p.id()))
+                        .last();
+                    let caret = match (added, &replaced, rest) {
+                        (Some(p), _, _) => Some(Pos {
+                            para: p.id(),
+                            offset: p.text().len(),
+                        }),
+                        (None, Some(sel), Some(rest)) => match doc.paragraph(sel.last) {
+                            Ok(p) => Some(Pos {
+                                para: sel.last,
+                                offset: p.text().len().saturating_sub(rest),
+                            }),
+                            Err(_) => before
+                                .iter()
+                                .take_while(|id| **id != sel.last)
+                                .filter_map(|id| doc.paragraph(*id).ok())
+                                .last()
+                                .map(|p| Pos {
+                                    para: p.id(),
+                                    offset: p.text().len(),
+                                }),
+                        },
+                        _ => None,
+                    };
+                    if let Some(caret) = caret {
+                        self.editor.move_to(doc, caret, false);
+                    }
+                }
                 self.editor.fix(self.session.doc());
                 self.page.reveal_caret();
                 match done {
@@ -396,7 +522,43 @@ impl VietWordApp {
             Act::Export => self.export_log(ctx),
             Act::Labels => self.page.show_ai = !self.page.show_ai,
             Act::Settings(tab) => self.open_settings(tab),
+            Act::Connect(pick) => {
+                self.open_settings(SettingsTab::Model);
+                if let Some(mut st) = self.settings.take() {
+                    self.pick(&mut st, pick);
+                    self.settings = Some(st);
+                }
+            }
+            Act::UseAccount(provider) => match self.assistant.ai_mut().use_account(&provider) {
+                Ok(()) => {
+                    let name = Pick::of(&provider).title();
+                    self.say(ctx, format!("Trợ lý AI đang dùng {name}."), false);
+                }
+                Err(e) => self.say(ctx, e.message_vi(), true),
+            },
         }
+    }
+
+    /// Puts the current card into the conversation's history, with `note` or what its stage
+    /// says came of it.
+    fn remember(&mut self, note: Option<&str>) {
+        let Some(card) = self.assistant.card() else {
+            return;
+        };
+        let you = if card.ask.request.trim().is_empty() {
+            card.title.clone()
+        } else {
+            card.ask.request.trim().to_owned()
+        };
+        let note = match (note, &card.stage) {
+            (Some(n), _) => n.to_owned(),
+            (None, Stage::Placed) => "Đã đưa vào tài liệu".to_owned(),
+            (None, Stage::Failed(why)) => why.clone(),
+            (None, Stage::Ready) => "Chưa gửi".to_owned(),
+            (None, _) => String::new(),
+        };
+        let ai: String = card.text.chars().take(1200).collect();
+        self.panes.history.push(Turn { you, ai, note });
     }
 
     /// The panes on the right take turns: there is room for one.
@@ -424,126 +586,73 @@ impl VietWordApp {
         }
     }
 
-    // ---- ribbon
+    // ---- the bar of panes on the right edge
 
-    pub(super) fn ai_ribbon(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
-        let allowed = self.assistant.ai().status() != Status::OffByPolicy;
-        let has_sel = !self.editor.sel.is_empty();
-        let agents = self.agents.as_ref();
-        let agents_on = agents.is_some_and(crate::agents::Agents::is_on);
-        let mut out = Vec::new();
-        ui.horizontal(|ui| {
-            group(ui, "Trợ lý", |ui| {
-                ui.horizontal(|ui| {
-                    if allowed {
-                        big_on(ui, Icon::Ai, "Bảng trợ lý", self.panes.open)
-                            .on_hover_text("Mở bảng trợ lý AI ở bên phải")
-                            .clicked()
-                            .then(|| out.push(Act::Pane));
-                    } else {
-                        big(ui, Icon::Ai, "Bảng trợ lý", false)
-                            .on_disabled_hover_text(OFF_BY_POLICY);
-                    }
-                });
-            });
-            group(ui, "Chữ đang chọn", |ui| {
-                ui.horizontal(|ui| {
-                    let why = if allowed { SELECT_FIRST } else { OFF_BY_POLICY };
-                    let on = allowed && has_sel;
-                    let r = big(ui, Icon::Rewrite, "Viết lại", on).on_disabled_hover_text(why);
-                    egui::Popup::menu(&r)
-                        .id(Id::unique("ai-rewrite"))
-                        .show(|ui| {
-                            for tone in Tone::ALL {
-                                if ui.button(tone.label()).clicked() {
-                                    out.push(Act::Rewrite(tone));
-                                    ui.close();
-                                }
-                            }
-                        });
-                    let r = big(ui, Icon::Summary, "Tóm tắt", on)
-                        .on_hover_text("Tóm tắt phần đang chọn thành các ý chính")
-                        .on_disabled_hover_text(why);
-                    if on && r.clicked() {
-                        out.push(Act::Summarize(With::Selection));
-                    }
-                });
-            });
-            group(ui, "Tài liệu", |ui| {
-                ui.horizontal(|ui| {
-                    let r = big(ui, Icon::Summary, "Tóm tắt bài", allowed)
-                        .on_disabled_hover_text(OFF_BY_POLICY);
-                    egui::Popup::menu(&r).id(Id::unique("ai-sum")).show(|ui| {
-                        if ui.button("Cả tài liệu").clicked() {
-                            out.push(Act::Summarize(With::Document));
-                            ui.close();
-                        }
-                        if ui.button("Chương có con trỏ").clicked() {
-                            out.push(Act::Summarize(With::Chapter));
-                            ui.close();
-                        }
-                    });
-                    let r = big(ui, Icon::Outline, "Dàn ý", allowed)
-                        .on_hover_text("Tạo dàn ý từ một chủ đề hoặc từ nội dung có sẵn")
-                        .on_disabled_hover_text(OFF_BY_POLICY);
-                    if allowed && r.clicked() {
-                        out.push(Act::Outline);
-                    }
-                    let r = big(ui, Icon::Pack, "Tác vụ mẫu", allowed)
-                        .on_disabled_hover_text(OFF_BY_POLICY);
-                    egui::Popup::menu(&r).id(Id::unique("ai-tasks")).show(|ui| {
-                        for (p, pack) in self.assistant.packs().iter().enumerate() {
-                            ui.label(muted(&pack.name));
-                            for (t, task) in pack.tasks.iter().enumerate() {
-                                let b = ui.button(&task.name).on_hover_text(&task.description);
-                                if b.clicked() {
-                                    out.push(Act::UseTask(p, t));
-                                    ui.close();
-                                }
-                            }
-                        }
-                        ui.separator();
-                        if ui.button("Cài thêm gói…").clicked() {
-                            out.push(Act::Settings(SettingsTab::Packs));
-                            ui.close();
-                        }
-                    });
-                });
-            });
-            group(ui, "Agent bên ngoài", |ui| {
-                ui.horizontal(|ui| {
-                    big_on(ui, Icon::Agent, "Hoạt động của agent", self.panes.activity)
-                        .on_hover_text("Các lần agent đọc và sửa tài liệu này; hoàn tác cả phiên")
-                        .clicked()
-                        .then(|| out.push(Act::Activity));
-                    let label = if agents_on {
-                        "Cổng: bật"
-                    } else {
-                        "Cổng: tắt"
-                    };
-                    big(ui, Icon::Plug, label, true)
-                        .on_hover_text("Cho một ứng dụng AI có hỗ trợ MCP điều khiển VietWord")
-                        .clicked()
-                        .then(|| out.push(Act::Settings(SettingsTab::Agents)));
-                });
-            });
-            group(ui, "Thiết lập", |ui| {
-                ui.horizontal(|ui| {
-                    big_on(ui, Icon::Label, "Nhãn AI", self.page.show_ai)
-                        .on_hover_text("Hiện dấu \u{201c}do AI tạo\u{201d} bên lề trang")
-                        .clicked()
-                        .then(|| out.push(Act::Labels));
-                    big(ui, Icon::Gear, "Cài đặt AI", true)
-                        .clicked()
-                        .then(|| out.push(Act::Settings(SettingsTab::Model)));
-                });
-            });
+    /// A narrow bar on the window's right edge, one button per pane, like the side bar of a
+    /// code editor: a click opens the pane, a second click closes it.
+    pub(super) fn pane_bar(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
+        ui.add_space(6.0);
+        ui.vertical_centered(|ui| {
+            let bar = |ui: &mut Ui, icon: Icon, name: &str, tip: &str, on: bool| {
+                let (rect, r) = ui.allocate_exact_size(vec2(38.0, 38.0), egui::Sense::click());
+                let r = r.on_hover_text(tip);
+                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+                let bg = if on {
+                    theme::PRIMARY_SOFT
+                } else if r.hovered() {
+                    theme::MUTED
+                } else {
+                    theme::CARD
+                };
+                ui.painter().rect_filled(rect, 8, bg);
+                if on {
+                    let edge = egui::Rect::from_min_size(
+                        rect.left_top() + vec2(-5.0, 8.0),
+                        vec2(3.0, rect.height() - 16.0),
+                    );
+                    ui.painter().rect_filled(edge, 2, theme::PRIMARY);
+                }
+                let color = if on { theme::PRIMARY } else { theme::MUTED_FG };
+                crate::icons::paint(ui.painter(), rect.shrink(9.0), icon, color, color, bg);
+                ui.add_space(4.0);
+                r.clicked()
+            };
+            if bar(
+                ui,
+                Icon::Ai,
+                "Trợ lý AI",
+                "Trợ lý AI: viết lại, tóm tắt, hỏi đáp (Ctrl+Alt+I)",
+                self.panes.open,
+            ) {
+                acts.push(Action::Ai(Act::Pane));
+            }
+            if bar(
+                ui,
+                Icon::Agent,
+                "Hoạt động của agent",
+                "Các lần agent đọc và sửa tài liệu này; hoàn tác cả phiên",
+                self.panes.activity,
+            ) {
+                acts.push(Action::Ai(Act::Activity));
+            }
+            if bar(
+                ui,
+                Icon::Comments,
+                "Ngăn bình luận",
+                "Bình luận trong tài liệu",
+                self.show_comments,
+            ) {
+                acts.push(Action::Comments);
+            }
         });
-        acts.extend(out.into_iter().map(Action::Ai));
     }
 
     /// The quick commands on a right click.
     pub(super) fn page_menu(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
+        if self.page.picked.is_some() {
+            super::picture_menu(ui, acts);
+            ui.separator();
+        }
         let has_sel = !self.editor.sel.is_empty();
         for (label, action, on) in [
             ("Cắt", Action::Cut, has_sel),
@@ -553,6 +662,20 @@ impl VietWordApp {
             if ui.add_enabled(on, egui::Button::new(label)).clicked() {
                 acts.push(action);
                 ui.close();
+            }
+        }
+        if let Some(url) = self.editor.link_around(self.session.doc()) {
+            ui.separator();
+            for (label, action) in [
+                ("Mở liên kết", Action::OpenLink(url.clone())),
+                ("Sửa liên kết…", Action::EditLink),
+                ("Sao chép liên kết", Action::CopyLink(url)),
+                ("Bỏ liên kết", Action::RemoveLink),
+            ] {
+                if ui.button(label).clicked() {
+                    acts.push(action);
+                    ui.close();
+                }
             }
         }
         ui.separator();
@@ -580,39 +703,61 @@ impl VietWordApp {
 
     pub(super) fn assistant_pane(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
         let mut out = Vec::new();
-        pane_head(ui, "Trợ lý AI", Act::Pane, &mut out);
         let status = self.assistant.ai().status();
+        self.assistant_head(ui, &status, &mut out);
         let Status::Ready { provider, model } = status else {
             self.assistant_off(ui, &status, &mut out);
             acts.extend(out.into_iter().map(Action::Ai));
             return;
         };
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            let place = if provider.is_local() {
-                "chạy trên máy, không gửi đi đâu".to_owned()
-            } else {
-                format!("gửi tới {}", provider.host())
-            };
-            let text = format!("{} · {place}", model.id);
-            ui.add(egui::Label::new(muted(text)).truncate());
-        });
-        // What to do with the proposal stays in sight, however long the proposal is.
-        if let Some(card) = self.assistant.card() {
-            egui::Panel::bottom("assistant-foot")
-                .resizable(false)
-                .show_separator_line(false)
-                .frame(egui::Frame::new().inner_margin(Margin::symmetric(0, 8)))
-                .show(ui, |ui| card_foot(ui, card, &mut out));
-        }
+        let place = if provider.is_local() {
+            "chạy trên máy, không gửi đi đâu".to_owned()
+        } else {
+            format!("gửi tới {}", provider.host())
+        };
+        self.account_menu(ui, &provider, &format!("{} · {place}", model.id), &mut out);
+        // What to do with the proposal and the request box stay in sight at the bottom.
+        egui::Panel::bottom("assistant-foot")
+            .resizable(false)
+            .frame(egui::Frame::new().inner_margin(Margin::symmetric(0, 8)))
+            .show(ui, |ui| {
+                if let Some(card) = self.assistant.card() {
+                    card_foot(ui, card, &mut out);
+                    ui.separator();
+                }
+                self.composer(ui, &mut out);
+            });
         let show_card = std::mem::take(&mut self.panes.show_card);
         egui::ScrollArea::vertical()
             .id_salt("assistant-scroll")
             .auto_shrink(false)
+            .stick_to_bottom(true)
             .show(ui, |ui| {
-                self.composer(ui, &mut out);
-                if let Some(card) = self.assistant.card() {
+                ui.add_space(6.0);
+                if self.panes.history.is_empty() && self.assistant.card().is_none() {
+                    ui.label(muted(
+                        "Hỏi, giao việc, hoặc bôi đen một đoạn rồi chọn Viết lại, Tóm tắt. Trợ lý chỉ sửa tài liệu khi bạn bấm Chấp nhận hoặc Chèn.",
+                    ));
+                }
+                for turn in &self.panes.history {
+                    you_said(ui, &turn.you);
+                    boxed(ui, theme::CARD, |ui| {
+                        if !turn.ai.is_empty() {
+                            passage(ui, &turn.ai);
+                        }
+                        if !turn.note.is_empty() {
+                            ui.label(muted(&turn.note));
+                        }
+                    });
                     ui.add_space(6.0);
+                }
+                if let Some(card) = self.assistant.card() {
+                    let you = if card.ask.request.trim().is_empty() {
+                        card.title.as_str()
+                    } else {
+                        card.ask.request.trim()
+                    };
+                    you_said(ui, you);
                     let outgoing = self.assistant.outgoing();
                     let hidden = self.panes.next_hidden;
                     let view = ui.scope(|ui| {
@@ -633,6 +778,111 @@ impl VietWordApp {
         acts.extend(out.into_iter().map(Action::Ai));
     }
 
+    /// The pane's title with its buttons, and a row of quick commands under it.
+    fn assistant_head(&mut self, ui: &mut Ui, status: &Status, out: &mut Vec<Act>) {
+        let allowed = *status != Status::OffByPolicy;
+        let has_sel = !self.editor.sel.is_empty();
+        let agents_on = self
+            .agents
+            .as_ref()
+            .is_some_and(crate::agents::Agents::is_on);
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label(bold("Trợ lý AI"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if tool_small(ui, Icon::Close, "Đóng bảng").clicked() {
+                    out.push(Act::Pane);
+                }
+                if tool_small(ui, Icon::Gear, "Cài đặt AI").clicked() {
+                    out.push(Act::Settings(SettingsTab::Model));
+                }
+                let labels = super::tool(ui, Icon::Label, "Nhãn AI", self.page.show_ai, true)
+                    .on_hover_text("Hiện dấu \u{201c}do AI tạo\u{201d} bên lề trang");
+                if labels.clicked() {
+                    out.push(Act::Labels);
+                }
+                if tool_small(ui, Icon::New, "Cuộc trò chuyện mới").clicked() {
+                    out.push(Act::NewChat);
+                }
+                let gate = if agents_on {
+                    "Cổng: bật"
+                } else {
+                    "Cổng: tắt"
+                };
+                let r = quick(ui, Icon::Plug, gate, true)
+                    .on_hover_text("Cho một ứng dụng AI có hỗ trợ MCP điều khiển VietWord");
+                if r.clicked() {
+                    out.push(Act::Settings(SettingsTab::Agents));
+                }
+            });
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            let why = if allowed { SELECT_FIRST } else { OFF_BY_POLICY };
+            let on = allowed && has_sel;
+            let r = quick(ui, Icon::Rewrite, "Viết lại", on)
+                .on_hover_text("Viết lại phần đang chọn theo một văn phong")
+                .on_disabled_hover_text(why);
+            egui::Popup::menu(&r)
+                .id(Id::unique("ai-rewrite"))
+                .show(|ui| {
+                    for tone in Tone::ALL {
+                        if ui.button(tone.label()).clicked() {
+                            out.push(Act::Rewrite(tone));
+                            ui.close();
+                        }
+                    }
+                });
+            let r = quick(ui, Icon::Summary, "Tóm tắt", on)
+                .on_hover_text("Tóm tắt phần đang chọn thành các ý chính")
+                .on_disabled_hover_text(why);
+            if r.clicked() {
+                out.push(Act::Summarize(With::Selection));
+            }
+            let r = quick(ui, Icon::Summary, "Tóm tắt bài", allowed)
+                .on_hover_text("Tóm tắt cả tài liệu hoặc chương có con trỏ")
+                .on_disabled_hover_text(OFF_BY_POLICY);
+            egui::Popup::menu(&r).id(Id::unique("ai-sum")).show(|ui| {
+                if ui.button("Cả tài liệu").clicked() {
+                    out.push(Act::Summarize(With::Document));
+                    ui.close();
+                }
+                if ui.button("Chương có con trỏ").clicked() {
+                    out.push(Act::Summarize(With::Chapter));
+                    ui.close();
+                }
+            });
+            let r = quick(ui, Icon::Outline, "Dàn ý", allowed)
+                .on_hover_text("Tạo dàn ý từ chủ đề trong ô yêu cầu, hoặc từ phần gửi kèm")
+                .on_disabled_hover_text(OFF_BY_POLICY);
+            if r.clicked() {
+                out.push(Act::Outline);
+            }
+            let r = quick(ui, Icon::Pack, "Tác vụ mẫu", allowed)
+                .on_hover_text("Các tác vụ soạn sẵn từ gói tác vụ đã cài")
+                .on_disabled_hover_text(OFF_BY_POLICY);
+            egui::Popup::menu(&r).id(Id::unique("ai-tasks")).show(|ui| {
+                for (p, pack) in self.assistant.packs().iter().enumerate() {
+                    ui.label(muted(&pack.name));
+                    for (t, task) in pack.tasks.iter().enumerate() {
+                        let b = ui.button(&task.name).on_hover_text(&task.description);
+                        if b.clicked() {
+                            out.push(Act::UseTask(p, t));
+                            ui.close();
+                        }
+                    }
+                }
+                ui.separator();
+                if ui.button("Cài thêm gói…").clicked() {
+                    out.push(Act::Settings(SettingsTab::Packs));
+                    ui.close();
+                }
+            });
+        });
+        ui.add_space(4.0);
+        ui.separator();
+    }
+
     fn assistant_off(&mut self, ui: &mut Ui, status: &Status, out: &mut Vec<Act>) {
         ui.add_space(12.0);
         if *status == Status::OffByPolicy {
@@ -647,48 +897,61 @@ impl VietWordApp {
             "Chưa chọn được mô hình"
         };
         ui.label(bold(title).size(15.0));
-        ui.label(muted(
-            "Kết nối một mô hình để viết lại, tóm tắt và tạo dàn ý ngay trong VietWord. Khi chưa kết nối, VietWord không gửi gì đi.",
-        ));
-        ui.add_space(6.0);
-        if primary(ui, "Kết nối mô hình") {
-            out.push(Act::Settings(SettingsTab::Model));
-        }
         if was && *status == Status::Off && ui.button("Bật lại AI").clicked() {
             let _ = self.assistant.ai_mut().update(|s| s.enabled = true);
         }
-        ui.add_space(10.0);
-        ui.label(muted(
-            "Hoặc để một ứng dụng AI bạn đang dùng, có hỗ trợ MCP, tự làm việc trong VietWord.",
-        ));
-        if ui.button("Kết nối agent bên ngoài…").clicked() {
-            out.push(Act::Settings(SettingsTab::Agents));
+        let accounts = self.assistant.ai().accounts();
+        if !accounts.is_empty() {
+            ui.label(muted("Dùng một tài khoản đã kết nối:"));
+            for provider in accounts {
+                let text = ai_accounts::line(self.assistant.ai(), &provider);
+                if ui.button(text).clicked() {
+                    out.push(Act::UseAccount(provider));
+                }
+            }
+            ui.add_space(8.0);
         }
+        ui.label(bold("Chọn tài khoản AI").size(13.5));
+        ui.label(muted(
+            "Trợ lý viết lại, tóm tắt và tạo dàn ý ngay trong VietWord. Khi chưa kết nối, VietWord không gửi gì đi.",
+        ));
+        egui::ScrollArea::vertical()
+            .id_salt("assistant-accounts")
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                let picks = self.picks();
+                if let Some(pick) = ai_accounts::cards(ui, &picks, None, 1) {
+                    out.push(Act::Connect(pick));
+                }
+            });
+    }
+
+    /// The model in use; a click lists the other accounts to move to.
+    fn account_menu(&self, ui: &mut Ui, using: &Provider, line: &str, out: &mut Vec<Act>) {
+        let accounts = self.assistant.ai().accounts();
+        let button = egui::Button::new(muted(format!("{line} · Đổi")))
+            .frame(false)
+            .truncate();
+        let (resp, _) = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
+            ui.label(bold("Tài khoản AI").size(13.0));
+            for provider in &accounts {
+                let text = ai_accounts::line(self.assistant.ai(), provider);
+                let on = provider == using;
+                if ui.add(egui::Button::selectable(on, text)).clicked() && !on {
+                    out.push(Act::UseAccount(provider.clone()));
+                    ui.close();
+                }
+            }
+            ui.separator();
+            if ui.button("Thêm tài khoản…").clicked() {
+                out.push(Act::Settings(SettingsTab::Model));
+                ui.close();
+            }
+        });
+        resp.on_hover_text("Đổi tài khoản AI");
     }
 
     fn composer(&mut self, ui: &mut Ui, out: &mut Vec<Act>) {
-        let sel = self.selection();
-        let words = self.selected_text().split_whitespace().count();
-        ui.add_space(6.0);
-        if sel.is_some() {
-            ui.label(muted(format!("Chữ đang chọn ({words} từ)")));
-        } else {
-            ui.label(muted("Bôi đen một đoạn để viết lại hoặc tóm tắt"));
-        }
-        ui.horizontal_wrapped(|ui| {
-            ui.add_enabled_ui(sel.is_some(), |ui| {
-                for tone in Tone::ALL {
-                    let tip = format!("Viết lại theo văn phong {}", tone.label().to_lowercase());
-                    if ui.button(tone.label()).on_hover_text(tip).clicked() {
-                        out.push(Act::Rewrite(tone));
-                    }
-                }
-                if ui.button("Tóm tắt").clicked() {
-                    out.push(Act::Summarize(With::Selection));
-                }
-            });
-        });
-        ui.add_space(6.0);
         if let Some((name, about)) = self.panes.task.clone() {
             ui.horizontal(|ui| {
                 ui.label(bold(&name).size(13.0));
@@ -707,13 +970,25 @@ impl VietWordApp {
             egui::TextEdit::multiline(&mut self.panes.request)
                 .desired_width(f32::INFINITY)
                 .desired_rows(rows)
-                .hint_text(
-                    "Nhập yêu cầu hoặc chủ đề, ví dụ: báo cáo đồ án về ứng dụng quản lý thư viện",
-                ),
+                .return_key(egui::KeyboardShortcut::new(
+                    egui::Modifiers::SHIFT,
+                    egui::Key::Enter,
+                ))
+                .hint_text("Hỏi hoặc giao việc, ví dụ: viết mở đầu cho báo cáo về thư viện số. Enter để gửi, Shift+Enter xuống dòng."),
         );
         let field = field.labelled_by(name.id);
+        let enter = field.has_focus()
+            && ui.input(|i| i.key_pressed(egui::Key::Enter) && i.modifiers.is_none());
+        if enter && !self.panes.request.trim().is_empty() {
+            out.push(Act::Ask);
+        }
         if std::mem::take(&mut self.panes.focus_request) {
             field.request_focus();
+        }
+        let sel = self.selection();
+        if sel.is_some() && self.panes.with == With::Nothing {
+            let words = self.selected_text().split_whitespace().count();
+            ui.label(muted(format!("Đang chọn {words} từ")));
         }
         ui.horizontal_wrapped(|ui| {
             egui::ComboBox::from_id_salt("ai-with")
@@ -729,30 +1004,6 @@ impl VietWordApp {
             if primary(ui, "Gửi yêu cầu") {
                 out.push(Act::Ask);
             }
-            if ui
-                .button("Tạo dàn ý")
-                .on_hover_text("Tạo dàn ý theo chủ đề đã nhập, hoặc từ phần gửi kèm")
-                .clicked()
-            {
-                out.push(Act::Outline);
-            }
-        });
-        let shown = egui::CollapsingHeader::new(RichText::new("Tác vụ mẫu").size(13.0))
-            .id_salt("ai-pack-tasks")
-            .default_open(false);
-        shown.show(ui, |ui| {
-            for (p, pack) in self.assistant.packs().iter().enumerate() {
-                ui.label(muted(format!("{} · {}", pack.name, pack.publisher)));
-                for (t, task) in pack.tasks.iter().enumerate() {
-                    let b = ui.add(egui::Button::new(&task.name).wrap());
-                    if b.on_hover_text(&task.description).clicked() {
-                        out.push(Act::UseTask(p, t));
-                    }
-                }
-            }
-            if ui.link("Cài thêm gói…").clicked() {
-                out.push(Act::Settings(SettingsTab::Packs));
-            }
         });
     }
 
@@ -760,8 +1011,8 @@ impl VietWordApp {
 
     pub(super) fn activity_pane(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
         let mut out = Vec::new();
-        pane_head(ui, "Hoạt động của agent", Act::Activity, &mut out);
         let on = self.agents.as_ref().is_some_and(|a| a.is_on());
+        pane_head(ui, "Hoạt động của agent", Act::Activity, on, &mut out);
         let log = self.session.agent_log();
         if !on {
             ui.label(muted("Cổng cho agent đang tắt."));
@@ -976,7 +1227,8 @@ fn is_edit(e: &LogEntry) -> bool {
     e.tool == tools::BATCH || e.tool == tools::RUN
 }
 
-fn pane_head(ui: &mut Ui, title: &str, close: Act, out: &mut Vec<Act>) {
+/// A pane's title, its close and settings buttons, and the agents' gate (`gate`: it is open).
+fn pane_head(ui: &mut Ui, title: &str, close: Act, gate: bool, out: &mut Vec<Act>) {
     ui.add_space(6.0);
     ui.horizontal(|ui| {
         ui.label(bold(title));
@@ -986,6 +1238,16 @@ fn pane_head(ui: &mut Ui, title: &str, close: Act, out: &mut Vec<Act>) {
             }
             if tool_small(ui, Icon::Gear, "Cài đặt AI").clicked() {
                 out.push(Act::Settings(SettingsTab::Model));
+            }
+            let label = if gate {
+                "Cổng: bật"
+            } else {
+                "Cổng: tắt"
+            };
+            let r = quick(ui, Icon::Plug, label, true)
+                .on_hover_text("Cho một ứng dụng AI có hỗ trợ MCP điều khiển VietWord");
+            if r.clicked() {
+                out.push(Act::Settings(SettingsTab::Agents));
             }
         });
     });

@@ -332,6 +332,11 @@ Hệ thống SHALL tạo mục lục từ các đoạn dùng kiểu Tiêu đề,
 - **WHEN** người dùng thêm 30 đề mục mới khiến mục lục cần 2 trang và chọn Cập nhật mục lục
 - **THEN** mọi số trang trong mục lục khớp với trang thực của đề mục sau khi mục lục đã dài thêm một trang
 
+#### Scenario: Con trỏ ở đầu đề mục
+- **GIVEN** con trỏ đang ở đầu đề mục "Chương 1. Tổng quan"
+- **WHEN** người dùng chèn mục lục
+- **THEN** mục lục nằm ngay trước đề mục "Chương 1. Tổng quan", không nằm sau nó
+
 #### Scenario: Bấm vào dòng mục lục
 - **GIVEN** mục lục có dòng "2.3. Kết quả thực nghiệm"
 - **WHEN** người dùng Ctrl + bấm vào dòng đó

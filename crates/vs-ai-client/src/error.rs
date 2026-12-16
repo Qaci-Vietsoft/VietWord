@@ -51,6 +51,8 @@ pub enum AiError {
     /// The answer was not in the expected form.
     BadAnswer(String),
     Storage(String),
+    /// Connecting in one step did not finish; says why.
+    SignIn(String),
 }
 
 impl AiError {
@@ -75,6 +77,7 @@ impl AiError {
             AiError::Server { .. } => "server_error",
             AiError::BadAnswer(_) => "bad_answer",
             AiError::Storage(_) => "storage",
+            AiError::SignIn(_) => "sign_in",
         }
     }
 
@@ -140,7 +143,7 @@ impl AiError {
                 format!("Nhà cung cấp báo lỗi {status}. {message}")
             }
             AiError::BadAnswer(m) => format!("Câu trả lời của mô hình không đọc được ({m})."),
-            AiError::Storage(m) => m.clone(),
+            AiError::Storage(m) | AiError::SignIn(m) => m.clone(),
         }
     }
 }

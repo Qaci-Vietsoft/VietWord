@@ -13,7 +13,7 @@
 ## 2. Bảng trợ lý và viết lại
 
 - [x] 2.1 Khai báo tác vụ VietWord (viết lại 4 văn phong, tóm tắt, tạo dàn ý) cùng năng lực tối thiểu — *nhánh `feat/ai-plugin`*
-- [x] 2.2 Gắn bảng trợ lý chung của `vs-ui` vào VietWord; lệnh nhanh khi bôi đen — *nhánh `feat/ai-plugin`: bảng nằm trong `vw-app` vì `vs-ui` chưa có*
+- [x] 2.2 Gắn bảng trợ lý chung của `vs-ui` vào VietWord; lệnh nhanh khi bôi đen — *nhánh `feat/ai-plugin`: bảng nằm trong `vw-app` vì `vs-ui` chưa có; nhánh `feat/mvp-release`: trợ lý thành ngăn bên phải trang, mở từ thanh dọc bên phải (Ctrl+Alt+I), giữ lịch sử trò chuyện, gõ tiếp được trong trang khi đang chat*
 - [x] 2.3 Test "Chưa kết nối mô hình" (ghi lưu lượng mạng), "Mô hình trên máy khi không có mạng" — *nhánh `feat/ai-plugin`*
 - [x] 2.4 [NT] Test "Lần đầu gửi ra ngoài máy", "Che dữ liệu cá nhân trước khi gửi" trên VietWord — *nhánh `feat/ai-plugin`*
 - [x] 2.5 Ghi thay đổi với tác giả "AI (<tên mô hình>)" khi theo dõi thay đổi bật (D4) — *nhánh `feat/ai-plugin`*

@@ -1,0 +1,23 @@
+[package]
+name = "vw-cli"
+description = "VietWord on the command line (L5): the same engine commands as the window and the MCP gate, with no window"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "vietword-cli"
+path = "src/main.rs"
+
+[dependencies]
+vw-agent = { workspace = true }
+vw-doc = { workspace = true }
+vw-docx = { workspace = true }
+vw-engine = { workspace = true }
+vw-layout = { workspace = true }
+serde_json = { workspace = true }
+
+
+[lints]
+workspace = true

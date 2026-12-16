@@ -3,6 +3,7 @@
 //! edit an action makes goes through the [`Editor`] and so through engine commands.
 
 mod ai;
+mod ai_accounts;
 mod ai_settings;
 
 use std::path::{Path, PathBuf};
@@ -13,10 +14,13 @@ use eframe::egui::{
     Modifiers, Rect, Response, RichText, Sense, Stroke, Ui, Vec2, ViewportCommand, vec2,
 };
 use serde_json::json;
-use vs_ai_client::{Ai, KeyStore, OsKeys, Policy};
+use vs_ai_client::{Ai, KeyStore, OsKeys, Policy, Provider};
 use vs_text_vi::Marks;
-use vw_doc::{Align as ParaAlign, BlockId, ListKind, NumberPlace, TextFormat, VertAlign};
-use vw_docx::BUILTIN_STYLES;
+use vw_doc::{
+    Align as ParaAlign, BlockId, BorderLine, Image, ListKind, NumberPlace, TextFormat, VertAlign,
+    Wrap,
+};
+use vw_docx::{BUILTIN_STYLES, DEFAULT_FONT};
 use vw_engine::{Origin, Session};
 
 use crate::agents::Agents;
@@ -31,11 +35,13 @@ enum Tab {
     File,
     Home,
     Insert,
+    Design,
     Layout,
     References,
     Review,
     View,
-    Ai,
+    /// The picked picture's own tab, there only while a picture is picked.
+    Picture,
 }
 
 impl Tab {
@@ -43,11 +49,11 @@ impl Tab {
         Tab::File,
         Tab::Home,
         Tab::Insert,
+        Tab::Design,
         Tab::Layout,
         Tab::References,
         Tab::Review,
         Tab::View,
-        Tab::Ai,
     ];
 
     fn label(self) -> &'static str {
@@ -55,11 +61,12 @@ impl Tab {
             Tab::File => "Tệp",
             Tab::Home => "Trang chủ",
             Tab::Insert => "Chèn",
+            Tab::Design => "Thiết kế",
             Tab::Layout => "Bố cục",
             Tab::References => "Tham chiếu",
             Tab::Review => "Xem lại",
             Tab::View => "Xem",
-            Tab::Ai => "AI",
+            Tab::Picture => "Định dạng ảnh",
         }
     }
 }
@@ -109,12 +116,21 @@ enum Action {
     ImageWidth(f32),
     Link,
     RemoveLink,
+    /// Opens a link's address in the browser or mail app.
+    OpenLink(String),
+    /// Selects the link at the caret and asks for its new address.
+    EditLink,
+    CopyLink(String),
     Type(String),
     HeaderFooter,
     Numbers(NumberPlace, ParaAlign),
     // Layout
     Margins([f32; 4]),
     Page(serde_json::Value),
+    /// The Design tab: watermark, page colour and border, theme (`design.set`).
+    Design(serde_json::Value),
+    /// Asks for a watermark of one's own.
+    Watermark,
     ParaSpacing(Option<f32>, Option<f32>),
     // References
     Toc,
@@ -135,7 +151,37 @@ enum Action {
     Comments,
     ShowMarks,
     Ai(ai::Act),
+    /// Something done to the picked picture.
+    Pic(PicAct),
 }
+
+/// What the picture tab, its menu and its keys do to the picked picture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum PicAct {
+    /// Turn by a quarter: clockwise when positive.
+    Turn(i16),
+    FlipH,
+    FlipV,
+    Wrap(Wrap),
+    /// Starts or ends cropping with the mouse.
+    Crop,
+    /// Asks for the words read out in place of the picture.
+    Alt,
+    Reset,
+    Delete,
+    /// A new width or height in points, the other following the shape when `keep`.
+    Size(Option<f32>, Option<f32>),
+    Align(ParaAlign),
+}
+
+/// The ways text goes around a picture, as the picture tab names them.
+const WRAPS: [(Wrap, &str); 5] = [
+    (Wrap::Inline, "Cùng dòng với chữ"),
+    (Wrap::Square, "Vuông"),
+    (Wrap::TopBottom, "Trên và dưới"),
+    (Wrap::Behind, "Sau chữ"),
+    (Wrap::Front, "Trước chữ"),
+];
 
 /// A dialog the ribbon opened.
 #[derive(Debug, Clone, PartialEq)]
@@ -163,7 +209,60 @@ enum Dialog {
         text: String,
     },
     WordCount,
+    /// The picked picture's alternative text.
+    Alt(String),
+    /// A watermark of one's own words.
+    Watermark {
+        text: String,
+        diagonal: bool,
+    },
 }
+
+/// Themes of the Design tab: name, body font, size, heading colour.
+const THEMES: [(&str, &str, f32, Option<[u8; 3]>); 4] = [
+    ("Hành chính", "Times New Roman", 13.0, None),
+    (
+        "Học thuật",
+        "Times New Roman",
+        13.0,
+        Some([0x1F, 0x38, 0x64]),
+    ),
+    ("Hiện đại", "Arial", 12.0, Some([0x2F, 0x54, 0x96])),
+    ("Trang nhã", "Cambria", 12.0, Some([0x38, 0x56, 0x23])),
+];
+
+/// Heading colours of the colour sets.
+const HEADING_COLORS: [(&str, Option<[u8; 3]>); 6] = [
+    ("Đen", None),
+    ("Xanh dương", Some([0x2F, 0x54, 0x96])),
+    ("Xanh đậm", Some([0x1F, 0x38, 0x64])),
+    ("Xanh lá", Some([0x38, 0x56, 0x23])),
+    ("Đỏ sẫm", Some([0x83, 0x3C, 0x0B])),
+    ("Tím", Some([0x70, 0x30, 0xA0])),
+];
+
+/// Body fonts of the font sets.
+const FONT_SETS: [&str; 6] = [
+    "Times New Roman",
+    "Arial",
+    "Calibri",
+    "Cambria",
+    "Tahoma",
+    "Verdana",
+];
+
+/// Ready watermarks.
+const WATERMARKS: [&str; 4] = ["BẢN NHÁP", "MẬT", "KHẨN", "MẪU"];
+
+/// Page colours: soft enough to read black text on.
+const PAGE_COLORS: [(&str, [u8; 3]); 6] = [
+    ("Vàng nhạt", [0xFF, 0xF2, 0xCC]),
+    ("Xanh nhạt", [0xDE, 0xEA, 0xF6]),
+    ("Xanh lá nhạt", [0xE2, 0xEF, 0xDA]),
+    ("Hồng nhạt", [0xFB, 0xE4, 0xD5]),
+    ("Xám nhạt", [0xF2, 0xF2, 0xF2]),
+    ("Kem", [0xFD, 0xF6, 0xE3]),
+];
 
 /// Symbols the symbol menu offers.
 const SYMBOLS: [&str; 40] = [
@@ -183,13 +282,20 @@ const PAPERS: [(&str, &str); 5] = [
 
 /// Margin presets: name, then top, bottom, left, right in millimetres.
 const MARGINS: [(&str, [f32; 4]); 4] = [
-    ("Văn bản hành chính (NĐ 30/2020)", [20.0, 20.0, 30.0, 20.0]),
+    ("Văn bản hành chính", [20.0, 20.0, 30.0, 20.0]),
     ("Thường", [25.4, 25.4, 25.4, 25.4]),
     ("Hẹp", [12.7, 12.7, 12.7, 12.7]),
     ("Rộng", [25.4, 25.4, 50.8, 50.8]),
 ];
 
 const CAPTION_LABELS: [&str; 4] = ["Hình", "Bảng", "Biểu đồ", "Sơ đồ"];
+
+/// What tracking changes is for, said where it is turned on.
+const TRACK_TIP: &str = "Theo dõi thay đổi (Ctrl+Shift+E)\n\
+Khi bật, mỗi chỗ thêm, xóa hay đổi định dạng không sửa thẳng vào bài mà được đánh dấu màu \
+kèm tên người sửa: chữ thêm gạch chân, chữ xóa gạch ngang.\n\
+Dùng khi nhờ thầy cô, bạn cùng nhóm sửa bài: người viết xem từng chỗ rồi bấm Chấp nhận hoặc \
+Từ chối. Sửa của trợ lý AI và agent cũng hiện như vậy.";
 
 /// What to do once the save prompt is answered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -267,6 +373,9 @@ pub struct Setup {
     pub policy: Policy,
     /// Opens the store for API keys and the access token.
     pub keys: Box<dyn Fn() -> Box<dyn KeyStore>>,
+    /// Where connecting in one step goes: the gateway and its page for allowing the app.
+    /// `None` is OpenRouter's own.
+    pub gateway: Option<(Provider, String)>,
 }
 
 impl Setup {
@@ -276,6 +385,7 @@ impl Setup {
             dir: vw_mcp::settings_dir().unwrap_or_else(|| std::env::temp_dir().join("VietSoft")),
             policy: Policy::load(),
             keys: Box::new(|| Box::new(OsKeys::new(vw_mcp::KEY_SERVICE))),
+            gateway: None,
         }
     }
 }
@@ -359,7 +469,11 @@ impl VietWordApp {
             user_name: "Tác giả".into(),
             view: Vec2::ZERO,
             page_px: Vec2::ZERO,
-            assistant: Assistant::new(ai, setup.dir.join("packs"), wake),
+            assistant: {
+                let mut a = Assistant::new(ai, setup.dir.join("packs"), wake);
+                a.set_gateway(setup.gateway);
+                a
+            },
             agents: Some(agents),
             panes: ai::Panes::default(),
             settings: None,
@@ -696,6 +810,84 @@ impl VietWordApp {
                 return;
             }
             Action::RemoveLink => ed.remove_link(s),
+            Action::Pic(pa) => {
+                let Some(id) = self.page.picked else {
+                    return;
+                };
+                let Some(img) = s.doc().paragraph(id).ok().and_then(|p| p.image().cloned()) else {
+                    self.page.picked = None;
+                    return;
+                };
+                let text_w = text_width_pt(s.doc());
+                let set = |ed: &mut Editor, s: &mut Session, v: serde_json::Value| {
+                    ed.picture(s, id, "image.set", v).map(|_| ())
+                };
+                match pa {
+                    PicAct::Turn(q) => {
+                        let r = (i32::from(img.rotation) + i32::from(q) * 90).rem_euclid(360);
+                        set(ed, s, json!({"rotation": r}))
+                    }
+                    PicAct::FlipH => set(ed, s, json!({"flip_h": !img.flip_h})),
+                    PicAct::FlipV => set(ed, s, json!({"flip_v": !img.flip_v})),
+                    PicAct::Wrap(w) => {
+                        // Out of the line, the picture starts where it was shown.
+                        let place = if img.wrap == Wrap::Inline && w != Wrap::Inline {
+                            let align = s.doc().paragraph(id).map(|p| p.props().align);
+                            let x = across(&img, align.unwrap_or(ParaAlign::Left), text_w);
+                            json!({"wrap": w.code(), "x": x, "y": 0})
+                        } else {
+                            json!({"wrap": w.code()})
+                        };
+                        set(ed, s, place)
+                    }
+                    PicAct::Crop => {
+                        self.page.cropping = !self.page.cropping;
+                        return;
+                    }
+                    PicAct::Alt => {
+                        self.dialog = Some(Dialog::Alt(img.alt.clone()));
+                        return;
+                    }
+                    PicAct::Reset => ed.picture(s, id, "image.reset", json!({})).map(|_| ()),
+                    PicAct::Delete => {
+                        self.page.picked = None;
+                        self.page.cropping = false;
+                        ed.delete_picture(s, id)
+                    }
+                    PicAct::Size(w, h) => {
+                        let mut v = json!({});
+                        if let Some(w) = w {
+                            v["width"] = json!(w);
+                        }
+                        if let Some(h) = h {
+                            v["height"] = json!(h);
+                        }
+                        ed.picture(s, id, "image.resize", v).map(|_| ())
+                    }
+                    PicAct::Align(a) if img.wrap == Wrap::Inline => ed.set_align(s, a),
+                    PicAct::Align(a) => set(ed, s, json!({"x": across(&img, a, text_w)})),
+                }
+            }
+            Action::OpenLink(url) => {
+                if vw_engine::valid_link(&url) {
+                    ctx.open_url(egui::OpenUrl::new_tab(url));
+                } else {
+                    self.say(ctx, crate::page::NOT_OPENED, true);
+                }
+                self.focus_page = true;
+                return;
+            }
+            Action::EditLink => {
+                ed.select_link(s.doc());
+                self.act(ctx, Action::Link);
+                return;
+            }
+            Action::CopyLink(url) => {
+                ctx.copy_text(url);
+                self.say(ctx, "Đã chép địa chỉ liên kết.", false);
+                self.focus_page = true;
+                return;
+            }
             Action::Type(t) => ed.type_text(s, &t),
             Action::HeaderFooter => {
                 let st = s.doc().settings();
@@ -734,6 +926,18 @@ impl VietWordApp {
                 )
                 .map(|_| ()),
             Action::Page(params) => s.run("page.setup", &params, &Origin::User).map(|_| ()),
+            Action::Design(params) => s.run("design.set", &params, &Origin::User).map(|_| ()),
+            Action::Watermark => {
+                let (text, diagonal) = s
+                    .doc()
+                    .settings()
+                    .design
+                    .watermark
+                    .as_ref()
+                    .map_or((String::new(), true), |w| (w.text.clone(), w.diagonal));
+                self.dialog = Some(Dialog::Watermark { text, diagonal });
+                return;
+            }
             Action::ParaSpacing(b, af) => ed.set_para_spacing(s, b, af),
             Action::Toc => ed.insert_toc(s),
             Action::Footnote => {
@@ -760,7 +964,7 @@ impl VietWordApp {
                 let on = !s.tracking();
                 s.set_tracking(on);
                 let msg = if on {
-                    "Đã bật theo dõi thay đổi: chữ thêm và xóa sẽ được đánh dấu."
+                    "Đã bật theo dõi thay đổi: từ giờ chữ thêm, chữ xóa và định dạng đổi được đánh dấu kèm tên người sửa, chờ duyệt."
                 } else {
                     "Đã tắt theo dõi thay đổi."
                 };
@@ -822,6 +1026,7 @@ impl VietWordApp {
         let table: Vec<(Modifiers, Key, Action, bool)> = vec![
             (ca, Key::F, Action::Footnote, true),
             (ca, Key::M, Action::Comment, true),
+            (ca, Key::I, Action::Ai(ai::Act::Pane), false),
             (cs, Key::S, Action::SaveAs, false),
             (cmd, Key::S, Action::Save, false),
             (cmd, Key::O, Action::Open, false),
@@ -879,20 +1084,23 @@ impl VietWordApp {
 
     fn tabs_row(&mut self, ui: &mut Ui) {
         ui.horizontal_centered(|ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
-            ui.painter().rect_filled(r, 7, theme::PRIMARY);
-            ui.painter().text(
-                r.center(),
-                Align2::CENTER_CENTER,
-                "V",
-                FontId::new(15.0, theme::bold_ui()),
-                Color32::WHITE,
-            );
+            let (r, logo) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
+            logo.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "VietWord"));
+            crate::icons::paint_logo(ui.painter(), r);
             ui.add_space(10.0);
             for t in Tab::ALL {
                 if tab_button(ui, t.label(), self.tab == t).clicked() {
                     self.tab = t;
                 }
+            }
+            if self.page.picked.is_some() {
+                let r = tab_button(ui, Tab::Picture.label(), self.tab == Tab::Picture)
+                    .on_hover_text("Cắt, xoay, bao chữ và đổi cỡ ảnh đang chọn");
+                if r.clicked() {
+                    self.tab = Tab::Picture;
+                }
+            } else if self.tab == Tab::Picture {
+                self.tab = Tab::Home;
             }
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                 ui.add_enabled(
@@ -925,11 +1133,12 @@ impl VietWordApp {
             Tab::File => self.file_ribbon(ui, &mut acts),
             Tab::Home => self.home_ribbon(ui, &mut acts),
             Tab::Insert => self.insert_ribbon(ui, &mut acts),
+            Tab::Design => self.design_ribbon(ui, &mut acts),
             Tab::Layout => self.layout_ribbon(ui, &mut acts),
             Tab::References => self.references_ribbon(ui, &mut acts),
             Tab::Review => self.review_ribbon(ui, &mut acts),
             Tab::View => self.view_ribbon(ui, &mut acts),
-            Tab::Ai => self.ai_ribbon(ui, &mut acts),
+            Tab::Picture => self.picture_ribbon(ui, &mut acts),
         }
         acts
     }
@@ -1227,7 +1436,10 @@ impl VietWordApp {
             });
             group(ui, "Kiểu", |ui| {
                 let current = style.as_deref().unwrap_or("Normal");
-                for row in [&BUILTIN_STYLES[..3], &BUILTIN_STYLES[3..]] {
+                for (k, row) in [&BUILTIN_STYLES[..3], &BUILTIN_STYLES[3..5]]
+                    .into_iter()
+                    .enumerate()
+                {
                     ui.horizontal(|ui| {
                         for st in row {
                             let mut text = RichText::new(st.name_vi).size(13.0);
@@ -1242,6 +1454,23 @@ impl VietWordApp {
                             if ui.add(b).clicked() {
                                 acts.push(Action::Style(Some(st.id)));
                             }
+                        }
+                        if k == 1 {
+                            let more = BUILTIN_STYLES[5..].iter().find(|s| s.id == current);
+                            let label = more.map_or("Thêm kiểu", |s| s.name_vi);
+                            let b = egui::Button::selectable(more.is_some(), label)
+                                .min_size(vec2(104.0, 30.0));
+                            let r = ui.add(b).on_hover_text("Tiêu đề phụ, Đề mục 4–6");
+                            egui::Popup::menu(&r)
+                                .id(Id::unique("more-styles"))
+                                .show(|ui| {
+                                    for st in &BUILTIN_STYLES[5..] {
+                                        if ui.button(st.name_vi).clicked() {
+                                            acts.push(Action::Style(Some(st.id)));
+                                            ui.close();
+                                        }
+                                    }
+                                });
                         }
                     });
                 }
@@ -1408,11 +1637,7 @@ impl VietWordApp {
                         .id(Id::unique("page-numbers"))
                         .show(|ui| {
                             for (label, place, align) in [
-                                (
-                                    "Đầu trang, giữa (NĐ 30/2020)",
-                                    NumberPlace::Header,
-                                    ParaAlign::Center,
-                                ),
+                                ("Đầu trang, giữa", NumberPlace::Header, ParaAlign::Center),
                                 ("Đầu trang, phải", NumberPlace::Header, ParaAlign::Right),
                                 ("Chân trang, giữa", NumberPlace::Footer, ParaAlign::Center),
                                 ("Chân trang, phải", NumberPlace::Footer, ParaAlign::Right),
@@ -1464,6 +1689,150 @@ impl VietWordApp {
         if open_table {
             self.dialog = Some(Dialog::Table { rows: 3, cols: 3 });
         }
+    }
+
+    /// The Design tab: the look of the whole document (WRD-F4.4).
+    fn design_ribbon(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
+        let settings = self.session.doc().settings().clone();
+        let base = &settings.base;
+        let design = &settings.design;
+        let d = Action::Design;
+        let hex = crate::editor::hex;
+        ui.horizontal(|ui| {
+            group(ui, "Định dạng tài liệu", |ui| {
+                ui.horizontal(|ui| {
+                    let r = big(ui, Icon::FormatPainter, "Chủ đề", true)
+                        .on_hover_text("Phông, cỡ chữ thân bài và màu đề mục đi cùng nhau");
+                    egui::Popup::menu(&r).id(Id::unique("themes")).show(|ui| {
+                        for (name, font, size, color) in THEMES {
+                            let on = base.font.as_deref().unwrap_or(DEFAULT_FONT) == font
+                                && base.heading_color == color;
+                            let tip = format!("{font} {} pt", num(size));
+                            if swatch(ui, color, name, on).on_hover_text(tip).clicked() {
+                                acts.push(d(json!({
+                                    "font": font,
+                                    "size": size,
+                                    "heading_color": color.map(hex),
+                                })));
+                                ui.close();
+                            }
+                        }
+                    });
+                    let r = big(ui, Icon::FontColor, "Bộ màu", true)
+                        .on_hover_text("Màu của tiêu đề và các đề mục");
+                    egui::Popup::menu(&r)
+                        .id(Id::unique("colour-sets"))
+                        .show(|ui| {
+                            for (name, color) in HEADING_COLORS {
+                                if swatch(ui, color, name, base.heading_color == color).clicked() {
+                                    acts.push(d(json!({"heading_color": color.map(hex)})));
+                                    ui.close();
+                                }
+                            }
+                        });
+                    let r = big(ui, Icon::Grow, "Bộ phông", true)
+                        .on_hover_text("Phông chữ của thân bài và đề mục");
+                    egui::Popup::menu(&r)
+                        .id(Id::unique("font-sets"))
+                        .show(|ui| {
+                            let now = base.font.as_deref().unwrap_or(DEFAULT_FONT);
+                            for font in FONT_SETS {
+                                if ui.selectable_label(now == font, font).clicked() {
+                                    acts.push(d(json!({"font": font})));
+                                    ui.close();
+                                }
+                            }
+                        });
+                });
+            });
+            group(ui, "Nền trang", |ui| {
+                ui.horizontal(|ui| {
+                    let r = big(ui, Icon::OnePage, "Hình mờ", true)
+                        .on_hover_text("Chữ mờ nằm sau nội dung của mọi trang");
+                    egui::Popup::menu(&r)
+                        .id(Id::unique("watermarks"))
+                        .show(|ui| {
+                            let now = design.watermark.as_ref().map(|w| w.text.as_str());
+                            for text in WATERMARKS {
+                                if ui.selectable_label(now == Some(text), text).clicked() {
+                                    acts.push(d(
+                                        json!({"watermark": text, "watermark_layout": "diagonal"}),
+                                    ));
+                                    ui.close();
+                                }
+                            }
+                            ui.separator();
+                            if ui.button("Hình mờ tùy chỉnh…").clicked() {
+                                acts.push(Action::Watermark);
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(now.is_some(), egui::Button::new("Bỏ hình mờ"))
+                                .clicked()
+                            {
+                                acts.push(d(json!({"watermark": ""})));
+                                ui.close();
+                            }
+                        });
+                    let r = big(ui, Icon::Highlight, "Màu trang", true)
+                        .on_hover_text("Màu nền của trang, khi xem và trong tệp");
+                    egui::Popup::menu(&r)
+                        .id(Id::unique("page-colours"))
+                        .show(|ui| {
+                            if swatch(ui, None, "Không màu", design.page_color.is_none()).clicked()
+                            {
+                                acts.push(d(json!({"page_color": null})));
+                                ui.close();
+                            }
+                            for (name, c) in PAGE_COLORS {
+                                if swatch(ui, Some(c), name, design.page_color == Some(c)).clicked()
+                                {
+                                    acts.push(d(json!({"page_color": hex(c)})));
+                                    ui.close();
+                                }
+                            }
+                        });
+                    let r = big(ui, Icon::Margins, "Viền trang", true)
+                        .on_hover_text("Đường viền quanh mỗi trang");
+                    egui::Popup::menu(&r)
+                        .id(Id::unique("page-borders"))
+                        .show(|ui| {
+                            // The border takes the headings' colour, black without one.
+                            let ink = hex(base.heading_color.unwrap_or([0, 0, 0]));
+                            let line = design.border.map(|b| (b.line, b.width_pt));
+                            for (label, value, width) in [
+                                ("Viền đơn", "single", 0.75),
+                                ("Viền đậm", "single", 3.0),
+                                ("Viền đôi", "double", 0.75),
+                            ] {
+                                let kind = if value == "double" {
+                                    BorderLine::Double
+                                } else {
+                                    BorderLine::Single
+                                };
+                                if ui
+                                    .selectable_label(line == Some((kind, width)), label)
+                                    .clicked()
+                                {
+                                    acts.push(d(json!({
+                                        "border": value,
+                                        "border_width": width,
+                                        "border_color": ink,
+                                    })));
+                                    ui.close();
+                                }
+                            }
+                            if ui
+                                .add_enabled(line.is_some(), egui::Button::new("Không viền"))
+                                .clicked()
+                            {
+                                acts.push(d(json!({"border": "none"})));
+                                ui.close();
+                            }
+                        });
+                });
+            });
+        });
     }
 
     fn layout_ribbon(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
@@ -1771,21 +2140,35 @@ impl VietWordApp {
                     push(
                         acts,
                         big(ui, Icon::Comment, "Bình luận", true)
-                            .on_hover_text("Bình luận về chữ đang chọn, hoặc từ có con trỏ (Ctrl+Alt+M)")
+                            .on_hover_text(
+                                "Bình luận về chữ đang chọn, hoặc từ có con trỏ (Ctrl+Alt+M)",
+                            )
                             .clicked(),
                         Action::Comment,
                     );
                     ui.vertical(|ui| {
                         push(
                             acts,
-                            tool(ui, Icon::CommentDelete, "Xóa bình luận có con trỏ", false, in_comment)
-                                .clicked(),
+                            tool(
+                                ui,
+                                Icon::CommentDelete,
+                                "Xóa bình luận có con trỏ",
+                                false,
+                                in_comment,
+                            )
+                            .clicked(),
                             Action::DeleteComment,
                         );
                         push(
                             acts,
-                            tool(ui, Icon::Comments, "Hiện ngăn bình luận", self.show_comments, true)
-                                .clicked(),
+                            tool(
+                                ui,
+                                Icon::Comments,
+                                "Hiện ngăn bình luận",
+                                self.show_comments,
+                                true,
+                            )
+                            .clicked(),
                             Action::Comments,
                         );
                     });
@@ -1796,9 +2179,7 @@ impl VietWordApp {
                     push(
                         acts,
                         big_on(ui, Icon::Track, "Theo dõi", tracking)
-                            .on_hover_text(
-                                "Theo dõi thay đổi: chữ thêm gạch chân, chữ xóa gạch ngang (Ctrl+Shift+E)",
-                            )
+                            .on_hover_text(TRACK_TIP)
                             .clicked(),
                         Action::Tracking,
                     );
@@ -1806,7 +2187,10 @@ impl VietWordApp {
                         ui.add_space(6.0);
                         let name = ui.label(RichText::new("Tên tác giả").size(12.0)).id;
                         name_changed = ui
-                            .add(egui::TextEdit::singleline(&mut self.user_name).desired_width(110.0))
+                            .add(
+                                egui::TextEdit::singleline(&mut self.user_name)
+                                    .desired_width(110.0),
+                            )
                             .labelled_by(name)
                             .changed();
                     });
@@ -1842,6 +2226,142 @@ impl VietWordApp {
         if name_changed {
             self.session.set_user_name(&self.user_name);
         }
+    }
+
+    /// The picked picture's tab: size, crop, turn and flip, wrapping and place, description.
+    fn picture_ribbon(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
+        let Some(img) = self
+            .page
+            .picked
+            .and_then(|id| self.session.doc().paragraph(id).ok())
+            .and_then(|p| p.image().cloned())
+        else {
+            return;
+        };
+        let pic = |a: PicAct| Action::Pic(a);
+        ui.horizontal(|ui| {
+            group(ui, "Điều chỉnh", |ui| {
+                ui.horizontal(|ui| {
+                    push(
+                        acts,
+                        big(ui, Icon::ClearFormat, "Đặt lại ảnh", true)
+                            .on_hover_text("Bỏ cắt, xoay, lật và về cỡ gốc")
+                            .clicked(),
+                        pic(PicAct::Reset),
+                    );
+                    push(
+                        acts,
+                        big(ui, Icon::Comment, "Văn bản thay thế", true)
+                            .on_hover_text(
+                                "Mô tả ảnh cho người dùng trình đọc màn hình; được lưu vào tệp",
+                            )
+                            .clicked(),
+                        pic(PicAct::Alt),
+                    );
+                });
+            });
+            group(ui, "Sắp xếp", |ui| {
+                ui.horizontal(|ui| {
+                    let r = big(ui, Icon::Justify, "Bao chữ", true)
+                        .on_hover_text("Chữ chạy quanh ảnh thế nào");
+                    egui::Popup::menu(&r).id(Id::unique("pic-wrap")).show(|ui| {
+                        for (w, label) in WRAPS {
+                            if ui.selectable_label(img.wrap == w, label).clicked() {
+                                acts.push(pic(PicAct::Wrap(w)));
+                                ui.close();
+                            }
+                        }
+                    });
+                    ui.vertical(|ui| {
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            for (icon, tip, al) in [
+                                (Icon::AlignLeft, "Ảnh sát lề trái", ParaAlign::Left),
+                                (Icon::AlignCenter, "Ảnh ở giữa", ParaAlign::Center),
+                                (Icon::AlignRight, "Ảnh sát lề phải", ParaAlign::Right),
+                            ] {
+                                push(
+                                    acts,
+                                    tool(ui, icon, tip, false, true).clicked(),
+                                    pic(PicAct::Align(al)),
+                                );
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            push(
+                                acts,
+                                tool(ui, Icon::Redo, "Xoay phải 90°", false, true).clicked(),
+                                pic(PicAct::Turn(1)),
+                            );
+                            push(
+                                acts,
+                                tool(ui, Icon::Undo, "Xoay trái 90°", false, true).clicked(),
+                                pic(PicAct::Turn(-1)),
+                            );
+                            push(
+                                acts,
+                                ui.small_button("Lật ngang").clicked(),
+                                pic(PicAct::FlipH),
+                            );
+                            push(
+                                acts,
+                                ui.small_button("Lật dọc").clicked(),
+                                pic(PicAct::FlipV),
+                            );
+                        });
+                    });
+                });
+            });
+            group(ui, "Kích thước", |ui| {
+                ui.horizontal(|ui| {
+                    push(
+                        acts,
+                        big_on(ui, Icon::Cut, "Cắt ảnh", self.page.cropping)
+                            .on_hover_text("Kéo các vạch đen ở mép ảnh để cắt; Enter để xong")
+                            .clicked(),
+                        pic(PicAct::Crop),
+                    );
+                    ui.vertical(|ui| {
+                        ui.add_space(4.0);
+                        egui::Grid::new("pic-size").num_columns(2).show(ui, |ui| {
+                            let mut w = img.width_pt;
+                            let name = ui.label(RichText::new("Rộng").size(12.0)).id;
+                            let r = ui
+                                .add(
+                                    egui::DragValue::new(&mut w)
+                                        .range(1.0..=2000.0)
+                                        .speed(1.0)
+                                        .suffix(" pt"),
+                                )
+                                .labelled_by(name);
+                            if r.changed() {
+                                acts.push(pic(PicAct::Size(Some(w), None)));
+                            }
+                            ui.end_row();
+                            let mut h = img.height_pt;
+                            let name = ui.label(RichText::new("Cao").size(12.0)).id;
+                            let r = ui
+                                .add(
+                                    egui::DragValue::new(&mut h)
+                                        .range(1.0..=2000.0)
+                                        .speed(1.0)
+                                        .suffix(" pt"),
+                                )
+                                .labelled_by(name);
+                            if r.changed() {
+                                acts.push(pic(PicAct::Size(None, Some(h))));
+                            }
+                            ui.end_row();
+                        });
+                    });
+                    push(
+                        acts,
+                        big(ui, Icon::Close, "Xóa ảnh", true).clicked(),
+                        pic(PicAct::Delete),
+                    );
+                });
+            });
+        });
     }
 
     fn view_ribbon(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
@@ -2021,6 +2541,8 @@ impl VietWordApp {
             Dialog::Comment(_) => "Bình luận mới",
             Dialog::Caption { .. } => "Chèn chú thích hình, bảng",
             Dialog::WordCount => "Đếm từ",
+            Dialog::Alt(_) => "Văn bản thay thế",
+            Dialog::Watermark { .. } => "Hình mờ tùy chỉnh",
         };
         let stats = word_stats(self.session.doc());
         let pages = self.pages;
@@ -2048,7 +2570,9 @@ impl VietWordApp {
                 Dialog::Link { url, text } => {
                     egui::Grid::new("dlg-link").num_columns(2).show(ui, |ui| {
                         let name = ui.label("Địa chỉ").id;
-                        let field = egui::TextEdit::singleline(url).desired_width(320.0);
+                        let field = egui::TextEdit::singleline(url)
+                            .desired_width(320.0)
+                            .hint_text("https://… hoặc mailto:…");
                         first_field = Some(ui.add(field).labelled_by(name));
                         ui.end_row();
                         let name = ui.label("Chữ hiển thị").id;
@@ -2061,13 +2585,6 @@ impl VietWordApp {
                         .labelled_by(name);
                         ui.end_row();
                     });
-                    ui.label(
-                        RichText::new(
-                            "Chỉ nhận địa chỉ http://, https:// hoặc mailto:. Ctrl+bấm vào liên kết để mở.",
-                        )
-                        .size(12.0)
-                        .color(theme::MUTED_FG),
-                    );
                 }
                 Dialog::HeaderFooter {
                     header,
@@ -2116,33 +2633,47 @@ impl VietWordApp {
                             .labelled_by(name);
                     });
                     ui.checkbox(first, "Đánh số cả trang đầu");
-                    ui.label(
-                        RichText::new(
-                            "Theo Nghị định 30/2020, số trang đặt giữa đầu trang và không ghi ở trang đầu.",
-                        )
-                        .size(12.0)
-                        .color(theme::MUTED_FG),
-                    );
                 }
                 Dialog::Margins(m) => {
-                    egui::Grid::new("dlg-margins").num_columns(4).show(ui, |ui| {
-                        for (k, side) in ["Trên", "Dưới", "Trái", "Phải"].iter().enumerate() {
-                            let name = ui.label(*side).id;
-                            ui.add(
-                                egui::DragValue::new(&mut m[k])
-                                    .range(0.0..=200.0)
-                                    .speed(0.5)
-                                    .suffix(" mm"),
-                            )
-                            .labelled_by(name);
-                            if k % 2 == 1 {
-                                ui.end_row();
+                    egui::Grid::new("dlg-margins")
+                        .num_columns(4)
+                        .show(ui, |ui| {
+                            for (k, side) in ["Trên", "Dưới", "Trái", "Phải"].iter().enumerate()
+                            {
+                                let name = ui.label(*side).id;
+                                ui.add(
+                                    egui::DragValue::new(&mut m[k])
+                                        .range(0.0..=200.0)
+                                        .speed(0.5)
+                                        .suffix(" mm"),
+                                )
+                                .labelled_by(name);
+                                if k % 2 == 1 {
+                                    ui.end_row();
+                                }
                             }
-                        }
-                    });
+                        });
+                }
+                Dialog::Watermark { text, diagonal } => {
+                    let name = ui.label("Chữ hình mờ").id;
+                    let field = egui::TextEdit::singleline(text)
+                        .desired_width(400.0)
+                        .hint_text("Ví dụ: BẢN NHÁP, MẬT, TÀI LIỆU NỘI BỘ");
+                    first_field = Some(ui.add(field).labelled_by(name));
+                    ui.checkbox(diagonal, "Chéo trang");
+                }
+                Dialog::Alt(text) => {
+                    let name = ui.label("Mô tả ảnh").id;
+                    let field = egui::TextEdit::multiline(text)
+                        .desired_rows(3)
+                        .desired_width(400.0)
+                        .hint_text("Ảnh cho thấy gì, cho người dùng trình đọc màn hình");
+                    first_field = Some(ui.add(field).labelled_by(name));
                 }
                 Dialog::Note(text) => {
-                    let name = ui.label("Nội dung chú thích (ghi nguồn, giải thích thêm)").id;
+                    let name = ui
+                        .label("Nội dung chú thích (ghi nguồn, giải thích thêm)")
+                        .id;
                     let field = egui::TextEdit::multiline(text)
                         .desired_rows(3)
                         .desired_width(400.0);
@@ -2173,11 +2704,6 @@ impl VietWordApp {
                         .desired_width(400.0)
                         .hint_text("Ví dụ: Sơ đồ hệ thống");
                     first_field = Some(ui.add(field).labelled_by(name));
-                    ui.label(
-                        RichText::new("Số thứ tự tự đếm theo nhãn: Hình 1, Hình 2, Bảng 1…")
-                            .size(12.0)
-                            .color(theme::MUTED_FG),
-                    );
                 }
                 Dialog::WordCount => {
                     egui::Grid::new("dlg-count")
@@ -2280,6 +2806,21 @@ impl VietWordApp {
             Dialog::Comment(text) => ed.add_comment(s, &text),
             Dialog::Caption { label, text } => ed.insert_caption(s, &label, &text),
             Dialog::WordCount => Ok(()),
+            Dialog::Alt(text) => match self.page.picked {
+                Some(id) => ed
+                    .picture(s, id, "image.set", json!({"alt": text}))
+                    .map(|_| ()),
+                None => Ok(()),
+            },
+            Dialog::Watermark { text, diagonal } => {
+                let layout = if diagonal { "diagonal" } else { "horizontal" };
+                s.run(
+                    "design.set",
+                    &json!({"watermark": text, "watermark_layout": layout}),
+                    &Origin::User,
+                )
+                .map(|_| ())
+            }
         };
         self.editor.fix(self.session.doc());
         self.page.reveal_caret();
@@ -2578,7 +3119,7 @@ impl eframe::App for VietWordApp {
             self.confirm = Some(Then::Exit);
         }
         let title = format!(
-            "{}{} — VietWord",
+            "VietWord - {}{}",
             self.doc_name(),
             if self.session.is_dirty() { " •" } else { "" }
         );
@@ -2629,6 +3170,17 @@ impl eframe::App for VietWordApp {
                 )
                 .show(ui, |ui| self.nav_pane(ui, &mut side_acts));
         }
+        // A narrow bar on the right edge opens the side panes, as in a code editor.
+        egui::Panel::right("bar")
+            .exact_size(48.0)
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::CARD)
+                    .stroke(Stroke::new(1.0, theme::BORDER))
+                    .inner_margin(Margin::symmetric(5, 8)),
+            )
+            .show(ui, |ui| self.pane_bar(ui, &mut side_acts));
         if self.show_comments {
             egui::Panel::right("comments")
                 .default_size(280.0)
@@ -2696,6 +3248,16 @@ impl eframe::App for VietWordApp {
         for a in menu_acts {
             self.act(&ctx, a);
         }
+        if interactive
+            && self.dialog.is_none()
+            && !egui::Popup::is_any_open(&ctx)
+            && let Some(at) = out.caret_rect
+            && let Some(url) = self.editor.link_around(self.session.doc())
+        {
+            for a in link_bubble(&ctx, at, &url) {
+                self.act(&ctx, a);
+            }
+        }
         self.caret_page = out.caret_page;
         self.pages = out.pages.max(1);
         self.view = out.view;
@@ -2732,6 +3294,69 @@ impl eframe::App for VietWordApp {
 }
 
 // ---- widgets
+
+/// What a right click on a picture offers.
+fn picture_menu(ui: &mut Ui, acts: &mut Vec<Action>) {
+    for (label, a) in [
+        ("Cắt ảnh", PicAct::Crop),
+        ("Xoay phải 90°", PicAct::Turn(1)),
+        ("Văn bản thay thế…", PicAct::Alt),
+        ("Đặt lại ảnh", PicAct::Reset),
+        ("Xóa ảnh", PicAct::Delete),
+    ] {
+        if ui.button(label).clicked() {
+            acts.push(Action::Pic(a));
+            ui.close();
+        }
+    }
+    ui.menu_button("Bao chữ", |ui| {
+        for (w, label) in WRAPS {
+            if ui.button(label).clicked() {
+                acts.push(Action::Pic(PicAct::Wrap(w)));
+                ui.close();
+            }
+        }
+    });
+}
+
+/// The width of the text on a page, in points.
+fn text_width_pt(doc: &vw_doc::Document) -> f32 {
+    let p = &doc.settings().page;
+    (p.width_mm - p.left_mm - p.right_mm) * 72.0 / 25.4
+}
+
+/// How far from the text's left edge a picture sits when aligned left, centred or right.
+fn across(img: &Image, align: ParaAlign, text_w: f32) -> f32 {
+    let room = (text_w - img.box_size().0).max(0.0);
+    match align {
+        ParaAlign::Left | ParaAlign::Justify => 0.0,
+        ParaAlign::Center => room / 2.0,
+        ParaAlign::Right => room,
+    }
+}
+
+/// A menu item with a colour square before its name; no colour shows as an empty square.
+fn swatch(ui: &mut Ui, color: Option<[u8; 3]>, label: &str, on: bool) -> Response {
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+        match color {
+            Some(c) => {
+                ui.painter()
+                    .rect_filled(r, 2, Color32::from_rgb(c[0], c[1], c[2]));
+            }
+            None => {
+                ui.painter().rect_stroke(
+                    r,
+                    2,
+                    Stroke::new(1.0, theme::BORDER),
+                    egui::StrokeKind::Inside,
+                );
+            }
+        }
+        ui.selectable_label(on, label)
+    })
+    .inner
+}
 
 fn push(acts: &mut Vec<Action>, clicked: bool, a: Action) {
     if clicked {
@@ -2869,6 +3494,43 @@ fn tool_accent(
 
 fn tool(ui: &mut Ui, icon: Icon, tip: &str, on: bool, enabled: bool) -> Response {
     tool_accent(ui, icon, tip, on, enabled, theme::FG, vec2(32.0, 30.0))
+}
+
+/// The bubble under a link at the caret: its real address, and what can be done with it.
+fn link_bubble(ctx: &egui::Context, at: egui::Rect, url: &str) -> Vec<Action> {
+    let mut acts = Vec::new();
+    egui::Area::new(Id::unique("link-bubble"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(at.left_bottom() + vec2(-8.0, 6.0))
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.set_max_width(460.0);
+                    let shown = RichText::new(url).color(theme::PRIMARY).underline();
+                    let address = ui
+                        .add(
+                            egui::Label::new(shown)
+                                .truncate()
+                                .sense(egui::Sense::click()),
+                        )
+                        .on_hover_text("Bấm để mở");
+                    if address.clicked() || ui.button("Mở liên kết").clicked() {
+                        acts.push(Action::OpenLink(url.to_owned()));
+                    }
+                    ui.separator();
+                    if tool_small(ui, Icon::Link, "Sửa liên kết").clicked() {
+                        acts.push(Action::EditLink);
+                    }
+                    if tool_small(ui, Icon::Copy, "Sao chép liên kết").clicked() {
+                        acts.push(Action::CopyLink(url.to_owned()));
+                    }
+                    if tool_small(ui, Icon::Close, "Bỏ liên kết").clicked() {
+                        acts.push(Action::RemoveLink);
+                    }
+                });
+            });
+        });
+    acts
 }
 
 fn tool_small(ui: &mut Ui, icon: Icon, tip: &str) -> Response {

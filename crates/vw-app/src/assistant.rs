@@ -10,8 +10,8 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
 use vs_ai_client::{
-    Ai, AiError, Answer, Cancel, Checked, Estimate, Message, Prepared, Provider, Request, Role,
-    Secret, Stop,
+    Ai, AiError, Answer, Cancel, Checked, Estimate, Kind, Message, Prepared, Provider, Request,
+    Role, Secret, SignIn, Stop,
 };
 use vs_task_pack::Pack;
 use vw_agent::assist::{self, AssistError, Scope, Selection, Task};
@@ -106,7 +106,14 @@ pub struct Assistant {
     consent: Option<(Provider, Ask)>,
     probe: Option<Receiver<Result<Checked, AiError>>>,
     found: Option<Result<Checked, String>>,
+    /// A one-step connection waiting for the browser: its stop, and the page it opened.
+    sign_in: Option<(Cancel, String)>,
+    /// The gateway for one-step connections, when not OpenRouter's own.
+    gateway: Option<(Provider, String)>,
 }
+
+/// How long a one-step connection waits for the person in the browser.
+const SIGN_IN_WAIT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 fn today() -> String {
     chrono::Local::now().format("%d/%m/%Y").to_string()
@@ -183,6 +190,8 @@ impl Assistant {
             consent: None,
             probe: None,
             found: None,
+            sign_in: None,
+            gateway: None,
         };
         a.read_packs();
         a
@@ -451,7 +460,44 @@ impl Assistant {
         self.probe_with(vs_ai_client::find_local);
     }
 
+    /// Uses another gateway for one-step connections, such as an organization's own.
+    pub fn set_gateway(&mut self, gateway: Option<(Provider, String)>) {
+        self.gateway = gateway;
+    }
+
+    /// Starts a one-step connection: returns the page to open in the browser, and waits on
+    /// another thread for the key to come back, then lists the models as [`Self::probe`] does.
+    pub fn sign_in(&mut self) -> Result<String, String> {
+        let gateway = self.gateway.clone().or_else(|| {
+            let page = Kind::OpenRouter.sign_in_page()?;
+            Some((Provider::new(Kind::OpenRouter), page.to_owned()))
+        });
+        let (provider, page) = gateway.ok_or("Chưa có cổng kết nối một chạm.")?;
+        self.sign_in_at(provider, &page)
+    }
+
+    /// Starts signing in at a page, such as the organization's: as [`Self::sign_in`].
+    pub fn sign_in_at(&mut self, provider: Provider, page: &str) -> Result<String, String> {
+        let sign = SignIn::start(provider.clone(), page).map_err(|e| e.message_vi())?;
+        let url = sign.url().to_owned();
+        let cancel = Cancel::default();
+        let stop = cancel.clone();
+        self.probe_with(move || {
+            let key = sign.finish(&stop, SIGN_IN_WAIT)?;
+            vs_ai_client::check(&provider, Some(key))
+        });
+        self.sign_in = Some((cancel, url.clone()));
+        Ok(url)
+    }
+
+    fn stop_sign_in(&mut self) {
+        if let Some((cancel, _)) = self.sign_in.take() {
+            cancel.cancel();
+        }
+    }
+
     fn probe_with(&mut self, look: impl FnOnce() -> Result<Checked, AiError> + Send + 'static) {
+        self.stop_sign_in();
         let (sender, receiver) = mpsc::channel();
         let wake = Arc::clone(&self.wake);
         let started = thread::Builder::new()
@@ -476,6 +522,7 @@ impl Assistant {
     }
 
     pub fn forget_found(&mut self) {
+        self.stop_sign_in();
         (self.probe, self.found) = (None, None);
     }
 
@@ -485,6 +532,11 @@ impl Assistant {
             return Err("Hãy kiểm tra kết nối trước.".to_owned());
         };
         self.ai.connect(checked, model).map_err(|e| e.message_vi())
+    }
+
+    /// The page of a one-step connection under way, to open again.
+    pub fn sign_in_url(&self) -> Option<&str> {
+        self.sign_in.as_ref().map(|(_, url)| url.as_str())
     }
 
     /// The saved key of a provider, with only its last four characters.

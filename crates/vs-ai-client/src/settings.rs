@@ -27,6 +27,8 @@ pub struct Settings {
     /// Off until the person turns it on (AI-F07).
     pub enabled: bool,
     pub provider: Option<Provider>,
+    /// Every provider connected and not removed, to move between them (AI-F01).
+    pub accounts: Vec<Provider>,
     /// The model chosen at each provider, by the provider's address.
     pub models: BTreeMap<String, Model>,
     /// A local model to use when the organization allows only those.
@@ -47,6 +49,7 @@ impl Default for Settings {
         Settings {
             enabled: false,
             provider: None,
+            accounts: Vec::new(),
             models: BTreeMap::new(),
             local: None,
             mask: true,

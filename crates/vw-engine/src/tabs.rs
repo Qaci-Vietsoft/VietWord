@@ -8,9 +8,14 @@
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
-use vw_doc::{Align, BlockId, Document, Image, NumberPlace, PageSetup, sniff_image};
+use unicode_normalization::UnicodeNormalization;
+use vw_doc::{
+    Align, Block, BlockId, BorderLine, Document, FromTop, Image, NumberPlace, PageBorder,
+    PageSetup, Watermark, Wrap, sniff_image,
+};
 
 use crate::commands::{Track, index, param, refuse_agents};
+use crate::format::parse_color;
 use crate::params::target;
 use crate::{Change, CmdError, CommandInfo, Origin, ParamKind, decode_base64};
 
@@ -25,6 +30,7 @@ const MIN_TEXT_MM: f32 = 1.0;
 const MAX_MARGIN_MM: f64 = 500.0;
 const MAX_IMAGE_PT: f64 = 2000.0;
 const MAX_LABEL_CHARS: usize = 30;
+const MAX_ALT_CHARS: usize = 1000;
 
 pub(crate) fn infos() -> Vec<CommandInfo> {
     use ParamKind::{Bool, Integer, Number, OptionalString, String as Str, Target};
@@ -60,6 +66,24 @@ pub(crate) fn infos() -> Vec<CommandInfo> {
                 param("numbers", Str, false),
                 param("number_align", Str, false),
                 param("number_first_page", Bool, false),
+            ],
+            true,
+        ),
+        info(
+            "design.set",
+            "Thiết kế trang cho cả tài liệu: watermark (chữ; rỗng để bỏ), watermark_layout (diagonal, horizontal), watermark_color, page_color (#RRGGBB hoặc null), border (none, single, double), border_color, border_width (pt), font và size của thân bài, heading_color (#RRGGBB hoặc null) của đề mục.",
+            "Design the pages of the whole document: watermark (text; empty to remove), watermark_layout (diagonal, horizontal), watermark_color, page_color (#RRGGBB or null), border (none, single, double), border_color, border_width (pt), body font and size, heading_color (#RRGGBB or null).",
+            vec![
+                param("watermark", Str, false),
+                param("watermark_layout", Str, false),
+                param("watermark_color", Str, false),
+                param("page_color", OptionalString, false),
+                param("border", Str, false),
+                param("border_color", Str, false),
+                param("border_width", Number, false),
+                param("font", OptionalString, false),
+                param("size", Number, false),
+                param("heading_color", OptionalString, false),
             ],
             true,
         ),
@@ -122,16 +146,71 @@ pub(crate) fn infos() -> Vec<CommandInfo> {
         ),
         info(
             "image.resize",
-            "Đổi bề rộng ảnh (pt), giữ tỉ lệ.",
-            "Resize an image to `width` (pt), keeping the aspect ratio.",
-            vec![param("target", Target, true), param("width", Number, true)],
+            "Đổi cỡ ảnh (pt): chỉ `width` hoặc chỉ `height` thì giữ tỉ lệ, cả hai thì kéo giãn.",
+            "Resize a picture (pt): only `width` or only `height` keeps the aspect ratio; both stretch it.",
+            vec![
+                param("target", Target, true),
+                param("width", Number, false),
+                param("height", Number, false),
+            ],
+            true,
+        ),
+        info(
+            "image.crop",
+            "Cắt ảnh: phần bỏ đi ở mỗi cạnh `left`, `top`, `right`, `bottom` theo tỉ lệ 0–0,9 của cả ảnh; giữ tỉ lệ phóng nên ảnh hiện nhỏ lại.",
+            "Crop a picture: the part cut away at each edge `left`, `top`, `right`, `bottom` as a fraction 0–0.9 of the whole picture; the scale is kept, so the picture shown gets smaller.",
+            vec![
+                param("target", Target, true),
+                param("left", Number, false),
+                param("top", Number, false),
+                param("right", Number, false),
+                param("bottom", Number, false),
+            ],
+            true,
+        ),
+        info(
+            "image.set",
+            "Đặt cho ảnh: `rotation` (0, 90, 180, 270 độ theo chiều kim đồng hồ), `flip_h`, `flip_v`, `alt` (văn bản thay thế), `wrap` (inline, square, top_bottom, behind, front), vị trí `x`, `y` (pt, từ mép trái vùng chữ và đầu đoạn; `from_top`: paragraph hoặc page).",
+            "Set a picture's `rotation` (0, 90, 180, 270 degrees clockwise), `flip_h`, `flip_v`, `alt` (alternative text), `wrap` (inline, square, top_bottom, behind, front) and place `x`, `y` (pt, from the text's left edge and the paragraph's top; `from_top`: paragraph or page).",
+            vec![
+                param("target", Target, true),
+                param("rotation", Integer, false),
+                param("flip_h", Bool, false),
+                param("flip_v", Bool, false),
+                param("alt", Str, false),
+                param("wrap", Str, false),
+                param("x", Number, false),
+                param("y", Number, false),
+                param("from_top", Str, false),
+            ],
+            true,
+        ),
+        info(
+            "image.reset",
+            "Đặt lại ảnh như lúc chèn: bỏ cắt, xoay, lật và về cỡ gốc; giữ văn bản thay thế và kiểu bao chữ.",
+            "Reset a picture as inserted: no crop, turn or flip, original size; the alternative text and wrapping stay.",
+            vec![param("target", Target, true)],
+            true,
+        ),
+        info(
+            "image.delete",
+            "Bỏ ảnh của đoạn; chữ của đoạn giữ nguyên.",
+            "Take a paragraph's picture away; its text stays.",
+            vec![param("target", Target, true)],
+            true,
+        ),
+        info(
+            "image.move",
+            "Chuyển ảnh tới ngay sau đoạn `after`, thành một đoạn riêng.",
+            "Move a picture to right after paragraph `after`, in a paragraph of its own.",
+            vec![param("target", Target, true), param("after", Target, true)],
             true,
         ),
         info(
             "toc.insert",
-            "Chèn mục lục sau đoạn đích, lấy từ các đoạn kiểu Tiêu đề 1–3.",
-            "Insert a table of contents after the target, from the paragraphs styled Heading 1–3.",
-            vec![param("target", Target, true)],
+            "Chèn mục lục sau đoạn đích (hoặc ngay trước nó khi `before` là true), lấy từ các đoạn kiểu Tiêu đề 1–3.",
+            "Insert a table of contents after the target (or right before it when `before` is true), from the paragraphs styled Heading 1–3.",
+            vec![param("target", Target, true), param("before", Bool, false)],
             true,
         ),
         info(
@@ -234,11 +313,17 @@ pub(crate) fn execute(
     let run: fn(&mut Cx<'_>) -> Result<Vec<Change>, CmdError> = match command {
         "page.setup" => page_setup,
         "page.header_footer" => header_footer,
+        "design.set" => design_set,
         "table.insert" => table_insert,
         "table.insert_row" | "table.insert_col" | "table.delete_row" | "table.delete_col"
         | "table.delete" => table_edit,
         "image.insert" => image_insert,
         "image.resize" => image_resize,
+        "image.crop" => image_crop,
+        "image.set" => image_set,
+        "image.reset" => image_reset,
+        "image.move" => image_move,
+        "image.delete" => image_delete,
         "toc.insert" => toc_insert,
         "toc.update" => toc_update,
         "caption.insert" => caption_insert,
@@ -415,6 +500,165 @@ fn header_footer(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
     }])
 }
 
+// ---- WRD-F4.4 Thiết kế trang
+
+/// The longest watermark, in characters: a few words that fit across a page.
+const MAX_WATERMARK_CHARS: usize = 60;
+/// The silver Word gives a text watermark.
+const WATERMARK_GRAY: [u8; 3] = [0xC0, 0xC0, 0xC0];
+/// Page border widths Word allows, in points.
+const BORDER_WIDTHS: std::ops::RangeInclusive<f64> = 0.25..=6.0;
+
+fn color_param(p: &Map<String, Value>, name: &str) -> Result<Option<Option<[u8; 3]>>, CmdError> {
+    match p.get(name) {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        Some(v) => {
+            let c = v.as_str().and_then(parse_color).ok_or_else(|| {
+                bad(format!(
+                    "Tham số '{name}' phải là màu dạng #RRGGBB, ví dụ #FFF2CC."
+                ))
+            })?;
+            Ok(Some(Some(c)))
+        }
+    }
+}
+
+fn design_json(s: &vw_doc::Settings) -> Value {
+    let hex = |c: [u8; 3]| format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2]);
+    let d = &s.design;
+    json!({
+        "watermark": d.watermark.as_ref().map(|w| json!({
+            "text": w.text,
+            "layout": if w.diagonal { "diagonal" } else { "horizontal" },
+            "color": hex(w.color),
+        })),
+        "page_color": d.page_color.map(hex),
+        "border": d.border.map(|b| json!({
+            "line": match b.line { BorderLine::Single => "single", BorderLine::Double => "double" },
+            "color": hex(b.color),
+            "width": b.width_pt,
+        })),
+        "font": s.base.font,
+        "size": s.base.size_pt,
+        "heading_color": s.base.heading_color.map(hex),
+    })
+}
+
+fn design_set(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
+    refuse_agents(cx.command, cx.origin)?;
+    let p = cx.p;
+    let old = cx.doc.settings().clone();
+    let mut s = old.clone();
+    let d = &mut s.design;
+
+    let diagonal = match p.get("watermark_layout").and_then(Value::as_str) {
+        None => None,
+        Some("diagonal") => Some(true),
+        Some("horizontal") => Some(false),
+        Some(_) => {
+            return Err(bad(
+                "Tham số 'watermark_layout' phải là diagonal hoặc horizontal.",
+            ));
+        }
+    };
+    let watermark_color = color_param(p, "watermark_color")?.flatten();
+    if let Some(text) = p.get("watermark").and_then(Value::as_str) {
+        let text: String = text.trim().nfc().collect();
+        if text.chars().count() > MAX_WATERMARK_CHARS {
+            return Err(bad(format!(
+                "Chữ watermark dài quá {MAX_WATERMARK_CHARS} ký tự; hãy viết ngắn hơn."
+            )));
+        }
+        d.watermark = (!text.is_empty()).then_some(Watermark {
+            text,
+            diagonal: true,
+            color: WATERMARK_GRAY,
+        });
+    }
+    if let Some(w) = d.watermark.as_mut() {
+        if let Some(diagonal) = diagonal {
+            w.diagonal = diagonal;
+        }
+        if let Some(c) = watermark_color {
+            w.color = c;
+        }
+    }
+    if let Some(c) = color_param(p, "page_color")? {
+        d.page_color = c;
+    }
+
+    let line = match p.get("border").and_then(Value::as_str) {
+        None => None,
+        Some("none") => Some(None),
+        Some("single") => Some(Some(BorderLine::Single)),
+        Some("double") => Some(Some(BorderLine::Double)),
+        Some(_) => {
+            return Err(bad("Tham số 'border' phải là none, single hoặc double."));
+        }
+    };
+    let width = match p.get("border_width").and_then(Value::as_f64) {
+        Some(w) if !BORDER_WIDTHS.contains(&w) => {
+            return Err(bad("Độ dày viền trang phải từ 0,25 đến 6 pt."));
+        }
+        w => w.map(|w| w as f32),
+    };
+    let border_color = color_param(p, "border_color")?.flatten();
+    match line {
+        Some(None) => d.border = None,
+        Some(Some(line)) => {
+            let b = d.border.get_or_insert(PageBorder {
+                line,
+                color: [0, 0, 0],
+                width_pt: 0.5,
+            });
+            b.line = line;
+        }
+        None => {}
+    }
+    if let Some(b) = d.border.as_mut() {
+        if let Some(w) = width {
+            b.width_pt = w;
+        }
+        if let Some(c) = border_color {
+            b.color = c;
+        }
+    }
+
+    match p.get("font") {
+        Some(Value::Null) => s.base.font = None,
+        Some(Value::String(f)) => {
+            let f = f.trim();
+            if f.is_empty() || f.chars().count() > 64 {
+                return Err(bad("Tên phông phải có từ 1 đến 64 ký tự."));
+            }
+            s.base.font = Some(f.to_owned());
+        }
+        _ => {}
+    }
+    if let Some(size) = p.get("size").and_then(Value::as_f64) {
+        if !(6.0..=72.0).contains(&size) {
+            return Err(bad("Cỡ chữ thân bài phải từ 6 đến 72 pt."));
+        }
+        s.base.size_pt = Some(size as f32);
+    }
+    if let Some(c) = color_param(p, "heading_color")? {
+        s.base.heading_color = c;
+    }
+
+    if s == old {
+        return Ok(Vec::new());
+    }
+    let (o, n) = (design_json(&old), design_json(&s));
+    cx.doc.set_settings(s);
+    Ok(vec![Change {
+        target: DOC.into(),
+        property: "design".into(),
+        old: o,
+        new: n,
+    }])
+}
+
 // ---- WRD-F3.1 Bảng
 
 fn table_insert(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
@@ -484,15 +728,189 @@ fn text_width_pt(doc: &Document) -> f32 {
 }
 
 fn width_param(p: &Map<String, Value>) -> Result<Option<f32>, CmdError> {
-    match p.get("width").and_then(Value::as_f64) {
+    size_param(p, "width")
+}
+
+fn size_param(p: &Map<String, Value>, name: &str) -> Result<Option<f32>, CmdError> {
+    match p.get(name).and_then(Value::as_f64) {
         None => Ok(None),
         Some(w) if (1.0..=MAX_IMAGE_PT).contains(&w) => Ok(Some(w as f32)),
-        Some(_) => Err(bad("Tham số 'width' phải từ 1 đến 2000 pt.")),
+        Some(_) => Err(bad(format!("Tham số '{name}' phải từ 1 đến 2000 pt."))),
     }
 }
 
 fn image_json(i: &Image) -> Value {
-    json!({"kind": i.kind.extension(), "width": i.width_pt, "height": i.height_pt})
+    json!({
+        "kind": i.kind.extension(),
+        "width": i.width_pt,
+        "height": i.height_pt,
+        "crop": i.crop,
+        "rotation": i.rotation,
+        "flip_h": i.flip_h,
+        "flip_v": i.flip_v,
+        "alt": i.alt,
+        "wrap": i.wrap.code(),
+        "x": i.offset[0],
+        "y": i.offset[1],
+    })
+}
+
+/// The picture of a paragraph, for a command that changes it.
+fn picture(cx: &Cx<'_>, id: BlockId) -> Result<Image, CmdError> {
+    refuse_agents(cx.command, cx.origin)?;
+    cx.doc
+        .paragraph(id)?
+        .image()
+        .cloned()
+        .ok_or_else(|| bad("Đoạn này không có ảnh."))
+}
+
+/// Puts a changed picture back, as one change.
+fn replace_picture(
+    cx: &mut Cx<'_>,
+    id: BlockId,
+    old: &Image,
+    new: Image,
+) -> Result<Vec<Change>, CmdError> {
+    let described = image_json(&new);
+    cx.doc.set_image(id, Some(new))?;
+    Ok(vec![Change {
+        target: cx.doc.reference(id)?,
+        property: "image".into(),
+        old: image_json(old),
+        new: described,
+    }])
+}
+
+/// The most of a picture that cropping may take from one side, or from two opposite sides.
+const MAX_CROP: f32 = 0.9;
+
+fn image_crop(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
+    let id = target(cx.p, "target")?;
+    let old = picture(cx, id)?;
+    let mut crop = old.crop;
+    for (k, name) in ["left", "top", "right", "bottom"].iter().enumerate() {
+        if let Some(v) = cx.p.get(*name).and_then(Value::as_f64) {
+            if !(0.0..=f64::from(MAX_CROP)).contains(&v) {
+                return Err(bad(format!("Tham số '{name}' phải từ 0 đến 0,9.")));
+            }
+            crop[k] = v as f32;
+        }
+    }
+    if crop[0] + crop[2] > MAX_CROP || crop[1] + crop[3] > MAX_CROP {
+        return Err(bad(
+            "Phần cắt ở hai cạnh đối nhau phải chừa lại ít nhất một phần mười ảnh.",
+        ));
+    }
+    // The scale stays: the whole picture's size, then the part of it left.
+    let whole_w = old.width_pt / (1.0 - old.crop[0] - old.crop[2]).max(0.05);
+    let whole_h = old.height_pt / (1.0 - old.crop[1] - old.crop[3]).max(0.05);
+    let mut new = old.clone();
+    new.crop = crop;
+    new.width_pt = whole_w * (1.0 - crop[0] - crop[2]);
+    new.height_pt = whole_h * (1.0 - crop[1] - crop[3]);
+    replace_picture(cx, id, &old, new)
+}
+
+fn image_set(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
+    let id = target(cx.p, "target")?;
+    let old = picture(cx, id)?;
+    let mut new = old.clone();
+    if let Some(r) = cx.p.get("rotation").and_then(Value::as_i64) {
+        if r % 90 != 0 {
+            return Err(bad("Tham số 'rotation' phải là 0, 90, 180 hoặc 270."));
+        }
+        new.rotation = u16::try_from(r.rem_euclid(360)).unwrap_or_default();
+    }
+    if let Some(f) = cx.p.get("flip_h").and_then(Value::as_bool) {
+        new.flip_h = f;
+    }
+    if let Some(f) = cx.p.get("flip_v").and_then(Value::as_bool) {
+        new.flip_v = f;
+    }
+    if let Some(alt) = cx.p.get("alt").and_then(Value::as_str) {
+        let alt: String = alt.trim().nfc().collect();
+        if alt.chars().count() > MAX_ALT_CHARS {
+            return Err(bad("Văn bản thay thế dài quá 1000 ký tự."));
+        }
+        new.alt = alt;
+    }
+    if let Some(code) = cx.p.get("wrap").and_then(Value::as_str) {
+        new.wrap = Wrap::from_code(code).ok_or_else(|| {
+            bad("Tham số 'wrap' phải là inline, square, top_bottom, behind hoặc front.")
+        })?;
+    }
+    for (k, name) in ["x", "y"].iter().enumerate() {
+        if let Some(v) = cx.p.get(*name).and_then(Value::as_f64) {
+            if !(-MAX_IMAGE_PT..=MAX_IMAGE_PT).contains(&v) {
+                return Err(bad(format!("Tham số '{name}' phải từ -2000 đến 2000 pt.")));
+            }
+            new.offset[k] = v as f32;
+        }
+    }
+    match cx.p.get("from_top").and_then(Value::as_str) {
+        None => {}
+        Some("paragraph") => new.from_top = FromTop::Paragraph,
+        Some("page") => new.from_top = FromTop::Page,
+        Some(_) => return Err(bad("Tham số 'from_top' phải là paragraph hoặc page.")),
+    }
+    replace_picture(cx, id, &old, new)
+}
+
+fn image_reset(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
+    let id = target(cx.p, "target")?;
+    let old = picture(cx, id)?;
+    let (_, w, h) = sniff_image(&old.data)
+        .filter(|(_, w, h)| *w > 0 && *h > 0)
+        .ok_or_else(|| bad("Không đọc được cỡ gốc của ảnh."))?;
+    let width = (w as f32 * 0.75).min(text_width_pt(cx.doc));
+    let mut new = Image::new(
+        old.data.clone(),
+        old.kind,
+        width,
+        width * h as f32 / w as f32,
+    );
+    new.alt.clone_from(&old.alt);
+    new.wrap = old.wrap;
+    new.offset = old.offset;
+    new.from_top = old.from_top;
+    replace_picture(cx, id, &old, new)
+}
+
+fn image_delete(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
+    let id = target(cx.p, "target")?;
+    let old = picture(cx, id)?;
+    cx.doc.set_image(id, None)?;
+    Ok(vec![Change {
+        target: cx.doc.reference(id)?,
+        property: "image".into(),
+        old: image_json(&old),
+        new: Value::Null,
+    }])
+}
+
+fn image_move(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
+    let id = target(cx.p, "target")?;
+    let after = target(cx.p, "after")?;
+    let image = picture(cx, id)?;
+    cx.doc.paragraph(after)?;
+    let old = json!(cx.doc.index_of(id).ok());
+    let moved = if cx.doc.paragraph(id)?.text().is_empty() {
+        cx.doc.move_paragraph_after(id, after)?;
+        id
+    } else {
+        // The paragraph's text stays where it is; the picture gets a paragraph of its own.
+        let new = cx.doc.insert_paragraph_after(after, "", None)?;
+        cx.doc.set_image(id, None)?;
+        cx.doc.set_image(new, Some(image))?;
+        new
+    };
+    Ok(vec![Change {
+        target: cx.doc.reference(moved)?,
+        property: "position".into(),
+        old,
+        new: json!(cx.doc.index_of(moved).ok()),
+    }])
 }
 
 fn image_insert(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
@@ -509,12 +927,7 @@ fn image_insert(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
         // A pixel is 0.75 pt at 96 dpi; a large picture fits the text width.
         None => (w as f32 * 0.75).min(text_width_pt(cx.doc)),
     };
-    let image = Image {
-        data: Arc::from(data),
-        kind,
-        width_pt: width,
-        height_pt: width * h as f32 / w as f32,
-    };
+    let image = Image::new(Arc::from(data), kind, width, width * h as f32 / w as f32);
     let new = cx.doc.insert_paragraph_after(id, "", None)?;
     let mut props = cx.doc.paragraph(new)?.props().clone();
     props.align = Align::Center;
@@ -530,26 +943,19 @@ fn image_insert(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
 }
 
 fn image_resize(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
-    refuse_agents(cx.command, cx.origin)?;
     let id = target(cx.p, "target")?;
-    let width = width_param(cx.p)?.unwrap_or_default();
-    let old = cx
-        .doc
-        .paragraph(id)?
-        .image()
-        .cloned()
-        .ok_or_else(|| bad("Đoạn này không có ảnh."))?;
+    let old = picture(cx, id)?;
+    let ratio = old.height_pt / old.width_pt.max(f32::EPSILON);
+    let (width, height) = match (size_param(cx.p, "width")?, size_param(cx.p, "height")?) {
+        (Some(w), Some(h)) => (w, h),
+        (Some(w), None) => (w, w * ratio),
+        (None, Some(h)) => (h / ratio.max(f32::EPSILON), h),
+        (None, None) => return Err(bad("Cần tham số 'width' hoặc 'height'.")),
+    };
     let mut image = old.clone();
     image.width_pt = width;
-    image.height_pt = width * old.height_pt / old.width_pt.max(f32::EPSILON);
-    let new = image_json(&image);
-    cx.doc.set_image(id, Some(image))?;
-    Ok(vec![Change {
-        target: cx.doc.reference(id)?,
-        property: "image".into(),
-        old: image_json(&old),
-        new,
-    }])
+    image.height_pt = height;
+    replace_picture(cx, id, &old, image)
 }
 
 // ---- WRD-F2.2 Mục lục
@@ -600,9 +1006,21 @@ fn toc_insert(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
             "Tài liệu đã có mục lục; dùng lệnh toc.update để cập nhật.",
         ));
     }
-    let title = cx
-        .doc
-        .insert_paragraph_after(id, TOC_TITLE, Some(TOC_TITLE_STYLE))?;
+    let title = if flag(cx.p, "before", false) {
+        let at = cx
+            .doc
+            .blocks()
+            .iter()
+            .position(|b| matches!(b, Block::Para(p) if p.id() == id))
+            .ok_or_else(|| {
+                bad("Chỉ chèn được mục lục trước một đoạn trong thân bài, không trong bảng.")
+            })?;
+        cx.doc
+            .insert_paragraph(at, TOC_TITLE, Some(TOC_TITLE_STYLE))
+    } else {
+        cx.doc
+            .insert_paragraph_after(id, TOC_TITLE, Some(TOC_TITLE_STYLE))?
+    };
     let n = fill_toc(cx.doc, title)?;
     Ok(vec![Change {
         target: cx.doc.reference(title)?,

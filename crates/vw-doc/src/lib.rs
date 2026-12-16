@@ -251,13 +251,73 @@ pub struct ParaProps {
     pub toc: Option<BlockId>,
     /// A numbered caption with this label ("Hình", "Bảng"); the number is counted, not stored.
     pub caption: Option<String>,
+    /// How far the first line starts right of the others, in points; negative for a hanging
+    /// first line. None for none.
+    pub first_line_pt: Option<f32>,
 }
 
 /// The kind of an image's bytes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ImageKind {
+    #[default]
     Png,
     Jpeg,
+}
+
+/// How text goes around a picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Wrap {
+    /// In line with the text: the picture takes its own line in its paragraph.
+    #[default]
+    Inline,
+    /// Text runs beside the picture, on the side with more room.
+    Square,
+    /// Text stops above the picture and goes on below it.
+    TopBottom,
+    /// The picture is behind the text, which runs over it.
+    Behind,
+    /// The picture is in front of the text and covers it.
+    Front,
+}
+
+impl Wrap {
+    pub const ALL: [Wrap; 5] = [
+        Wrap::Inline,
+        Wrap::Square,
+        Wrap::TopBottom,
+        Wrap::Behind,
+        Wrap::Front,
+    ];
+
+    /// The name used by commands.
+    pub fn code(self) -> &'static str {
+        match self {
+            Wrap::Inline => "inline",
+            Wrap::Square => "square",
+            Wrap::TopBottom => "top_bottom",
+            Wrap::Behind => "behind",
+            Wrap::Front => "front",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Wrap> {
+        Wrap::ALL.into_iter().find(|w| w.code() == code)
+    }
+
+    /// Whether the picture keeps a line of its own in the flow of text.
+    pub fn is_inline(self) -> bool {
+        self == Wrap::Inline
+    }
+}
+
+/// Where a picture that is not in line is measured from, top to bottom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FromTop {
+    /// The top of the paragraph it is anchored to.
+    #[default]
+    Paragraph,
+    /// The top edge of the page.
+    Page,
 }
 
 impl ImageKind {
@@ -277,13 +337,50 @@ impl ImageKind {
     }
 }
 
-/// An image shown in a paragraph of its own, at a size in points.
-#[derive(Debug, Clone, PartialEq)]
+/// A picture anchored to a paragraph, at a size in points. In line, it is shown above the
+/// paragraph's text; otherwise it sits at `offset` and text goes around it as `wrap` says.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Image {
     pub data: Arc<[u8]>,
     pub kind: ImageKind,
+    /// The size shown, before turning: what is left after cropping, scaled.
     pub width_pt: f32,
     pub height_pt: f32,
+    /// The parts cut away, as fractions of the whole picture: left, top, right, bottom.
+    pub crop: [f32; 4],
+    /// A clockwise turn in degrees: 0, 90, 180 or 270.
+    pub rotation: u16,
+    pub flip_h: bool,
+    pub flip_v: bool,
+    /// Words read out in place of the picture.
+    pub alt: String,
+    pub wrap: Wrap,
+    /// For a picture not in line: from the left edge of the text, and from the top (`from_top`),
+    /// in points.
+    pub offset: [f32; 2],
+    pub from_top: FromTop,
+}
+
+impl Image {
+    /// A picture in line, uncropped, unturned.
+    pub fn new(data: Arc<[u8]>, kind: ImageKind, width_pt: f32, height_pt: f32) -> Image {
+        Image {
+            data,
+            kind,
+            width_pt,
+            height_pt,
+            ..Image::default()
+        }
+    }
+
+    /// The width and height it takes on the page, after turning.
+    pub fn box_size(&self) -> (f32, f32) {
+        if self.rotation % 180 == 90 {
+            (self.height_pt, self.width_pt)
+        } else {
+            (self.width_pt, self.height_pt)
+        }
+    }
 }
 
 /// The kind and pixel size (width, height) of PNG or JPEG bytes, from their header.
@@ -490,11 +587,31 @@ impl Paragraph {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cell {
     paras: Vec<Paragraph>,
+    /// Grid columns covered: 1 for a plain cell, 0 for one covered by a merged cell on its left.
+    span: u16,
+    /// The cell carries on the merged cell above it (Word's `w:vMerge` without "restart").
+    merged_down: bool,
 }
 
 impl Cell {
+    fn of(paras: Vec<Paragraph>) -> Cell {
+        Cell {
+            paras,
+            span: 1,
+            merged_down: false,
+        }
+    }
     pub fn paragraphs(&self) -> &[Paragraph] {
         &self.paras
+    }
+    /// How many grid columns the cell covers: 1 for a plain cell, 0 for a cell covered by a
+    /// merged cell on its left.
+    pub fn span(&self) -> u16 {
+        self.span
+    }
+    /// Whether the cell carries on the merged cell above it.
+    pub fn merged_down(&self) -> bool {
+        self.merged_down
     }
 }
 
@@ -589,9 +706,54 @@ pub enum NumberPlace {
     Footer,
 }
 
-/// Document-wide settings: the page, header and footer, page numbers.
+/// The font and size of body text, where a paragraph's style and runs do not say otherwise.
+/// None for VietWord's own (Times New Roman 13).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Base {
+    pub font: Option<String>,
+    pub size_pt: Option<f32>,
+    /// The colour of the title and headings, from the document's colour set; None for black.
+    pub heading_color: Option<[u8; 3]>,
+}
+
+/// Text set behind the content of every page, such as "BẢN NHÁP" (WRD-F4.4).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Watermark {
+    pub text: String,
+    /// Across the page from bottom left to top right; otherwise level.
+    pub diagonal: bool,
+    pub color: [u8; 3],
+}
+
+/// The line drawn by a page border.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum BorderLine {
+    #[default]
+    Single,
+    Double,
+}
+
+/// A line around each page, a little inside its edge.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PageBorder {
+    pub line: BorderLine,
+    pub color: [u8; 3],
+    pub width_pt: f32,
+}
+
+/// How the pages look as a whole: watermark, page colour and page border (WRD-F4.4).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Design {
+    pub watermark: Option<Watermark>,
+    pub page_color: Option<[u8; 3]>,
+    pub border: Option<PageBorder>,
+}
+
+/// Document-wide settings: the page, header and footer, page numbers, the page design.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Settings {
+    /// Body text font and size.
+    pub base: Base,
     pub page: PageSetup,
     pub header: String,
     pub footer: String,
@@ -599,6 +761,7 @@ pub struct Settings {
     pub number_align: Align,
     /// Show the page number on the first page too (Decree 30 leaves it off).
     pub number_first_page: bool,
+    pub design: Design,
 }
 
 /// Where a paragraph read from a file was placed, and whether its id had to change.
@@ -694,6 +857,33 @@ impl Document {
         let id = self.new_id();
         self.insert_at(after_of(loc), Paragraph::new(id, text, style));
         Ok(id)
+    }
+
+    /// Moves a paragraph, with its id, comments and notes, to right after another one.
+    pub fn move_paragraph_after(&mut self, id: BlockId, after: BlockId) -> Result<(), DocError> {
+        if id == after {
+            return Ok(());
+        }
+        self.locate(after)?;
+        let para = match self.locate(id)? {
+            Loc::Body(i) => match self.blocks.remove(i) {
+                Block::Para(p) => p,
+                b @ Block::Table(_) => {
+                    self.blocks.insert(i, b);
+                    return Err(DocError::NotAParagraph(id));
+                }
+            },
+            Loc::Cell(i, r, c, k) => {
+                let cell = self.cell_mut(i, r, c).ok_or(DocError::StaleId(id))?;
+                if cell.paras.len() <= 1 {
+                    return Err(DocError::LastInCell);
+                }
+                cell.paras.remove(k)
+            }
+        };
+        let loc = self.locate(after)?;
+        self.insert_at(after_of(loc), para);
+        Ok(())
     }
 
     /// The blocks of the body, in order.
@@ -1264,6 +1454,8 @@ impl Document {
     fn new_cell(&mut self) -> Cell {
         let id = self.new_id();
         Cell {
+            span: 1,
+            merged_down: false,
             paras: vec![Paragraph::new(id, "", None)],
         }
     }
@@ -1329,7 +1521,7 @@ impl Document {
                     let p = self.new_id();
                     paras.push(Paragraph::new(p, "", None));
                 }
-                out.push(Cell { paras });
+                out.push(Cell::of(paras));
             }
             while out.len() < cols {
                 out.push(self.new_cell());
@@ -1358,6 +1550,61 @@ impl Document {
         Ok(())
     }
 
+    /// Merges cell (`row`, `col`) with the `span - 1` cells on its right, which must be empty:
+    /// they stay in the grid, covered. A span of 1 undoes a merge.
+    pub fn merge_cells(
+        &mut self,
+        table: BlockId,
+        row: usize,
+        col: usize,
+        span: u16,
+    ) -> Result<(), DocError> {
+        let t = self.table_mut(table)?;
+        let cols = t.cols();
+        let span = usize::from(span.max(1));
+        let r = t.rows.get_mut(row).ok_or(DocError::BadTableShape)?;
+        if col + span > cols || r[col].span == 0 {
+            return Err(DocError::BadTableShape);
+        }
+        let old = usize::from(r[col].span.max(1));
+        for c in &mut r[col + 1..col + old.max(span)] {
+            c.span = 1;
+        }
+        for c in &mut r[col + 1..col + span] {
+            c.span = 0;
+        }
+        r[col].span = span as u16;
+        Ok(())
+    }
+
+    /// Marks cell (`row`, `col`) as carrying on the merged cell above it, or not.
+    pub fn set_merged_down(
+        &mut self,
+        table: BlockId,
+        row: usize,
+        col: usize,
+        down: bool,
+    ) -> Result<(), DocError> {
+        let t = self.table_mut(table)?;
+        let cell = t
+            .rows
+            .get_mut(row)
+            .and_then(|r| r.get_mut(col))
+            .ok_or(DocError::BadTableShape)?;
+        cell.merged_down = down && row > 0;
+        Ok(())
+    }
+
+    /// Takes every merge out of a table (before its columns change).
+    fn unmerge(&mut self, table: BlockId) -> Result<(), DocError> {
+        let t = self.table_mut(table)?;
+        for c in t.rows.iter_mut().flatten() {
+            c.span = 1;
+            c.merged_down = false;
+        }
+        Ok(())
+    }
+
     /// Inserts an empty column before column `at` (at the end when `at` is the column count).
     pub fn insert_col(&mut self, table: BlockId, at: usize) -> Result<(), DocError> {
         let (n, cols) = {
@@ -1367,6 +1614,7 @@ impl Document {
         if at > cols || cols >= MAX_COLS {
             return Err(DocError::BadTableShape);
         }
+        self.unmerge(table)?;
         let new: Vec<Cell> = (0..n).map(|_| self.new_cell()).collect();
         let t = self.table_mut(table)?;
         for (row, cell) in t.rows.iter_mut().zip(new) {
@@ -1401,6 +1649,8 @@ impl Document {
         if t.cols() == 1 {
             return self.delete_table(table);
         }
+        self.unmerge(table)?;
+        let t = self.table_mut(table)?;
         let mut gone = Vec::new();
         for row in &mut t.rows {
             let cell = row.remove(at);
