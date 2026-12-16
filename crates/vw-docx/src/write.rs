@@ -6,8 +6,8 @@ use std::io::{Cursor, Write};
 use std::sync::Arc;
 
 use vw_doc::{
-    Align, Block, BlockId, Comment, Document, Footnote, Image, ImageKind, ListKind, NumberPlace,
-    ParaProps, Paragraph, RevisionKind, Table, TextFormat, VertAlign,
+    Align, Block, BlockId, Comment, Document, Footnote, FromTop, Image, ImageKind, ListKind,
+    NumberPlace, ParaProps, Paragraph, RevisionKind, Table, TextFormat, VertAlign, Wrap,
 };
 use zip::write::SimpleFileOptions;
 
@@ -582,13 +582,76 @@ impl<'a> Out<'a> {
         self.media
             .push((format!("word/{name}"), image.data.clone()));
         let rid = self.rel("image", name, false);
-        let cx = (image.width_pt * EMU_PER_PT).round() as i64;
-        let cy = (image.height_pt * EMU_PER_PT).round() as i64;
-        let _ = write!(
-            xml,
-            r#"<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="{cx}" cy="{cy}"/><wp:docPr id="{n}" name="Ảnh {n}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="{NS_PIC}"><pic:pic><pic:nvPicPr><pic:cNvPr id="{n}" name="image{n}.{ext}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#,
+        let emu = |pt: f32| (pt * EMU_PER_PT).round() as i64;
+        let (cx, cy) = (emu(image.width_pt), emu(image.height_pt));
+        // A quarter turn needs room for the turned picture around the unturned one.
+        let (ex, ey) = if image.rotation % 180 == 90 {
+            (((cy - cx) / 2).max(0), ((cx - cy) / 2).max(0))
+        } else {
+            (0, 0)
+        };
+        let extent = format!(
+            r#"<wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="{ex}" t="{ey}" r="{ex}" b="{ey}"/>"#
+        );
+        let descr = if image.alt.is_empty() {
+            String::new()
+        } else {
+            format!(r#" descr="{}""#, escape(&image.alt))
+        };
+        let doc_pr = format!(r#"<wp:docPr id="{n}" name="Ảnh {n}"{descr}/>"#);
+        // Cropping, in thousandths of a percent of the whole picture.
+        let pct = |f: f32| (f * 100_000.0).round() as i64;
+        let mut src = String::new();
+        for (k, side) in ["l", "t", "r", "b"].iter().enumerate() {
+            if pct(image.crop[k]) != 0 {
+                let _ = write!(src, r#" {side}="{}""#, pct(image.crop[k]));
+            }
+        }
+        let src_rect = if src.is_empty() {
+            String::new()
+        } else {
+            format!("<a:srcRect{src}/>")
+        };
+        let mut turn = String::new();
+        if image.rotation != 0 {
+            let _ = write!(turn, r#" rot="{}""#, i64::from(image.rotation) * 60_000);
+        }
+        if image.flip_h {
+            turn.push_str(r#" flipH="1""#);
+        }
+        if image.flip_v {
+            turn.push_str(r#" flipV="1""#);
+        }
+        let graphic = format!(
+            r#"<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="{NS_PIC}"><pic:pic><pic:nvPicPr><pic:cNvPr id="{n}" name="image{n}.{ext}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="{rid}"/>{src_rect}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm{turn}><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>"#,
             ext = image.kind.extension()
         );
+        xml.push_str("<w:r><w:drawing>");
+        if image.wrap == Wrap::Inline {
+            let _ = write!(
+                xml,
+                r#"<wp:inline distT="0" distB="0" distL="0" distR="0">{extent}{doc_pr}{graphic}</wp:inline>"#
+            );
+        } else {
+            let behind = u8::from(image.wrap == Wrap::Behind);
+            let from_top = match image.from_top {
+                FromTop::Paragraph => "paragraph",
+                FromTop::Page => "page",
+            };
+            let wrap = match image.wrap {
+                Wrap::Square => r#"<wp:wrapSquare wrapText="bothSides"/>"#,
+                Wrap::TopBottom => "<wp:wrapTopAndBottom/>",
+                Wrap::Inline | Wrap::Behind | Wrap::Front => "<wp:wrapNone/>",
+            };
+            let _ = write!(
+                xml,
+                r#"<wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="{z}" behindDoc="{behind}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>{x}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="{from_top}"><wp:posOffset>{y}</wp:posOffset></wp:positionV>{extent}{wrap}{doc_pr}{graphic}</wp:anchor>"#,
+                z = 251_658_240 + n,
+                x = emu(image.offset[0]),
+                y = emu(image.offset[1]),
+            );
+        }
+        xml.push_str("</w:drawing></w:r>");
     }
 
     /// Page size and margins, and the header and footer parts.

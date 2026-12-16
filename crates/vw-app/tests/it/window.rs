@@ -659,7 +659,9 @@ fn a_picture_is_turned_described_cropped_and_dragged_right_with_text_on_its_left
     w.0.key_press(egui::Key::Enter);
     w.0.run_ok();
     let cut = picture_of(&w);
-    assert!(cut.crop[2] > 0.1, "{:?}", cut.crop);
+    // The picture was flipped, so the right side on screen is the left side of the source
+    // image, which is what the crop (kept in source terms, as in the file) records.
+    assert!(cut.crop[0] > 0.1 && cut.crop[2] == 0.0, "{:?}", cut.crop);
     assert!(cut.width_pt < before.width_pt && cut.height_pt == before.height_pt);
 
     w.click("Bao chữ");

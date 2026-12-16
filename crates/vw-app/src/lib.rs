@@ -8,4 +8,5 @@ pub mod assistant;
 pub mod editor;
 mod icons;
 mod page;
+mod picture;
 mod theme;

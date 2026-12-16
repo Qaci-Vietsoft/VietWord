@@ -10,8 +10,8 @@ use quick_xml::events::{BytesStart, Event};
 use std::sync::Arc;
 
 use vw_doc::{
-    Align, Base, BlockId, Document, Image, ListKind, NumberPlace, ParaProps, Revision,
-    RevisionKind, Run, TextFormat, VertAlign, sniff_image,
+    Align, Base, BlockId, Document, FromTop, Image, ListKind, NumberPlace, ParaProps, Revision,
+    RevisionKind, Run, TextFormat, VertAlign, Wrap, sniff_image,
 };
 
 use crate::{DocxError, Loaded};
@@ -539,6 +539,8 @@ struct Pending {
     caption: Option<(usize, String)>,
     image_rel: Option<String>,
     extent: Option<(i64, i64)>,
+    /// How the paragraph's picture is cropped, turned, described and placed.
+    look: Option<Drawing>,
     /// The author of a tracked new paragraph.
     created: Option<String>,
     /// The style and properties from before a tracked change, and its author.
@@ -634,7 +636,52 @@ struct At {
     /// The paragraphs and runs a text box interrupted: its paragraphs are read as paragraphs
     /// of their own, before the one it sits in.
     boxes: Vec<(Option<Pending>, Option<TextFormat>, usize)>,
+    /// The drawing being read (`wp:inline` or `wp:anchor`).
+    drawing: Option<Drawing>,
+    /// Inside `wp:posOffset` of the horizontal (0) or vertical (1) position.
+    pos_axis: Option<usize>,
+    in_pos_offset: bool,
 }
+
+/// What a drawing says about its picture.
+#[derive(Debug, Clone, Default)]
+struct Drawing {
+    blip: Option<String>,
+    extent: Option<(i64, i64)>,
+    behind: bool,
+    wrap: Wrap,
+    /// Offsets in EMU, and what they are measured from.
+    offset: [i64; 2],
+    from: [String; 2],
+    crop: [f32; 4],
+    rotation: u16,
+    flip_h: bool,
+    flip_v: bool,
+    alt: String,
+}
+
+impl Drawing {
+    /// Puts what was read on a picture. Offsets from the page or the margin are left for
+    /// `place_floating`, which knows the margins.
+    fn apply(&self, image: &mut Image) {
+        image.crop = self.crop;
+        image.rotation = self.rotation;
+        image.flip_h = self.flip_h;
+        image.flip_v = self.flip_v;
+        image.alt.clone_from(&self.alt);
+        image.wrap = self.wrap;
+        image.offset = [
+            self.offset[0] as f32 / EMU_PER_PT,
+            self.offset[1] as f32 / EMU_PER_PT,
+        ];
+        image.from_top = match self.from[1].as_str() {
+            "page" | "margin" | "topMargin" => FromTop::Page,
+            _ => FromTop::Paragraph,
+        };
+    }
+}
+
+const EMU_PER_PT: f32 = 12_700.0;
 
 impl At {
     fn hidden(&self) -> bool {
@@ -669,6 +716,8 @@ impl At {
 /// What the document collects while placing paragraphs, to tie up at the end.
 #[derive(Default)]
 struct Placing {
+    /// Pictures placed from the page's edge or a margin, with what they are measured from.
+    floating: Vec<(BlockId, [String; 2])>,
     remapped: Vec<BlockId>,
     bookmarks: HashMap<String, BlockId>,
     toc: Vec<(BlockId, String)>,
@@ -697,6 +746,13 @@ pub(crate) fn document(xml: &str, parts: &Parts) -> Result<Loaded, DocxError> {
             Event::Empty(e) => element(&mut at, e, false, &mut doc, &mut placing, parts)?,
             Event::End(e) => end(&mut at, e.name().as_ref(), &mut doc, &mut placing, parts),
             Event::Eof => break,
+            _ if at.in_pos_offset => {
+                if let (Some(axis), Some(text)) = (at.pos_axis, decoded(&event)?)
+                    && let Some(d) = at.drawing.as_mut()
+                {
+                    d.offset[axis] = text.trim().parse().unwrap_or(0);
+                }
+            }
             _ => {
                 if (at.in_text || at.in_instr)
                     && let Some(s) = decoded(&event)?
@@ -717,6 +773,7 @@ pub(crate) fn document(xml: &str, parts: &Parts) -> Result<Loaded, DocxError> {
     }
     tie_up(&mut doc, &placing, parts);
     apply_section(&mut doc, &at.last_sect, parts);
+    place_floating(&mut doc, &placing.floating);
     Ok(Loaded {
         doc,
         remapped: placing.remapped,
@@ -894,16 +951,73 @@ fn element(
                 }
             }
         }
+        "wp:inline" | "wp:anchor" if start => {
+            at.drawing = Some(Drawing {
+                behind: attr(e, "behindDoc")?.as_deref() == Some("1"),
+                wrap: if name == "wp:inline" {
+                    Wrap::Inline
+                } else {
+                    Wrap::Front
+                },
+                ..Drawing::default()
+            });
+        }
+        "wp:wrapSquare"
+        | "wp:wrapTight"
+        | "wp:wrapThrough"
+        | "wp:wrapTopAndBottom"
+        | "wp:wrapNone" => {
+            if let Some(d) = at.drawing.as_mut() {
+                d.wrap = match name {
+                    "wp:wrapTopAndBottom" => Wrap::TopBottom,
+                    "wp:wrapNone" if d.behind => Wrap::Behind,
+                    "wp:wrapNone" => Wrap::Front,
+                    _ => Wrap::Square,
+                };
+            }
+        }
+        "wp:positionH" | "wp:positionV" if start => {
+            let axis = usize::from(name == "wp:positionV");
+            at.pos_axis = Some(axis);
+            if let Some(d) = at.drawing.as_mut() {
+                d.from[axis] = attr(e, "relativeFrom")?.unwrap_or_default();
+            }
+        }
+        "wp:posOffset" if start => at.in_pos_offset = true,
+        "wp:docPr" => {
+            if let Some(d) = at.drawing.as_mut() {
+                d.alt = attr(e, "descr")?.unwrap_or_default();
+            }
+        }
         "wp:extent" => {
-            if let (Some(p), Some(cx), Some(cy)) =
-                (at.para.as_mut(), num_attr(e, "cx")?, num_attr(e, "cy")?)
+            if let (Some(d), Some(cx), Some(cy)) =
+                (at.drawing.as_mut(), num_attr(e, "cx")?, num_attr(e, "cy")?)
             {
-                p.extent.get_or_insert((cx, cy));
+                d.extent.get_or_insert((cx, cy));
             }
         }
         "a:blip" => {
-            if let (Some(p), Some(id)) = (at.para.as_mut(), attr(e, "r:embed")?) {
-                p.image_rel.get_or_insert(id);
+            if let (Some(d), Some(id)) = (at.drawing.as_mut(), attr(e, "r:embed")?) {
+                d.blip.get_or_insert(id);
+            }
+        }
+        "a:srcRect" => {
+            if let Some(d) = at.drawing.as_mut() {
+                for (k, side) in ["l", "t", "r", "b"].iter().enumerate() {
+                    let v = num_attr(e, side)?.unwrap_or(0);
+                    d.crop[k] = (v as f32 / 100_000.0).clamp(0.0, 0.9);
+                }
+            }
+        }
+        "a:xfrm" => {
+            // The picture's own turn, after its fill; a shape's comes without a picture.
+            if let Some(d) = at.drawing.as_mut().filter(|d| d.blip.is_some()) {
+                let rot = num_attr(e, "rot")?.unwrap_or(0);
+                // Turns are kept in quarter turns, the nearest one.
+                let quarter = ((rot as f64 / 5_400_000.0).round() as i64).rem_euclid(4);
+                d.rotation = u16::try_from(quarter * 90).unwrap_or_default();
+                d.flip_h = attr(e, "flipH")?.as_deref() == Some("1");
+                d.flip_v = attr(e, "flipV")?.as_deref() == Some("1");
             }
         }
         _ => {}
@@ -946,6 +1060,25 @@ fn end_field(at: &mut At) {
     at.fields.pop();
 }
 
+/// Pictures measured from the page's left edge are measured from the text's edge instead, and
+/// those measured from the top margin from the page's top edge.
+fn place_floating(doc: &mut Document, floating: &[(BlockId, [String; 2])]) {
+    let page = doc.settings().page.clone();
+    let pt = |mm: f32| mm * 72.0 / 25.4;
+    for (id, from) in floating {
+        let Some(mut image) = doc.paragraph(*id).ok().and_then(|p| p.image().cloned()) else {
+            continue;
+        };
+        if from[0] == "page" {
+            image.offset[0] -= pt(page.left_mm);
+        }
+        if from[1] == "margin" {
+            image.offset[1] += pt(page.top_mm);
+        }
+        let _ = doc.set_image(*id, Some(image));
+    }
+}
+
 fn end(at: &mut At, name: &str, doc: &mut Document, placing: &mut Placing, parts: &Parts) {
     if let Some((open, _)) = &at.old {
         if open == name {
@@ -973,6 +1106,18 @@ fn end(at: &mut At, name: &str, doc: &mut Document, placing: &mut Placing, parts
             }
         }
         "w:pPr" => at.in_ppr = false,
+        "wp:inline" | "wp:anchor" => {
+            if let (Some(d), Some(p)) = (at.drawing.take(), at.para.as_mut())
+                && d.blip.is_some()
+                && p.image_rel.is_none()
+            {
+                p.image_rel.clone_from(&d.blip);
+                p.extent = d.extent;
+                p.look = Some(d);
+            }
+        }
+        "wp:positionH" | "wp:positionV" => at.pos_axis = None,
+        "wp:posOffset" => at.in_pos_offset = false,
         "w:r" => {
             at.run = None;
             let (start, end) = (at.run_start, at.pos());
@@ -1296,7 +1441,16 @@ fn fill(doc: &mut Document, placing: &mut Placing, id: BlockId, mut p: Pending, 
         };
         let _ = doc.set_image(
             id,
-            Some(Image::new(Arc::from(bytes.as_slice()), kind, wpt, hpt)),
+            Some({
+                let mut image = Image::new(Arc::from(bytes.as_slice()), kind, wpt, hpt);
+                if let Some(look) = &p.look {
+                    look.apply(&mut image);
+                    if look.from[0] == "page" || look.from[1] == "margin" {
+                        placing.floating.push((id, look.from.clone()));
+                    }
+                }
+                image
+            }),
         );
     }
     // A format changed over several runs is one change.

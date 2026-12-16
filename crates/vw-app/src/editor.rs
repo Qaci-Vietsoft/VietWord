@@ -1345,6 +1345,43 @@ impl Editor {
         Ok(())
     }
 
+    /// Runs a picture command (`image.*`) on the picture of paragraph `id`, as one undo step.
+    pub fn picture(
+        &mut self,
+        s: &mut Session,
+        id: BlockId,
+        command: &str,
+        mut params: Value,
+    ) -> Result<Value, CmdError> {
+        let target = reference(s.doc(), id)?;
+        if let Some(p) = params.as_object_mut() {
+            p.insert("target".into(), json!(target));
+        }
+        self.one(s, command, params)
+    }
+
+    /// Takes a picture away, with its paragraph when that holds nothing else.
+    pub fn delete_picture(&mut self, s: &mut Session, id: BlockId) -> Result<(), CmdError> {
+        let alone = s.doc().paragraph(id)?.text().is_empty() && s.doc().paragraphs().count() > 1;
+        let target = reference(s.doc(), id)?;
+        if alone {
+            let here = Pos {
+                para: id,
+                offset: 0,
+            };
+            let mut next = Self::step(s.doc(), here, Move::Right);
+            if next.para == id {
+                next = Self::step(s.doc(), here, Move::Left);
+            }
+            self.one(s, "para.delete", json!({"target": target}))?;
+            self.sel = Selection::caret(Self::clamp(s.doc(), next));
+        } else {
+            self.one(s, "image.delete", json!({"target": target}))?;
+        }
+        self.fix(s.doc());
+        Ok(())
+    }
+
     /// Resizes the caret paragraph's image to `width` points.
     pub fn resize_image(&mut self, s: &mut Session, width: f32) -> Result<(), CmdError> {
         let target = self.head_ref(s)?;

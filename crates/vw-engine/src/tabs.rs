@@ -8,7 +8,8 @@
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
-use vw_doc::{Align, BlockId, Document, Image, NumberPlace, PageSetup, sniff_image};
+use unicode_normalization::UnicodeNormalization;
+use vw_doc::{Align, BlockId, Document, FromTop, Image, NumberPlace, PageSetup, Wrap, sniff_image};
 
 use crate::commands::{Track, index, param, refuse_agents};
 use crate::params::target;
@@ -25,6 +26,7 @@ const MIN_TEXT_MM: f32 = 1.0;
 const MAX_MARGIN_MM: f64 = 500.0;
 const MAX_IMAGE_PT: f64 = 2000.0;
 const MAX_LABEL_CHARS: usize = 30;
+const MAX_ALT_CHARS: usize = 1000;
 
 pub(crate) fn infos() -> Vec<CommandInfo> {
     use ParamKind::{Bool, Integer, Number, OptionalString, String as Str, Target};
@@ -122,9 +124,64 @@ pub(crate) fn infos() -> Vec<CommandInfo> {
         ),
         info(
             "image.resize",
-            "Đổi bề rộng ảnh (pt), giữ tỉ lệ.",
-            "Resize an image to `width` (pt), keeping the aspect ratio.",
-            vec![param("target", Target, true), param("width", Number, true)],
+            "Đổi cỡ ảnh (pt): chỉ `width` hoặc chỉ `height` thì giữ tỉ lệ, cả hai thì kéo giãn.",
+            "Resize a picture (pt): only `width` or only `height` keeps the aspect ratio; both stretch it.",
+            vec![
+                param("target", Target, true),
+                param("width", Number, false),
+                param("height", Number, false),
+            ],
+            true,
+        ),
+        info(
+            "image.crop",
+            "Cắt ảnh: phần bỏ đi ở mỗi cạnh `left`, `top`, `right`, `bottom` theo tỉ lệ 0–0,9 của cả ảnh; giữ tỉ lệ phóng nên ảnh hiện nhỏ lại.",
+            "Crop a picture: the part cut away at each edge `left`, `top`, `right`, `bottom` as a fraction 0–0.9 of the whole picture; the scale is kept, so the picture shown gets smaller.",
+            vec![
+                param("target", Target, true),
+                param("left", Number, false),
+                param("top", Number, false),
+                param("right", Number, false),
+                param("bottom", Number, false),
+            ],
+            true,
+        ),
+        info(
+            "image.set",
+            "Đặt cho ảnh: `rotation` (0, 90, 180, 270 độ theo chiều kim đồng hồ), `flip_h`, `flip_v`, `alt` (văn bản thay thế), `wrap` (inline, square, top_bottom, behind, front), vị trí `x`, `y` (pt, từ mép trái vùng chữ và đầu đoạn; `from_top`: paragraph hoặc page).",
+            "Set a picture's `rotation` (0, 90, 180, 270 degrees clockwise), `flip_h`, `flip_v`, `alt` (alternative text), `wrap` (inline, square, top_bottom, behind, front) and place `x`, `y` (pt, from the text's left edge and the paragraph's top; `from_top`: paragraph or page).",
+            vec![
+                param("target", Target, true),
+                param("rotation", Integer, false),
+                param("flip_h", Bool, false),
+                param("flip_v", Bool, false),
+                param("alt", Str, false),
+                param("wrap", Str, false),
+                param("x", Number, false),
+                param("y", Number, false),
+                param("from_top", Str, false),
+            ],
+            true,
+        ),
+        info(
+            "image.reset",
+            "Đặt lại ảnh như lúc chèn: bỏ cắt, xoay, lật và về cỡ gốc; giữ văn bản thay thế và kiểu bao chữ.",
+            "Reset a picture as inserted: no crop, turn or flip, original size; the alternative text and wrapping stay.",
+            vec![param("target", Target, true)],
+            true,
+        ),
+        info(
+            "image.delete",
+            "Bỏ ảnh của đoạn; chữ của đoạn giữ nguyên.",
+            "Take a paragraph's picture away; its text stays.",
+            vec![param("target", Target, true)],
+            true,
+        ),
+        info(
+            "image.move",
+            "Chuyển ảnh tới ngay sau đoạn `after`, thành một đoạn riêng.",
+            "Move a picture to right after paragraph `after`, in a paragraph of its own.",
+            vec![param("target", Target, true), param("after", Target, true)],
             true,
         ),
         info(
@@ -239,6 +296,11 @@ pub(crate) fn execute(
         | "table.delete" => table_edit,
         "image.insert" => image_insert,
         "image.resize" => image_resize,
+        "image.crop" => image_crop,
+        "image.set" => image_set,
+        "image.reset" => image_reset,
+        "image.move" => image_move,
+        "image.delete" => image_delete,
         "toc.insert" => toc_insert,
         "toc.update" => toc_update,
         "caption.insert" => caption_insert,
@@ -484,15 +546,189 @@ fn text_width_pt(doc: &Document) -> f32 {
 }
 
 fn width_param(p: &Map<String, Value>) -> Result<Option<f32>, CmdError> {
-    match p.get("width").and_then(Value::as_f64) {
+    size_param(p, "width")
+}
+
+fn size_param(p: &Map<String, Value>, name: &str) -> Result<Option<f32>, CmdError> {
+    match p.get(name).and_then(Value::as_f64) {
         None => Ok(None),
         Some(w) if (1.0..=MAX_IMAGE_PT).contains(&w) => Ok(Some(w as f32)),
-        Some(_) => Err(bad("Tham số 'width' phải từ 1 đến 2000 pt.")),
+        Some(_) => Err(bad(format!("Tham số '{name}' phải từ 1 đến 2000 pt."))),
     }
 }
 
 fn image_json(i: &Image) -> Value {
-    json!({"kind": i.kind.extension(), "width": i.width_pt, "height": i.height_pt})
+    json!({
+        "kind": i.kind.extension(),
+        "width": i.width_pt,
+        "height": i.height_pt,
+        "crop": i.crop,
+        "rotation": i.rotation,
+        "flip_h": i.flip_h,
+        "flip_v": i.flip_v,
+        "alt": i.alt,
+        "wrap": i.wrap.code(),
+        "x": i.offset[0],
+        "y": i.offset[1],
+    })
+}
+
+/// The picture of a paragraph, for a command that changes it.
+fn picture(cx: &Cx<'_>, id: BlockId) -> Result<Image, CmdError> {
+    refuse_agents(cx.command, cx.origin)?;
+    cx.doc
+        .paragraph(id)?
+        .image()
+        .cloned()
+        .ok_or_else(|| bad("Đoạn này không có ảnh."))
+}
+
+/// Puts a changed picture back, as one change.
+fn replace_picture(
+    cx: &mut Cx<'_>,
+    id: BlockId,
+    old: &Image,
+    new: Image,
+) -> Result<Vec<Change>, CmdError> {
+    let described = image_json(&new);
+    cx.doc.set_image(id, Some(new))?;
+    Ok(vec![Change {
+        target: cx.doc.reference(id)?,
+        property: "image".into(),
+        old: image_json(old),
+        new: described,
+    }])
+}
+
+/// The most of a picture that cropping may take from one side, or from two opposite sides.
+const MAX_CROP: f32 = 0.9;
+
+fn image_crop(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
+    let id = target(cx.p, "target")?;
+    let old = picture(cx, id)?;
+    let mut crop = old.crop;
+    for (k, name) in ["left", "top", "right", "bottom"].iter().enumerate() {
+        if let Some(v) = cx.p.get(*name).and_then(Value::as_f64) {
+            if !(0.0..=f64::from(MAX_CROP)).contains(&v) {
+                return Err(bad(format!("Tham số '{name}' phải từ 0 đến 0,9.")));
+            }
+            crop[k] = v as f32;
+        }
+    }
+    if crop[0] + crop[2] > MAX_CROP || crop[1] + crop[3] > MAX_CROP {
+        return Err(bad(
+            "Phần cắt ở hai cạnh đối nhau phải chừa lại ít nhất một phần mười ảnh.",
+        ));
+    }
+    // The scale stays: the whole picture's size, then the part of it left.
+    let whole_w = old.width_pt / (1.0 - old.crop[0] - old.crop[2]).max(0.05);
+    let whole_h = old.height_pt / (1.0 - old.crop[1] - old.crop[3]).max(0.05);
+    let mut new = old.clone();
+    new.crop = crop;
+    new.width_pt = whole_w * (1.0 - crop[0] - crop[2]);
+    new.height_pt = whole_h * (1.0 - crop[1] - crop[3]);
+    replace_picture(cx, id, &old, new)
+}
+
+fn image_set(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
+    let id = target(cx.p, "target")?;
+    let old = picture(cx, id)?;
+    let mut new = old.clone();
+    if let Some(r) = cx.p.get("rotation").and_then(Value::as_i64) {
+        if r % 90 != 0 {
+            return Err(bad("Tham số 'rotation' phải là 0, 90, 180 hoặc 270."));
+        }
+        new.rotation = u16::try_from(r.rem_euclid(360)).unwrap_or_default();
+    }
+    if let Some(f) = cx.p.get("flip_h").and_then(Value::as_bool) {
+        new.flip_h = f;
+    }
+    if let Some(f) = cx.p.get("flip_v").and_then(Value::as_bool) {
+        new.flip_v = f;
+    }
+    if let Some(alt) = cx.p.get("alt").and_then(Value::as_str) {
+        let alt: String = alt.trim().nfc().collect();
+        if alt.chars().count() > MAX_ALT_CHARS {
+            return Err(bad("Văn bản thay thế dài quá 1000 ký tự."));
+        }
+        new.alt = alt;
+    }
+    if let Some(code) = cx.p.get("wrap").and_then(Value::as_str) {
+        new.wrap = Wrap::from_code(code).ok_or_else(|| {
+            bad("Tham số 'wrap' phải là inline, square, top_bottom, behind hoặc front.")
+        })?;
+    }
+    for (k, name) in ["x", "y"].iter().enumerate() {
+        if let Some(v) = cx.p.get(*name).and_then(Value::as_f64) {
+            if !(-MAX_IMAGE_PT..=MAX_IMAGE_PT).contains(&v) {
+                return Err(bad(format!("Tham số '{name}' phải từ -2000 đến 2000 pt.")));
+            }
+            new.offset[k] = v as f32;
+        }
+    }
+    match cx.p.get("from_top").and_then(Value::as_str) {
+        None => {}
+        Some("paragraph") => new.from_top = FromTop::Paragraph,
+        Some("page") => new.from_top = FromTop::Page,
+        Some(_) => return Err(bad("Tham số 'from_top' phải là paragraph hoặc page.")),
+    }
+    replace_picture(cx, id, &old, new)
+}
+
+fn image_reset(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
+    let id = target(cx.p, "target")?;
+    let old = picture(cx, id)?;
+    let (_, w, h) = sniff_image(&old.data)
+        .filter(|(_, w, h)| *w > 0 && *h > 0)
+        .ok_or_else(|| bad("Không đọc được cỡ gốc của ảnh."))?;
+    let width = (w as f32 * 0.75).min(text_width_pt(cx.doc));
+    let mut new = Image::new(
+        old.data.clone(),
+        old.kind,
+        width,
+        width * h as f32 / w as f32,
+    );
+    new.alt.clone_from(&old.alt);
+    new.wrap = old.wrap;
+    new.offset = old.offset;
+    new.from_top = old.from_top;
+    replace_picture(cx, id, &old, new)
+}
+
+fn image_delete(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
+    let id = target(cx.p, "target")?;
+    let old = picture(cx, id)?;
+    cx.doc.set_image(id, None)?;
+    Ok(vec![Change {
+        target: cx.doc.reference(id)?,
+        property: "image".into(),
+        old: image_json(&old),
+        new: Value::Null,
+    }])
+}
+
+fn image_move(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
+    let id = target(cx.p, "target")?;
+    let after = target(cx.p, "after")?;
+    let image = picture(cx, id)?;
+    cx.doc.paragraph(after)?;
+    let old = json!(cx.doc.index_of(id).ok());
+    let moved = if cx.doc.paragraph(id)?.text().is_empty() {
+        cx.doc.move_paragraph_after(id, after)?;
+        id
+    } else {
+        // The paragraph's text stays where it is; the picture gets a paragraph of its own.
+        let new = cx.doc.insert_paragraph_after(after, "", None)?;
+        cx.doc.set_image(id, None)?;
+        cx.doc.set_image(new, Some(image))?;
+        new
+    };
+    Ok(vec![Change {
+        target: cx.doc.reference(moved)?,
+        property: "position".into(),
+        old,
+        new: json!(cx.doc.index_of(moved).ok()),
+    }])
 }
 
 fn image_insert(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
@@ -525,26 +761,19 @@ fn image_insert(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
 }
 
 fn image_resize(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
-    refuse_agents(cx.command, cx.origin)?;
     let id = target(cx.p, "target")?;
-    let width = width_param(cx.p)?.unwrap_or_default();
-    let old = cx
-        .doc
-        .paragraph(id)?
-        .image()
-        .cloned()
-        .ok_or_else(|| bad("Đoạn này không có ảnh."))?;
+    let old = picture(cx, id)?;
+    let ratio = old.height_pt / old.width_pt.max(f32::EPSILON);
+    let (width, height) = match (size_param(cx.p, "width")?, size_param(cx.p, "height")?) {
+        (Some(w), Some(h)) => (w, h),
+        (Some(w), None) => (w, w * ratio),
+        (None, Some(h)) => (h / ratio.max(f32::EPSILON), h),
+        (None, None) => return Err(bad("Cần tham số 'width' hoặc 'height'.")),
+    };
     let mut image = old.clone();
     image.width_pt = width;
-    image.height_pt = width * old.height_pt / old.width_pt.max(f32::EPSILON);
-    let new = image_json(&image);
-    cx.doc.set_image(id, Some(image))?;
-    Ok(vec![Change {
-        target: cx.doc.reference(id)?,
-        property: "image".into(),
-        old: image_json(&old),
-        new,
-    }])
+    image.height_pt = height;
+    replace_picture(cx, id, &old, image)
 }
 
 // ---- WRD-F2.2 Mục lục

@@ -631,6 +631,10 @@ impl VietWordApp {
 
     /// The quick commands on a right click.
     pub(super) fn page_menu(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
+        if self.page.picked.is_some() {
+            super::picture_menu(ui, acts);
+            ui.separator();
+        }
         let has_sel = !self.editor.sel.is_empty();
         for (label, action, on) in [
             ("Cắt", Action::Cut, has_sel),

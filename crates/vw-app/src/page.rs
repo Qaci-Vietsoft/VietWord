@@ -15,8 +15,8 @@ use eframe::egui::{
     vec2,
 };
 use vw_doc::{
-    Align as ParaAlign, Base, Block, BlockId, Document, Footnote, ListKind, NumberPlace, Paragraph,
-    VertAlign,
+    Align as ParaAlign, Base, Block, BlockId, Document, Footnote, FromTop, Image, ListKind,
+    NumberPlace, Paragraph, VertAlign, Wrap,
 };
 use vw_engine::{CmdError, Session};
 
@@ -24,6 +24,7 @@ use crate::editor::{
     Editor, Effective, Mark, Move, Pos, ai_spans, effective_format, effective_format_in, mark_at,
     style_of,
 };
+use crate::picture;
 use crate::theme::{self, Fonts};
 
 /// Screen pixels per point at 100 %.
@@ -97,6 +98,21 @@ struct Frag {
     offset: Vec2,
 }
 
+/// Where a picture is painted: in the flow of text, behind it or in front of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Layer {
+    Flow,
+    Behind,
+    Front,
+}
+
+/// A picture as laid out: its box in document coordinates.
+struct PicView {
+    img: Image,
+    rect: Rect,
+    layer: Layer,
+}
+
 struct ParaView {
     id: BlockId,
     text: String,
@@ -107,7 +123,7 @@ struct ParaView {
     /// source byte, and how many characters.
     virt: Vec<(usize, usize)>,
     /// A picture and where it is, in document coordinates.
-    image: Option<(Arc<[u8]>, Rect)>,
+    image: Option<PicView>,
     /// The heading a table of contents entry points at.
     toc: Option<BlockId>,
     /// The table cell it sits in: table, row, column.
@@ -124,9 +140,11 @@ impl ParaView {
             first.rect().min.y + f.offset.y,
             last.rect().max.y + f.offset.y,
         );
-        if let (Some((_, r)), true) = (&self.image, f.rows.start == 0) {
-            y0 = y0.min(r.min.y);
-            y1 = y1.max(r.max.y);
+        if let (Some(pv), true) = (&self.image, f.rows.start == 0)
+            && pv.layer == Layer::Flow
+        {
+            y0 = y0.min(pv.rect.min.y);
+            y1 = y1.max(pv.rect.max.y);
         }
         Some((y0, y1))
     }
@@ -207,6 +225,8 @@ struct Layout {
     page_of: HashMap<BlockId, usize>,
     /// The document's body font and size.
     base: Base,
+    /// Boxes of pictures with square wrapping, by page: text goes beside them.
+    floats: Vec<(usize, Rect)>,
 }
 
 fn byte_to_char(text: &str, b: usize) -> usize {
@@ -275,7 +295,7 @@ fn para_job(
         .filter(|pt| *pt > 0.0 && p.props().list.is_none())
         .map_or(0.0, |pt| pt * PX_PER_PT * z);
     job.keep_trailing_whitespace = true;
-    if p.image().is_none() {
+    if !p.image().is_some_and(picture::flows) {
         match p.props().align {
             ParaAlign::Left => {}
             ParaAlign::Center => job.halign = Align::Center,
@@ -381,6 +401,7 @@ impl Layout {
             notes: vec![PageNotes::default()],
             page_of: HashMap::new(),
             base: doc.settings().base.clone(),
+            floats: Vec::new(),
         };
         let mut page = 0;
         let mut y = 0.0;
@@ -580,6 +601,45 @@ impl Layout {
             0.0
         };
         let width = (content_w - left - reserve).max(40.0 * z);
+        // A picture out of the flow of text sits where it was put; text goes beside a square one.
+        let space = if *y > 0.0 {
+            props
+                .space_before
+                .unwrap_or_else(|| style_of(p.style()).map_or(0.0, |s| s.before_pt))
+                * PX_PER_PT
+                * z
+        } else {
+            0.0
+        };
+        let para_top = *page as f32 * page_span + geo.top * z + *y + space;
+        let float = p.image().filter(|i| !picture::flows(i)).map(|img| {
+            let (bw, bh) = img.box_size();
+            let from = match img.from_top {
+                FromTop::Paragraph => para_top,
+                FromTop::Page => *page as f32 * page_span,
+            };
+            let rect = Rect::from_min_size(
+                pos2(
+                    geo.left * z + img.offset[0] * PX_PER_PT * z,
+                    from + img.offset[1] * PX_PER_PT * z,
+                ),
+                vec2(bw * PX_PER_PT * z, bh * PX_PER_PT * z),
+            );
+            if img.wrap == Wrap::Square {
+                self.floats.push((*page, rect));
+            }
+            let layer = if img.wrap == Wrap::Behind {
+                Layer::Behind
+            } else {
+                Layer::Front
+            };
+            PicView {
+                img: img.clone(),
+                rect,
+                layer,
+            }
+        });
+        let (left, width) = self.beside_floats(*page, para_top, left, width);
         let (extras, virt) = extras_of(p, &self.base, fonts, z, numbers);
         let galley = painter.layout_job(para_job(p, &self.base, fonts, z, width, &extras));
         let before_pt = props
@@ -588,12 +648,15 @@ impl Layout {
         if *y > 0.0 {
             *y += before_pt * PX_PER_PT * z;
         }
-        // A picture: scaled down to the text width, aligned like the paragraph.
+        // A picture in the flow: scaled down to the text width, aligned like the paragraph, or
+        // where it was dragged across the line when text stops above and below it.
         let mut image = None;
         let mut img_h = 0.0;
         let mut img_w = 0.0;
-        if let Some(img) = p.image() {
-            let (mut w, mut h) = (img.width_pt * PX_PER_PT * z, img.height_pt * PX_PER_PT * z);
+        let flow = p.image().filter(|i| picture::flows(i));
+        if let Some(img) = flow {
+            let (bw, bh) = img.box_size();
+            let (mut w, mut h) = (bw * PX_PER_PT * z, bh * PX_PER_PT * z);
             if w > content_w - left {
                 h *= (content_w - left) / w;
                 w = content_w - left;
@@ -602,22 +665,29 @@ impl Layout {
                 *page += 1;
                 *y = 0.0;
             }
+            let room = content_w - left - w;
             let x = geo.left * z
                 + left
-                + match props.align {
-                    ParaAlign::Left | ParaAlign::Justify => 0.0,
-                    ParaAlign::Center => (content_w - left - w) / 2.0,
-                    ParaAlign::Right => content_w - left - w,
+                + if img.wrap == Wrap::TopBottom {
+                    (img.offset[0] * PX_PER_PT * z).clamp(0.0, room.max(0.0))
+                } else {
+                    match props.align {
+                        ParaAlign::Left | ParaAlign::Justify => 0.0,
+                        ParaAlign::Center => room / 2.0,
+                        ParaAlign::Right => room,
+                    }
                 };
             let top = *page as f32 * page_span + geo.top * z + *y;
-            image = Some((
-                img.data.clone(),
-                Rect::from_min_size(pos2(x, top), vec2(w, h)),
-            ));
+            image = Some(PicView {
+                img: img.clone(),
+                rect: Rect::from_min_size(pos2(x, top), vec2(w, h)),
+                layer: Layer::Flow,
+            });
             img_h = h;
             img_w = x + w;
         }
-        let anchor = if p.image().is_some() {
+        let image = image.or(float);
+        let anchor = if flow.is_some() {
             0.0
         } else {
             match props.align {
@@ -632,7 +702,7 @@ impl Layout {
         let mut frags = Vec::new();
         let mut start = 0;
         let mut y0 = *y;
-        if p.image().is_some() {
+        if flow.is_some() {
             if p.text().is_empty() {
                 // The caret sits at the picture's bottom right.
                 let row_h = galley.rows.first().map_or(0.0, |r| r.rect().height());
@@ -760,6 +830,46 @@ impl Layout {
             revised: !p.revisions().is_empty(),
             page_break: props.page_break_before,
         });
+    }
+
+    /// Narrows a paragraph whose top is beside a picture with square wrapping: the text goes
+    /// on the side of the picture with more room. Takes and gives the left indent and width.
+    fn beside_floats(&self, page: usize, top: f32, left: f32, width: f32) -> (f32, f32) {
+        let z = self.zoom;
+        let x0 = self.geo.left * z;
+        // Word keeps about 9 pt between the picture and the text beside it.
+        let gap = 9.0 * PX_PER_PT * z;
+        let (mut l, mut r) = (x0 + left, x0 + left + width);
+        for (p, f) in &self.floats {
+            if *p != page || top < f.min.y - 1.0 || top >= f.max.y {
+                continue;
+            }
+            if f.min.x - gap - l >= r - (f.max.x + gap) {
+                r = r.min(f.min.x - gap);
+            } else {
+                l = l.max(f.max.x + gap);
+            }
+        }
+        if r - l < 40.0 * z {
+            return (left, width);
+        }
+        (l - x0, r - l)
+    }
+
+    /// The picture under a point in document coordinates, the one in front first, and its box.
+    fn picture_at(&self, p: Pos2) -> Option<(BlockId, Rect)> {
+        [Layer::Front, Layer::Flow, Layer::Behind]
+            .into_iter()
+            .find_map(|layer| {
+                self.paras.iter().rev().find_map(|v| {
+                    let pv = v.image.as_ref()?;
+                    (pv.layer == layer && pv.rect.contains(p)).then_some((v.id, pv.rect))
+                })
+            })
+    }
+
+    fn picture_rect(&self, id: BlockId) -> Option<Rect> {
+        self.find(id)?.1.image.as_ref().map(|pv| pv.rect)
     }
 
     fn page_span(&self) -> f32 {
@@ -1072,6 +1182,31 @@ pub struct PageView {
     pub show_marks: bool,
     /// Show which text was written by AI.
     pub show_ai: bool,
+    /// The picture picked with a click (its paragraph), and whether it is being cropped.
+    pub picked: Option<BlockId>,
+    pub cropping: bool,
+    grab: Option<Grab>,
+}
+
+/// A picture held with the mouse: by a handle or by itself, where the press was, and its box
+/// on screen then.
+#[derive(Debug, Clone, Copy)]
+struct Grab {
+    id: BlockId,
+    handle: Option<usize>,
+    from: Pos2,
+    rect: Rect,
+}
+
+impl Grab {
+    /// The box shown while the picture is dragged by `d`.
+    fn preview(&self, d: Vec2, cropping: bool) -> Rect {
+        match self.handle {
+            Some(h) if cropping => picture::crop_box(self.rect, h, d),
+            Some(h) => picture::resized(self.rect, h, d),
+            None => self.rect.translate(d),
+        }
+    }
 }
 
 impl Default for PageView {
@@ -1088,6 +1223,9 @@ impl Default for PageView {
             para_pages: HashMap::new(),
             show_marks: false,
             show_ai: true,
+            picked: None,
+            cropping: false,
+            grab: None,
         }
     }
 }
@@ -1114,6 +1252,144 @@ fn link_at(doc: &Document, pos: Pos) -> Option<String> {
 }
 
 impl PageView {
+    /// What a released drag does to the picture it held: a handle resizes or crops it; the
+    /// picture itself moves, an inline one to the paragraph it was dropped on.
+    fn drop_picture(
+        &mut self,
+        s: &mut Session,
+        ed: &mut Editor,
+        layout: &Layout,
+        g: Grab,
+        d: Vec2,
+        at: Pos2,
+    ) -> Result<(), CmdError> {
+        let Some(img) = s
+            .doc()
+            .paragraph(g.id)
+            .ok()
+            .and_then(|p| p.image().cloned())
+        else {
+            return Ok(());
+        };
+        let px = PX_PER_PT * layout.zoom;
+        match g.handle {
+            Some(h) if self.cropping => {
+                let c = picture::cropped(&img, g.rect, h, d);
+                ed.picture(
+                    s,
+                    g.id,
+                    "image.crop",
+                    serde_json::json!({"left": c[0], "top": c[1], "right": c[2], "bottom": c[3]}),
+                )?;
+            }
+            Some(h) => {
+                // The box shown may be scaled down to the text width: sizes follow its change.
+                let r = picture::resized(g.rect, h, d);
+                let (bw, bh) = img.box_size();
+                let (w, hh) = (
+                    bw * r.width() / g.rect.width().max(1.0),
+                    bh * r.height() / g.rect.height().max(1.0),
+                );
+                let (w, hh) = if img.rotation % 180 == 90 {
+                    (hh, w)
+                } else {
+                    (w, hh)
+                };
+                ed.picture(
+                    s,
+                    g.id,
+                    "image.resize",
+                    serde_json::json!({"width": w.clamp(1.0, 2000.0), "height": hh.clamp(1.0, 2000.0)}),
+                )?;
+            }
+            None if img.wrap == Wrap::Inline => {
+                if let Some(pos) = layout.hit(at).filter(|pos| pos.para != g.id) {
+                    let after = s.doc().reference(pos.para).map_err(CmdError::Doc)?;
+                    ed.picture(s, g.id, "image.move", serde_json::json!({"after": after}))?;
+                    if s.doc().paragraph(g.id).is_ok_and(|p| p.image().is_none()) {
+                        self.picked = None;
+                    }
+                }
+            }
+            None => {
+                let x = img.offset[0] + d.x / px;
+                let y = if img.wrap == Wrap::TopBottom {
+                    img.offset[1]
+                } else {
+                    img.offset[1] + d.y / px
+                };
+                ed.picture(s, g.id, "image.set", serde_json::json!({"x": x, "y": y}))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Keys for the picked picture: Delete or Backspace takes it away, Esc lets it go (or stops
+    /// cropping), Enter ends cropping. Typing lets it go and goes to the text.
+    fn picture_key(
+        &mut self,
+        ev: &Event,
+        s: &mut Session,
+        ed: &mut Editor,
+        out: &mut Output,
+    ) -> bool {
+        let Some(id) = self.picked else {
+            return false;
+        };
+        match ev {
+            Event::Key {
+                key: Key::Delete | Key::Backspace,
+                pressed: true,
+                ..
+            } => {
+                self.picked = None;
+                self.cropping = false;
+                if let Err(e) = ed.delete_picture(s, id) {
+                    out.error = Some(e.message_vi());
+                }
+                true
+            }
+            Event::Key {
+                key: Key::Escape,
+                pressed: true,
+                ..
+            } => {
+                if self.cropping {
+                    self.cropping = false;
+                } else {
+                    self.picked = None;
+                }
+                true
+            }
+            Event::Key {
+                key: Key::Enter,
+                pressed: true,
+                ..
+            } if self.cropping => {
+                self.cropping = false;
+                true
+            }
+            Event::Text(_) => {
+                self.picked = None;
+                self.cropping = false;
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// Paints one picture: its pixels, or a grey box while they cannot be shown.
+    fn paint_picture(&mut self, painter: &Painter, ctx: &egui::Context, pv: &PicView, at: Rect) {
+        match self.texture(ctx, &pv.img.data) {
+            Some(t) => {
+                painter.add(egui::Shape::mesh(picture::mesh(t, at, &pv.img)));
+            }
+            None => {
+                painter.rect_filled(at, 0, theme::MUTED);
+            }
+        }
+    }
+
     /// Asks for the caret to be scrolled into view next frame.
     pub fn reveal_caret(&mut self) {
         self.scroll_to_caret = true;
@@ -1204,7 +1480,88 @@ impl PageView {
                 if interactive && resp.double_clicked() && pointer.is_some_and(in_margin_band) {
                     out.edit_header = true;
                 }
+                // Pictures: a press picks one; its handles resize or crop it; dragged, it moves.
+                let mut on_picture = false;
                 if interactive
+                    && pressed
+                    && resp.hovered()
+                    && let Some(at) = pointer
+                {
+                    let shift = origin.to_vec2();
+                    let by_handle = self
+                        .picked
+                        .and_then(|id| Some((id, layout.picture_rect(id)?.translate(shift))))
+                        .and_then(|(id, r)| Some((id, Some(picture::handle_at(r, at)?), r)));
+                    let held = by_handle.or_else(|| {
+                        layout
+                            .picture_at(to_doc(at))
+                            .map(|(id, r)| (id, None, r.translate(shift)))
+                    });
+                    match held {
+                        Some((id, handle, rect)) => {
+                            if self.picked != Some(id) {
+                                self.cropping = false;
+                            }
+                            self.picked = Some(id);
+                            self.grab = Some(Grab {
+                                id,
+                                handle,
+                                from: at,
+                                rect,
+                            });
+                            on_picture = true;
+                            self.dragging = false;
+                            resp.request_focus();
+                            ed.move_to(
+                                s.doc(),
+                                Pos {
+                                    para: id,
+                                    offset: 0,
+                                },
+                                false,
+                            );
+                        }
+                        None => {
+                            self.picked = None;
+                            self.cropping = false;
+                        }
+                    }
+                }
+                if let Some(g) = self.grab {
+                    let d = pointer.unwrap_or(g.from) - g.from;
+                    if !down {
+                        self.grab = None;
+                        if d.length() > 3.0 {
+                            let at = pointer.map_or(g.from, to_doc);
+                            if let Err(e) = self.drop_picture(s, ed, &layout, g, d, at) {
+                                out.error = Some(e.message_vi());
+                            }
+                            layout = Layout::build(ui.painter(), s.doc(), fonts, z);
+                        }
+                    }
+                }
+                if resp.hovered()
+                    && let Some(at) = pointer
+                {
+                    let shift = origin.to_vec2();
+                    let handle = self
+                        .picked
+                        .and_then(|id| layout.picture_rect(id))
+                        .and_then(|r| picture::handle_at(r.translate(shift), at));
+                    let icon = match handle {
+                        Some(0 | 4) => Some(CursorIcon::ResizeNwSe),
+                        Some(2 | 6) => Some(CursorIcon::ResizeNeSw),
+                        Some(1 | 5) => Some(CursorIcon::ResizeVertical),
+                        Some(_) => Some(CursorIcon::ResizeHorizontal),
+                        None => layout.picture_at(to_doc(at)).map(|_| CursorIcon::Move),
+                    };
+                    if let Some(icon) = icon.or(self.grab.map(|_| CursorIcon::Grabbing)) {
+                        ui.ctx().set_cursor_icon(icon);
+                    }
+                }
+                if on_picture {
+                    // Taken by the picture.
+                } else if interactive
                     && pressed
                     && resp.hovered()
                     && let Some(url) = &hovered_link
@@ -1250,7 +1607,9 @@ impl PageView {
                     ed.move_to(s.doc(), p, false);
                     self.want_x = None;
                 }
-                if interactive && resp.triple_clicked() {
+                if self.picked.is_some() {
+                    // A click on a picture picks it; it does not select words.
+                } else if interactive && resp.triple_clicked() {
                     ed.select_paragraph(s.doc());
                 } else if interactive && resp.double_clicked() && !out.edit_header {
                     ed.select_word(s.doc());
@@ -1281,6 +1640,10 @@ impl PageView {
                         if stale && matches!(ev, Event::Key { .. }) {
                             layout = Layout::build(ui.painter(), s.doc(), fonts, z);
                             stale = false;
+                        }
+                        if self.picture_key(&ev, s, ed, &mut out) {
+                            stale = true;
+                            continue;
                         }
                         let done = self.event(ev, s, ed, &layout, view_h, ui, &mut out);
                         match done {
@@ -1377,32 +1740,23 @@ impl PageView {
                 }
                 self.paint_selection(&painter, &layout, s.doc(), ed, origin);
                 let ctx = ui.ctx().clone();
-                let caret_para = ed.sel.head.para;
+                let shift = origin.to_vec2();
+                let pictures = |layer: Layer| {
+                    layout
+                        .paras
+                        .iter()
+                        .filter_map(move |v| v.image.as_ref().filter(|pv| pv.layer == layer))
+                        .map(move |pv| (pv, pv.rect.translate(shift)))
+                        .filter(|(_, r)| clip.intersects(*r))
+                };
+                for (pv, r) in pictures(Layer::Behind) {
+                    self.paint_picture(&painter, &ctx, pv, r);
+                }
                 for v in &layout.paras {
-                    if let Some((data, r)) = &v.image {
-                        let rr = r.translate(origin.to_vec2());
-                        if clip.intersects(rr) {
-                            match self.texture(&ctx, data) {
-                                Some(t) => {
-                                    painter.image(
-                                        t,
-                                        rr,
-                                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                                        Color32::WHITE,
-                                    );
-                                }
-                                None => {
-                                    painter.rect_filled(rr, 0, theme::MUTED);
-                                }
-                            }
-                            if v.id == caret_para {
-                                painter.rect_stroke(
-                                    rr,
-                                    0,
-                                    Stroke::new(1.5, theme::PRIMARY),
-                                    StrokeKind::Outside,
-                                );
-                            }
+                    if let Some(pv) = v.image.as_ref().filter(|pv| pv.layer == Layer::Flow) {
+                        let r = pv.rect.translate(shift);
+                        if clip.intersects(r) {
+                            self.paint_picture(&painter, &ctx, pv, r);
                         }
                     }
                     for f in &v.frags {
@@ -1438,6 +1792,22 @@ impl PageView {
                     if self.show_marks {
                         Self::paint_marks(&painter, fonts, v, origin, z);
                     }
+                }
+                for (pv, r) in pictures(Layer::Front) {
+                    self.paint_picture(&painter, &ctx, pv, r);
+                }
+                if let Some(r) = self
+                    .picked
+                    .and_then(|id| layout.picture_rect(id))
+                    .map(|r| r.translate(shift))
+                {
+                    picture::paint_frame(&painter, r, self.cropping);
+                }
+                if let Some(g) = self.grab
+                    && let Some(at) = pointer
+                    && (at - g.from).length() > 3.0
+                {
+                    picture::paint_preview(&painter, g.preview(at - g.from, self.cropping));
                 }
                 if let Some((caret, page)) = layout.caret(ed.sel.head) {
                     out.caret_page = page;
