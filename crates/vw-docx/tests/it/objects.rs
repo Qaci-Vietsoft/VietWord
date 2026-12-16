@@ -107,12 +107,7 @@ const PNG_40X20: &[u8] = &[
 fn images_are_saved_as_media_and_come_back_the_same() {
     let mut doc = Document::with_seed(5);
     let pic = doc.push_paragraph("", None);
-    let image = Image {
-        data: Arc::from(PNG_40X20),
-        kind: ImageKind::Png,
-        width_pt: 150.0,
-        height_pt: 75.0,
-    };
+    let image = Image::new(Arc::from(PNG_40X20), ImageKind::Png, 150.0, 75.0);
     doc.set_image(pic, Some(image.clone())).expect("sets");
 
     let bytes = vw_docx::write(&doc).expect("writes");
@@ -123,6 +118,80 @@ fn images_are_saved_as_media_and_come_back_the_same() {
     assert_eq!(got.kind, ImageKind::Png);
     assert_eq!(&got.data[..], PNG_40X20);
     assert_eq!((got.width_pt, got.height_pt), (150.0, 75.0));
+}
+
+// WRD-F3.2: what was done to a picture (crop, turn, flips, description, wrapping, place) is
+// written where Word reads it and comes back the same.
+#[test]
+fn a_cropped_turned_described_floating_picture_comes_back_the_same() {
+    let mut doc = Document::with_seed(5);
+    let anchor = doc.push_paragraph("Hệ thống gồm ba phần, mỗi phần một máy chủ.", None);
+    let mut image = Image::new(Arc::from(PNG_40X20), ImageKind::Png, 120.0, 90.0);
+    image.crop = [0.1, 0.05, 0.2, 0.0];
+    image.rotation = 90;
+    image.flip_h = true;
+    image.alt = "Sơ đồ khối của hệ thống".into();
+    image.wrap = vw_doc::Wrap::Square;
+    image.offset = [250.0, 12.0];
+    doc.set_image(anchor, Some(image.clone())).expect("sets");
+
+    let bytes = vw_docx::write(&doc).expect("writes");
+    let xml = part(&bytes, "word/document.xml").expect("the body");
+    for piece in [
+        "<wp:anchor",
+        "<wp:wrapSquare",
+        r#"<a:srcRect l="10000" t="5000" r="20000""#,
+        r#"rot="5400000""#,
+        r#"flipH="1""#,
+        r#"descr="Sơ đồ khối của hệ thống""#,
+    ] {
+        assert!(xml.contains(piece), "{piece}");
+    }
+    let back = reopen(&doc);
+    let got = back
+        .paragraph(anchor)
+        .expect("known")
+        .image()
+        .expect("has it");
+    assert_eq!(got.wrap, image.wrap);
+    assert_eq!((got.rotation, got.flip_h, got.flip_v), (90, true, false));
+    assert_eq!(got.alt, image.alt);
+    for k in 0..4 {
+        assert!(
+            (got.crop[k] - image.crop[k]).abs() < 0.001,
+            "{:?}",
+            got.crop
+        );
+    }
+    for k in 0..2 {
+        assert!(
+            (got.offset[k] - image.offset[k]).abs() < 0.1,
+            "{:?}",
+            got.offset
+        );
+    }
+    assert!((got.width_pt - 120.0).abs() < 0.1 && (got.height_pt - 90.0).abs() < 0.1);
+    assert_eq!(
+        back.paragraph(anchor).expect("known").text(),
+        doc.paragraph(anchor).expect("known").text()
+    );
+
+    // Each way of wrapping is written as Word names it, and read back.
+    for wrap in vw_doc::Wrap::ALL {
+        let mut d = Document::with_seed(9);
+        let p = d.push_paragraph("Chữ", None);
+        let mut i = Image::new(Arc::from(PNG_40X20), ImageKind::Png, 30.0, 15.0);
+        i.wrap = wrap;
+        d.set_image(p, Some(i)).expect("sets");
+        let back = reopen(&d);
+        let got = back
+            .paragraph(p)
+            .expect("known")
+            .image()
+            .expect("has it")
+            .wrap;
+        assert_eq!(got, wrap);
+    }
 }
 
 // ---- WRD-F7.5 Liên kết; WRD-F6.1 Theo dõi thay đổi; WRD-F6.2 Bình luận; WRD-F7.1 Chú thích

@@ -190,12 +190,7 @@ fn an_image_lives_in_its_own_paragraph_and_merging_never_drops_it() {
     let mut doc = Document::with_seed(2);
     let p = doc.push_paragraph("Hình dưới đây:", None);
     let pic = doc.insert_paragraph_after(p, "", None).expect("inserts");
-    let img = Image {
-        data: Arc::from(PNG_2X3),
-        kind: ImageKind::Png,
-        width_pt: 120.0,
-        height_pt: 180.0,
-    };
+    let img = Image::new(Arc::from(PNG_2X3), ImageKind::Png, 120.0, 180.0);
     assert_eq!(doc.set_image(pic, Some(img.clone())), Ok(None));
     assert_eq!(
         doc.paragraph(pic).map(|q| q.image().cloned()),

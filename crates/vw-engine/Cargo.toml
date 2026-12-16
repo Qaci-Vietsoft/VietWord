@@ -12,3 +12,6 @@ workspace = true
 [dependencies]
 vw-doc = { workspace = true }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+unicode-normalization = { workspace = true }

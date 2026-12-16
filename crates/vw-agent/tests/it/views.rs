@@ -194,12 +194,12 @@ fn picture(doc: &mut Document, after: BlockId, width_pt: f32) -> BlockId {
     let id = doc
         .insert_paragraph_after(after, "", None)
         .expect("inserts");
-    let image = Image {
-        data: std::sync::Arc::from(&b"x"[..]),
-        kind: ImageKind::Png,
+    let image = Image::new(
+        std::sync::Arc::from(&b"x"[..]),
+        ImageKind::Png,
         width_pt,
-        height_pt: 50.0,
-    };
+        50.0,
+    );
     doc.set_image(id, Some(image)).expect("sets");
     id
 }

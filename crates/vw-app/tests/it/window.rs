@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use vs_ai_client::{Ai, Allowed, KeyStore, Kind, Policy, Provider, Secret};
 use vw_app::app::{Setup, VietWordApp};
 use vw_app::assistant::{Assistant, Stage};
-use vw_doc::{Document, ParaProps, TextFormat};
+use vw_doc::{Document, Image, ImageKind, ParaProps, TextFormat, Wrap};
 use vw_mcp::stdio::{self, Door};
 use vw_mcp::{KEY_ACCOUNT, ToolCall, announced, tools};
 
@@ -474,7 +474,211 @@ fn the_window_is_named_after_its_file_and_shows_the_logo() {
             }
         }
     }
-    assert_eq!(titles.last().map(String::as_str), Some("VietWord - Báo cáo •"));
+    assert_eq!(
+        titles.last().map(String::as_str),
+        Some("VietWord - Báo cáo •")
+    );
+}
+
+const LONG: &str = "Hệ thống quản lý thư viện gồm ba phần: máy chủ dữ liệu, ứng dụng cho thủ thư và \
+trang web tra cứu cho sinh viên. Mỗi phần chạy trên một máy riêng và trao đổi qua mạng nội bộ \
+của trường, nên khi một máy hỏng thì hai phần kia vẫn chạy.";
+
+/// A real picture, 80×40 pixels: blue on the left half, orange on the right.
+fn png_80x40() -> Vec<u8> {
+    let img = image::RgbaImage::from_fn(80, 40, |x, _| {
+        if x < 40 {
+            image::Rgba([35, 84, 206, 255])
+        } else {
+            image::Rgba([255, 140, 0, 255])
+        }
+    });
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png)
+        .expect("encodes");
+    out.into_inner()
+}
+
+/// A file with a heading line, a picture shown 120×60 pt and a long paragraph after it.
+fn with_picture(desk: &Desk) -> PathBuf {
+    let mut doc = Document::with_seed(4);
+    doc.push_paragraph("Sơ đồ khối:", None);
+    let pic = doc.push_paragraph("", None);
+    let image = Image::new(Arc::from(png_80x40()), ImageKind::Png, 120.0, 60.0);
+    doc.set_image(pic, Some(image)).expect("sets");
+    doc.push_paragraph(LONG, None);
+    desk.save(&doc)
+}
+
+fn picture_of(w: &Window<'_>) -> Image {
+    let doc = w.app().session().doc();
+    doc.paragraphs()
+        .find_map(|p| p.image().cloned())
+        .expect("a picture")
+}
+
+/// Where the picture is painted on screen.
+fn picture_on_screen(w: &Window<'_>) -> egui::Rect {
+    fn meshes(shape: &egui::Shape, out: &mut Vec<egui::Rect>) {
+        match shape {
+            egui::Shape::Mesh(m) if m.texture_id != egui::TextureId::default() => {
+                out.push(m.calc_bounds());
+            }
+            egui::Shape::Vec(all) => all.iter().for_each(|s| meshes(s, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for s in &w.0.output().shapes {
+        meshes(&s.shape, &mut out);
+    }
+    out.into_iter().next().expect("a picture on screen")
+}
+
+/// Where the painted text that starts with `start` ends on the right.
+fn text_right_edge(w: &Window<'_>, start: &str) -> f32 {
+    fn texts(shape: &egui::Shape, start: &str, out: &mut Vec<f32>) {
+        match shape {
+            egui::Shape::Text(t) if t.galley.text().starts_with(start) => {
+                out.push(t.pos.x + t.galley.rect.max.x);
+            }
+            egui::Shape::Vec(all) => all.iter().for_each(|s| texts(s, start, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for s in &w.0.output().shapes {
+        texts(&s.shape, start, &mut out);
+    }
+    out.into_iter()
+        .reduce(f32::max)
+        .expect("the text on screen")
+}
+
+fn press_at(w: &mut Window<'_>, at: egui::Pos2, pressed: bool) {
+    w.0.event(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    });
+}
+
+fn click_at(w: &mut Window<'_>, at: egui::Pos2) {
+    w.0.event(egui::Event::PointerMoved(at));
+    w.0.step();
+    press_at(w, at, true);
+    w.0.step();
+    press_at(w, at, false);
+    w.0.run_ok();
+}
+
+fn drag(w: &mut Window<'_>, from: egui::Pos2, to: egui::Pos2) {
+    w.0.event(egui::Event::PointerMoved(from));
+    w.0.step();
+    press_at(w, from, true);
+    w.0.step();
+    for k in 1..=6 {
+        w.0.event(egui::Event::PointerMoved(
+            from + (to - from) * (k as f32 / 6.0),
+        ));
+        w.0.step();
+    }
+    press_at(w, to, false);
+    w.0.run_ok();
+}
+
+// WRD-F3.2: a click on a picture picks it and opens its own tab; dragging a corner handle makes
+// it bigger with the same shape, a side handle stretches it; each drag is one undo step; Delete
+// takes the picked picture away.
+#[test]
+fn a_picture_is_picked_with_a_click_and_resized_from_its_handles() {
+    let desk = Desk::new();
+    let mut w = desk.open(Some(&with_picture(&desk)));
+    assert!(!w.has("Định dạng ảnh"), "no picture picked yet");
+    let shown = picture_on_screen(&w);
+    click_at(&mut w, shown.center());
+    assert!(w.has("Định dạng ảnh"), "the picture's own tab");
+
+    let before = picture_of(&w);
+    drag(
+        &mut w,
+        shown.right_bottom(),
+        shown.right_bottom() + egui::vec2(60.0, 60.0),
+    );
+    let bigger = picture_of(&w);
+    assert!(bigger.width_pt > before.width_pt, "{bigger:?}");
+    let shape = |i: &Image| i.width_pt / i.height_pt;
+    assert!(
+        (shape(&bigger) - shape(&before)).abs() < 0.02,
+        "the same shape"
+    );
+    w.key(egui::Key::Z);
+    assert_eq!(picture_of(&w).width_pt, before.width_pt, "one undo step");
+
+    let shown = picture_on_screen(&w);
+    let side = egui::pos2(shown.right(), shown.center().y);
+    drag(&mut w, side, side + egui::vec2(50.0, 0.0));
+    let wider = picture_of(&w);
+    assert!(wider.width_pt > before.width_pt && wider.height_pt == before.height_pt);
+
+    w.0.key_press(egui::Key::Delete);
+    w.0.run_ok();
+    let doc = w.app().session().doc();
+    assert!(doc.paragraphs().all(|p| p.image().is_none()), "gone");
+}
+
+// WRD-F3.2, Scenario: Ảnh bao chữ vuông, with "cắt, xoay … văn bản thay thế": from the picture's
+// tab it is turned, described, cropped and set to square wrapping; dragged to the right, the text
+// after it runs on its left.
+#[test]
+fn a_picture_is_turned_described_cropped_and_dragged_right_with_text_on_its_left() {
+    let desk = Desk::new();
+    let mut w = desk.open(Some(&with_picture(&desk)));
+    let shown = picture_on_screen(&w);
+    click_at(&mut w, shown.center());
+    w.click("Định dạng ảnh");
+
+    w.click("Xoay phải 90°");
+    assert_eq!(picture_of(&w).rotation, 90);
+    w.click("Xoay trái 90°");
+    w.click("Lật ngang");
+    let p = picture_of(&w);
+    assert_eq!((p.rotation, p.flip_h), (0, true));
+
+    w.click("Văn bản thay thế");
+    w.type_in("Mô tả ảnh", "Sơ đồ khối của hệ thống");
+    w.click("Đồng ý");
+    assert_eq!(picture_of(&w).alt, "Sơ đồ khối của hệ thống");
+
+    let before = picture_of(&w);
+    w.click("Cắt ảnh");
+    let shown = picture_on_screen(&w);
+    let side = egui::pos2(shown.right(), shown.center().y);
+    drag(&mut w, side, side - egui::vec2(shown.width() / 4.0, 0.0));
+    w.0.key_press(egui::Key::Enter);
+    w.0.run_ok();
+    let cut = picture_of(&w);
+    assert!(cut.crop[2] > 0.1, "{:?}", cut.crop);
+    assert!(cut.width_pt < before.width_pt && cut.height_pt == before.height_pt);
+
+    w.click("Bao chữ");
+    w.click("Vuông");
+    assert_eq!(picture_of(&w).wrap, Wrap::Square);
+    let shown = picture_on_screen(&w);
+    drag(
+        &mut w,
+        shown.center(),
+        shown.center() + egui::vec2(300.0, 0.0),
+    );
+    let moved = picture_of(&w);
+    assert!(moved.offset[0] > 100.0, "{:?}", moved.offset);
+    let shown = picture_on_screen(&w);
+    let right = text_right_edge(&w, "Hệ thống quản lý");
+    assert!(
+        right <= shown.left() + 1.0,
+        "text {right} runs left of the picture at {shown}"
+    );
 }
 
 // platform-ai-gateway, Scenario: Chỉ cho mô hình trên máy

@@ -1296,12 +1296,7 @@ fn fill(doc: &mut Document, placing: &mut Placing, id: BlockId, mut p: Pending, 
         };
         let _ = doc.set_image(
             id,
-            Some(Image {
-                data: Arc::from(bytes.as_slice()),
-                kind,
-                width_pt: wpt,
-                height_pt: hpt,
-            }),
+            Some(Image::new(Arc::from(bytes.as_slice()), kind, wpt, hpt)),
         );
     }
     // A format changed over several runs is one change.

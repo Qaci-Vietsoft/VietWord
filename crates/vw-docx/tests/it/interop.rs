@@ -227,6 +227,29 @@ fn the_body_font_and_size_of_a_file_are_kept_after_a_save() {
     }
 }
 
+// WRD-F10.1 with WRD-F3.2, Scenario: Ảnh bao chữ vuông. The logo Word placed with square
+// wrapping, 360 pt to the right of the text's edge, stays there and keeps its wrapping after a
+// save, instead of becoming a picture on a line of its own.
+#[test]
+fn a_floating_logo_from_word_keeps_its_place_and_wrapping() {
+    let doc = open("word/cong-van-thong-bao.docx");
+    let logo = doc
+        .paragraphs()
+        .find_map(|p| p.image().cloned())
+        .expect("the logo");
+    assert_eq!(logo.wrap, vw_doc::Wrap::Square);
+    assert!((logo.offset[0] - 360.0).abs() < 0.5, "{:?}", logo.offset);
+    assert!(logo.offset[1] > 0.0, "below the top of its paragraph");
+    let again = reopen(&doc);
+    let back = again
+        .paragraphs()
+        .find_map(|p| p.image().cloned())
+        .expect("the logo");
+    assert_eq!(back.wrap, logo.wrap);
+    assert!((back.offset[0] - logo.offset[0]).abs() < 0.1);
+    assert!((back.offset[1] - logo.offset[1]).abs() < 0.1);
+}
+
 // WRD-F10.1: an administrative letter made in Word, with a borderless heading table, a text box
 // and a floating picture.
 #[test]

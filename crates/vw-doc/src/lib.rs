@@ -257,10 +257,67 @@ pub struct ParaProps {
 }
 
 /// The kind of an image's bytes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ImageKind {
+    #[default]
     Png,
     Jpeg,
+}
+
+/// How text goes around a picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Wrap {
+    /// In line with the text: the picture takes its own line in its paragraph.
+    #[default]
+    Inline,
+    /// Text runs beside the picture, on the side with more room.
+    Square,
+    /// Text stops above the picture and goes on below it.
+    TopBottom,
+    /// The picture is behind the text, which runs over it.
+    Behind,
+    /// The picture is in front of the text and covers it.
+    Front,
+}
+
+impl Wrap {
+    pub const ALL: [Wrap; 5] = [
+        Wrap::Inline,
+        Wrap::Square,
+        Wrap::TopBottom,
+        Wrap::Behind,
+        Wrap::Front,
+    ];
+
+    /// The name used by commands.
+    pub fn code(self) -> &'static str {
+        match self {
+            Wrap::Inline => "inline",
+            Wrap::Square => "square",
+            Wrap::TopBottom => "top_bottom",
+            Wrap::Behind => "behind",
+            Wrap::Front => "front",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Wrap> {
+        Wrap::ALL.into_iter().find(|w| w.code() == code)
+    }
+
+    /// Whether the picture keeps a line of its own in the flow of text.
+    pub fn is_inline(self) -> bool {
+        self == Wrap::Inline
+    }
+}
+
+/// Where a picture that is not in line is measured from, top to bottom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FromTop {
+    /// The top of the paragraph it is anchored to.
+    #[default]
+    Paragraph,
+    /// The top edge of the page.
+    Page,
 }
 
 impl ImageKind {
@@ -280,13 +337,50 @@ impl ImageKind {
     }
 }
 
-/// An image shown in a paragraph of its own, at a size in points.
-#[derive(Debug, Clone, PartialEq)]
+/// A picture anchored to a paragraph, at a size in points. In line, it is shown above the
+/// paragraph's text; otherwise it sits at `offset` and text goes around it as `wrap` says.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Image {
     pub data: Arc<[u8]>,
     pub kind: ImageKind,
+    /// The size shown, before turning: what is left after cropping, scaled.
     pub width_pt: f32,
     pub height_pt: f32,
+    /// The parts cut away, as fractions of the whole picture: left, top, right, bottom.
+    pub crop: [f32; 4],
+    /// A clockwise turn in degrees: 0, 90, 180 or 270.
+    pub rotation: u16,
+    pub flip_h: bool,
+    pub flip_v: bool,
+    /// Words read out in place of the picture.
+    pub alt: String,
+    pub wrap: Wrap,
+    /// For a picture not in line: from the left edge of the text, and from the top (`from_top`),
+    /// in points.
+    pub offset: [f32; 2],
+    pub from_top: FromTop,
+}
+
+impl Image {
+    /// A picture in line, uncropped, unturned.
+    pub fn new(data: Arc<[u8]>, kind: ImageKind, width_pt: f32, height_pt: f32) -> Image {
+        Image {
+            data,
+            kind,
+            width_pt,
+            height_pt,
+            ..Image::default()
+        }
+    }
+
+    /// The width and height it takes on the page, after turning.
+    pub fn box_size(&self) -> (f32, f32) {
+        if self.rotation % 180 == 90 {
+            (self.height_pt, self.width_pt)
+        } else {
+            (self.width_pt, self.height_pt)
+        }
+    }
 }
 
 /// The kind and pixel size (width, height) of PNG or JPEG bytes, from their header.
@@ -727,6 +821,33 @@ impl Document {
         let id = self.new_id();
         self.insert_at(after_of(loc), Paragraph::new(id, text, style));
         Ok(id)
+    }
+
+    /// Moves a paragraph, with its id, comments and notes, to right after another one.
+    pub fn move_paragraph_after(&mut self, id: BlockId, after: BlockId) -> Result<(), DocError> {
+        if id == after {
+            return Ok(());
+        }
+        self.locate(after)?;
+        let para = match self.locate(id)? {
+            Loc::Body(i) => match self.blocks.remove(i) {
+                Block::Para(p) => p,
+                b @ Block::Table(_) => {
+                    self.blocks.insert(i, b);
+                    return Err(DocError::NotAParagraph(id));
+                }
+            },
+            Loc::Cell(i, r, c, k) => {
+                let cell = self.cell_mut(i, r, c).ok_or(DocError::StaleId(id))?;
+                if cell.paras.len() <= 1 {
+                    return Err(DocError::LastInCell);
+                }
+                cell.paras.remove(k)
+            }
+        };
+        let loc = self.locate(after)?;
+        self.insert_at(after_of(loc), para);
+        Ok(())
     }
 
     /// The blocks of the body, in order.

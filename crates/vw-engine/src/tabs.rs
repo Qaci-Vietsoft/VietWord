@@ -509,12 +509,7 @@ fn image_insert(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
         // A pixel is 0.75 pt at 96 dpi; a large picture fits the text width.
         None => (w as f32 * 0.75).min(text_width_pt(cx.doc)),
     };
-    let image = Image {
-        data: Arc::from(data),
-        kind,
-        width_pt: width,
-        height_pt: width * h as f32 / w as f32,
-    };
+    let image = Image::new(Arc::from(data), kind, width, width * h as f32 / w as f32);
     let new = cx.doc.insert_paragraph_after(id, "", None)?;
     let mut props = cx.doc.paragraph(new)?.props().clone();
     props.align = Align::Center;

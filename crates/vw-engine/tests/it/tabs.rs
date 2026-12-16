@@ -258,6 +258,160 @@ fn an_image_goes_in_a_new_centred_paragraph_and_keeps_its_aspect() {
     assert_eq!(bad.map_err(|e| e.code()), Err("invalid_params"));
 }
 
+fn picture(s: &Session, id: BlockId) -> vw_doc::Image {
+    s.doc()
+        .paragraph(id)
+        .expect("known")
+        .image()
+        .cloned()
+        .expect("a picture")
+}
+
+fn with_picture() -> (Session, Vec<BlockId>, BlockId) {
+    let (mut s, ids) = doc_of(&[("Sơ đồ khối:", None), ("Hệ thống gồm ba phần.", None)]);
+    let first = r(&s, ids[0]);
+    let out = run(
+        &mut s,
+        "image.insert",
+        json!({"target": first, "data": encode_base64(PNG_40X20), "width": 200}),
+    );
+    let pic = out["changes"][0]["target"].as_str().expect("a reference");
+    let pic = BlockId::parse_reference(pic).expect("parses");
+    (s, ids, pic)
+}
+
+// WRD-F3.2 "cắt, xoay, đổi kích thước giữ tỷ lệ … thêm văn bản thay thế": cropping keeps the
+// scale, so the picture shown gets smaller; one side can be stretched; a turn of 90° swaps the
+// room it takes; reset brings the picture back as it came. Each is one undo step.
+#[test]
+fn a_picture_is_cropped_stretched_turned_flipped_described_and_reset() {
+    let (mut s, _, pic) = with_picture();
+    let pr = r(&s, pic);
+    let before = picture(&s, pic);
+    run(
+        &mut s,
+        "image.crop",
+        json!({"target": pr, "left": 0.25, "top": 0.0, "right": 0.25, "bottom": 0.0}),
+    );
+    let cut = picture(&s, pic);
+    assert_eq!(cut.crop, [0.25, 0.0, 0.25, 0.0]);
+    assert!(
+        (cut.width_pt - before.width_pt / 2.0).abs() < 0.01,
+        "same scale, half shown"
+    );
+    assert_eq!(cut.height_pt, before.height_pt);
+    assert!(s.undo());
+    assert_eq!(picture(&s, pic), before);
+    assert!(s.redo());
+
+    run(&mut s, "image.resize", json!({"target": pr, "height": 50}));
+    let kept = picture(&s, pic);
+    assert!((kept.width_pt / kept.height_pt - cut.width_pt / cut.height_pt).abs() < 0.01);
+    run(
+        &mut s,
+        "image.resize",
+        json!({"target": pr, "width": 120, "height": 40}),
+    );
+    let stretched = picture(&s, pic);
+    assert_eq!((stretched.width_pt, stretched.height_pt), (120.0, 40.0));
+
+    let alt = "Sơ đồ khối của hệ thống quản lý thư viện";
+    let nfd: String = unicode_normalization::UnicodeNormalization::nfd(alt).collect();
+    run(
+        &mut s,
+        "image.set",
+        json!({"target": pr, "rotation": 90, "flip_h": true, "alt": nfd}),
+    );
+    let turned = picture(&s, pic);
+    assert_eq!(
+        (turned.rotation, turned.flip_h, turned.flip_v),
+        (90, true, false)
+    );
+    assert_eq!(
+        turned.box_size(),
+        (40.0, 120.0),
+        "a quarter turn swaps the room"
+    );
+    assert_eq!(turned.alt, alt, "kept composed (NFC)");
+
+    run(&mut s, "image.reset", json!({"target": pr}));
+    let reset = picture(&s, pic);
+    assert_eq!(reset.crop, [0.0; 4]);
+    assert_eq!((reset.rotation, reset.flip_h), (0, false));
+    assert_eq!(
+        (reset.width_pt, reset.height_pt),
+        (30.0, 15.0),
+        "40×20 px at 96 dpi"
+    );
+    assert_eq!(reset.alt, alt, "the description stays");
+
+    for bad in [
+        json!({"target": pr, "left": 0.6, "top": 0.0, "right": 0.5, "bottom": 0.0}),
+        json!({"target": pr, "left": -0.1, "top": 0.0, "right": 0.0, "bottom": 0.0}),
+    ] {
+        let e = s
+            .run("image.crop", &bad, &Origin::User)
+            .map_err(|e| e.code());
+        assert_eq!(e.err(), Some("invalid_params"), "{bad}");
+    }
+    let e = s.run(
+        "image.set",
+        &json!({"target": pr, "rotation": 45}),
+        &Origin::User,
+    );
+    assert_eq!(e.map_err(|e| e.code()).err(), Some("invalid_params"));
+}
+
+// WRD-F3.2, Scenario: Ảnh bao chữ vuông. A picture is set to square wrapping and dragged to the
+// right; an inline picture dragged elsewhere moves with its paragraph, keeping its id.
+#[test]
+fn a_picture_wraps_moves_and_is_dragged_to_another_place() {
+    let (mut s, ids, pic) = with_picture();
+    let pr = r(&s, pic);
+    run(
+        &mut s,
+        "image.set",
+        json!({"target": pr, "wrap": "square", "x": 250, "y": 12}),
+    );
+    let p = picture(&s, pic);
+    assert_eq!(p.wrap, vw_doc::Wrap::Square);
+    assert_eq!(p.offset, [250.0, 12.0]);
+    let e = s.run(
+        "image.set",
+        &json!({"target": pr, "wrap": "sát"}),
+        &Origin::User,
+    );
+    assert_eq!(e.map_err(|e| e.code()).err(), Some("invalid_params"));
+
+    let after = r(&s, ids[1]);
+    run(&mut s, "image.move", json!({"target": pr, "after": after}));
+    assert_eq!(
+        s.doc().index_of(pic),
+        Ok(2),
+        "now after the second paragraph"
+    );
+    assert_eq!(texts(&s), ["Sơ đồ khối:", "Hệ thống gồm ba phần.", ""]);
+    assert!(s.undo());
+    assert_eq!(s.doc().index_of(pic), Ok(1));
+
+    for (command, params) in [
+        (
+            "image.crop",
+            json!({"target": pr, "left": 0.1, "top": 0.0, "right": 0.0, "bottom": 0.0}),
+        ),
+        ("image.set", json!({"target": pr, "rotation": 90})),
+        ("image.move", json!({"target": pr, "after": after})),
+        ("image.reset", json!({"target": pr})),
+    ] {
+        let e = s.run(command, &params, &agent()).map_err(|e| e.code());
+        assert_eq!(
+            e.err(),
+            Some("unsupported"),
+            "{command}: not yet tracked for agents"
+        );
+    }
+}
+
 // ---- WRD-F2.2 Mục lục tự động
 
 #[test]
