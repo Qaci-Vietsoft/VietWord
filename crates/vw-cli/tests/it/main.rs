@@ -1,0 +1,185 @@
+//! Integration tests for `vietword-cli`: `vietword-add-agent-ready-core`, requirement "Dòng
+//! lệnh dùng cùng cửa lệnh" (WRD-F14.9). Each test runs the program as a person would.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use serde_json::{Value, json};
+use vw_doc::Document;
+
+/// The heading, and body text with the second sentence in combining marks (NFD).
+const HEADING: &str = "Chương 1. Mở đầu";
+const BODY: &str = "Đề tài xây dựng thư viện số cho trường. Sinh viên tra cứu sách ở mọi nơi.";
+
+fn temp_dir() -> PathBuf {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("vw-cli-{}-{n}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let dir = dir.join("Đồ án");
+    fs::create_dir_all(&dir).expect("a folder");
+    dir
+}
+
+/// A report on disk, and the id of its heading as the agent and the CLI name it.
+fn report(dir: &Path) -> (PathBuf, String) {
+    let mut doc = Document::with_seed(4);
+    let heading = doc.push_paragraph(HEADING, None);
+    for _ in 0..3 {
+        doc.push_paragraph(BODY, None);
+    }
+    let id = doc.reference(heading).expect("known");
+    let path = dir.join("bao-cao.docx");
+    fs::write(&path, vw_docx::write(&doc).expect("a docx")).expect("written");
+    (path, id)
+}
+
+fn cli(args: &[&dyn AsRef<std::ffi::OsStr>]) -> Output {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_vietword-cli"));
+    for a in args {
+        c.arg(a);
+    }
+    c.output().expect("the program runs")
+}
+
+fn stdout_json(out: &Output) -> Value {
+    let text = String::from_utf8_lossy(&out.stdout);
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("JSON on stdout ({e}): {text}"))
+}
+
+fn batch(dir: &Path, commands: Value) -> PathBuf {
+    let path = dir.join("lô lệnh.json");
+    fs::write(&path, commands.to_string()).expect("written");
+    path
+}
+
+/// WRD-F14.9, "Áp dụng lô từ dòng lệnh".
+#[test]
+fn a_batch_is_applied_to_a_new_file_and_the_original_stays() {
+    let dir = temp_dir();
+    let (input, id) = report(&dir);
+    let before = fs::read(&input).expect("readable");
+    let lo = batch(
+        &dir,
+        json!([{"command": "para.set_style", "params": {"target": id, "style": "Heading1"}}]),
+    );
+    let output = dir.join("bao-cao-moi.docx");
+    let out = cli(&[&"apply", &input, &lo, &"--out", &output]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(stdout_json(&out)["applied"], true);
+
+    let doc = vw_docx::read(&fs::read(&output).expect("written"))
+        .expect("a docx")
+        .doc;
+    let heading = doc
+        .paragraphs()
+        .find(|p| doc.reference(p.id()).ok().as_deref() == Some(id.as_str()))
+        .expect("the same id");
+    assert_eq!(heading.style(), Some("Heading1"));
+    assert_eq!(heading.text(), HEADING);
+    assert_eq!(fs::read(&input).expect("readable"), before);
+}
+
+/// WRD-F14.9, "Lô có lệnh sai": nothing is written, and the message says the right name.
+#[test]
+fn a_wrong_batch_writes_nothing_and_says_why_in_vietnamese() {
+    let dir = temp_dir();
+    let (input, id) = report(&dir);
+    let lo = batch(
+        &dir,
+        json!([
+            {"command": "para.set_style", "params": {"target": id, "style": "Heading1"}},
+            {"command": "para.set_style", "params": {"target": id, "styel": "Heading2"}},
+        ]),
+    );
+    let output = dir.join("ket-qua.docx");
+    let out = cli(&[&"apply", &input, &lo, &"--out", &output]);
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("'style'") && err.contains("lệnh"), "{err}");
+    assert!(!output.exists());
+
+    // No output named: the original is never written over.
+    let before = fs::read(&input).expect("readable");
+    let out = cli(&[&"apply", &input, &lo]);
+    assert!(!out.status.success());
+    assert_eq!(fs::read(&input).expect("readable"), before);
+}
+
+/// WRD-F14.6 through the CLI: a dry run lists the changes and writes nothing.
+#[test]
+fn a_dry_run_lists_the_changes_and_writes_nothing() {
+    let dir = temp_dir();
+    let (input, id) = report(&dir);
+    let before = fs::read(&input).expect("readable");
+    let lo = batch(
+        &dir,
+        json!([{"command": "text.insert", "params": {"target": id, "at": 0, "text": "Phần "}}]),
+    );
+    let out = cli(&[&"apply", &input, &lo, &"--dry-run"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v = stdout_json(&out);
+    assert_eq!(v["applied"], false);
+    assert!(!v["changes"].as_array().expect("changes").is_empty());
+    assert_eq!(fs::read(&input).expect("readable"), before);
+    assert_eq!(fs::read_dir(&dir).expect("a folder").count(), 2);
+}
+
+/// WRD-F14.9, "Dàn ý và kiểm tra không cần cửa sổ".
+#[test]
+fn outline_and_check_have_page_numbers_without_a_window() {
+    let dir = temp_dir();
+    let (input, id) = report(&dir);
+    let lo = batch(
+        &dir,
+        json!([{"command": "para.set_style", "params": {"target": id, "style": "Heading1"}}]),
+    );
+    let styled = dir.join("co-tieu-de.docx");
+    assert!(
+        cli(&[&"apply", &input, &lo, &"--out", &styled])
+            .status
+            .success()
+    );
+
+    let check = stdout_json(&cli(&[&"check", &styled]));
+    assert!(
+        check["page_count"].as_u64().is_some_and(|n| n >= 1),
+        "{check}"
+    );
+    let outline = stdout_json(&cli(&[&"outline", &styled]));
+    let headings = outline["headings"].as_array().expect("headings");
+    assert_eq!(headings.len(), 1);
+    assert_eq!(headings[0]["text"], HEADING);
+    assert_eq!(headings[0]["page"], 1);
+}
+
+/// WRD-F14.4 through the CLI: the commands it runs are the engine's own.
+#[test]
+fn the_commands_are_the_engines() {
+    let out = cli(&[&"commands"]);
+    assert!(out.status.success());
+    let v = stdout_json(&out);
+    let names: Vec<&str> = v["commands"]
+        .as_array()
+        .expect("commands")
+        .iter()
+        .filter_map(|c| c["command"].as_str())
+        .collect();
+    for name in ["text.insert", "para.set_style", "text.format"] {
+        assert!(names.contains(&name), "{name}");
+    }
+    // Asked for nothing it knows: help in Vietnamese, and a failing exit.
+    let out = cli(&[&"lam-gi-do"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Cách dùng"));
+}

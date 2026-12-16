@@ -4011,6 +4011,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vw-cli"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "vw-doc",
+ "vw-docx",
+]
+
+[[package]]
 name = "vw-doc"
 version = "0.1.0"
 dependencies = [
