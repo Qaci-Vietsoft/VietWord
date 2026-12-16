@@ -180,6 +180,10 @@ impl ParaView {
     }
 }
 
+/// A table cell being laid out: its column, the columns it spans, whether it carries on the
+/// cell above, and its paragraphs with their height so far and alignment anchor.
+type ShownCell = (usize, f32, bool, Vec<(ParaView, f32, f32)>);
+
 /// Footnotes at the foot of one page.
 #[derive(Default)]
 struct PageNotes {
@@ -400,10 +404,7 @@ impl Layout {
                     let col_w = geo.content_w() * z / cols as f32;
                     let content_h = geo.content_h() * z;
                     for (r, row) in t.rows().iter().enumerate() {
-                        // Each shown cell: its column, columns spanned, whether it carries on
-                        // the cell above, and its paragraphs.
-                        let mut cells: Vec<(usize, f32, bool, Vec<(ParaView, f32, f32)>)> =
-                            Vec::new();
+                        let mut cells: Vec<ShownCell> = Vec::new();
                         let mut row_h: f32 = 0.0;
                         for (c, cell) in row.iter().enumerate() {
                             if cell.span() == 0 {
