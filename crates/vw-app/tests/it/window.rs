@@ -380,6 +380,80 @@ fn the_assistant_sits_beside_the_page_and_keeps_the_conversation() {
     assert!(!w.has("Gửi yêu cầu"), "Ctrl+Alt+I closes it again");
 }
 
+/// The addresses the window asked the system to open in the last frame.
+fn opened(w: &Window<'_>) -> Vec<String> {
+    w.0.output()
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            egui::OutputCommand::OpenUrl(u) => Some(u.url.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+// WRD-F7.5, Scenario: Chữ hiển thị khác địa chỉ thật. With the caret on a link, a bubble shows
+// the real address and opens, changes or removes the link, as one expects after inserting it.
+#[test]
+fn a_link_under_the_caret_shows_its_address_and_opens_from_a_bubble() {
+    let desk = Desk::new();
+    let mut w = desk.open(Some(&desk.file(&["fpt.edu.vn"])));
+    let real = "https://daotao.fpt.edu.vn/lich-thi";
+    w.key(egui::Key::A);
+    w.key(egui::Key::K);
+    w.type_in("Địa chỉ", real);
+    w.click("Đồng ý");
+    w.0.key_press(egui::Key::ArrowLeft);
+    w.0.run_ok();
+    assert!(w.shows(real), "the real address, not only the text shown");
+    w.0.get_by_label("Mở liên kết").click();
+    w.0.step();
+    assert_eq!(opened(&w), [real]);
+    w.0.run_ok();
+
+    let moved = "https://daotao.fpt.edu.vn/lich-thi-hk2";
+    w.click("Sửa liên kết");
+    w.type_in("Địa chỉ", moved);
+    w.click("Đồng ý");
+    assert_eq!(w.texts(), ["fpt.edu.vn"], "the text stays");
+    let doc = w.app().session().doc();
+    let p = doc.paragraphs().next().expect("a paragraph");
+    assert!(p.spans().iter().all(|(_, f)| f.link.as_deref() == Some(moved)));
+
+    w.0.key_press(egui::Key::ArrowRight);
+    w.0.run_ok();
+    w.click("Bỏ liên kết");
+    let doc = w.app().session().doc();
+    let p = doc.paragraphs().next().expect("a paragraph");
+    assert!(p.spans().iter().all(|(_, f)| f.link.is_none()));
+    assert_eq!(w.texts(), ["fpt.edu.vn"]);
+    assert!(!w.has("Mở liên kết"), "no link, no bubble");
+}
+
+// WRD-F7.5 with WRD-SEC: a link from a file that is not a web or mail address is shown but not
+// opened.
+#[test]
+fn a_link_that_is_not_a_web_or_mail_address_is_not_opened() {
+    let desk = Desk::new();
+    let mut doc = Document::with_seed(5);
+    let p = doc.push_paragraph("", None);
+    let link = TextFormat {
+        link: Some("file:///C:/Windows/System32/calc.exe".into()),
+        ..TextFormat::default()
+    };
+    doc.insert_text_with(p, 0, "Bảng điểm", link).expect("inserts");
+    let mut w = desk.open(Some(&desk.save(&doc)));
+    w.0.key_press(egui::Key::ArrowRight);
+    w.0.run_ok();
+    assert!(w.shows("calc.exe"));
+    w.0.get_by_label("Mở liên kết").click();
+    w.0.step();
+    assert!(opened(&w).is_empty());
+    w.0.run_ok();
+    assert!(w.shows("Chỉ mở được liên kết web hoặc thư điện tử"));
+}
+
 // platform-ai-gateway, Scenario: Chỉ cho mô hình trên máy
 #[test]
 fn a_provider_the_organization_does_not_allow_is_not_offered() {
