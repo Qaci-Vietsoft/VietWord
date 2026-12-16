@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use vs_ai_client::{Ai, Allowed, KeyStore, Kind, Policy, Provider, Secret};
 use vw_app::app::{Setup, VietWordApp};
 use vw_app::assistant::{Assistant, Stage};
-use vw_doc::{Document, Image, ImageKind, ParaProps, TextFormat, Wrap};
+use vw_doc::{BorderLine, Document, Image, ImageKind, ParaProps, TextFormat, Wrap};
 use vw_mcp::stdio::{self, Door};
 use vw_mcp::{KEY_ACCOUNT, ToolCall, announced, tools};
 
@@ -681,6 +681,106 @@ fn a_picture_is_turned_described_cropped_and_dragged_right_with_text_on_its_left
         right <= shown.left() + 1.0,
         "text {right} runs left of the picture at {shown}"
     );
+}
+
+/// Every shape painted in the last frame, in paint order, with groups opened up.
+fn flat(w: &Window<'_>) -> Vec<egui::Shape> {
+    fn walk(s: &egui::Shape, out: &mut Vec<egui::Shape>) {
+        match s {
+            egui::Shape::Vec(all) => all.iter().for_each(|s| walk(s, out)),
+            s => out.push(s.clone()),
+        }
+    }
+    let mut out = Vec::new();
+    for c in &w.0.output().shapes {
+        walk(&c.shape, &mut out);
+    }
+    out
+}
+
+fn rgb(c: [u8; 3]) -> egui::Color32 {
+    egui::Color32::from_rgb(c[0], c[1], c[2])
+}
+
+// WRD-F4.4, Scenario: Watermark "BẢN NHÁP" ("mọi trang có chữ BẢN NHÁP mờ, đủ dấu, nằm sau nội
+// dung"): from the Design tab, each page in view takes the page colour and a faint diagonal
+// "BẢN NHÁP" painted before its text; the double page border and a theme come from the same tab.
+#[test]
+fn the_design_tab_puts_a_draft_watermark_behind_the_text_of_every_page() {
+    let desk = Desk::new();
+    let texts: Vec<&str> = std::iter::repeat_n(LONG, 24).collect();
+    let mut w = desk.open(Some(&desk.file(&texts)));
+    w.click("Thiết kế");
+    w.click("Màu trang");
+    w.click("Vàng nhạt");
+    w.click("Hình mờ");
+    w.click("BẢN NHÁP");
+
+    let design = w.app().session().doc().settings().design.clone();
+    let paper = rgb(design.page_color.expect("a page colour"));
+    let shapes = flat(&w);
+    let pages: Vec<egui::Rect> = shapes
+        .iter()
+        .filter_map(|s| match s {
+            egui::Shape::Rect(r) if r.fill == paper && r.rect.height() > r.rect.width() => {
+                Some(r.rect)
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(!pages.is_empty(), "pages in the page colour");
+    let marks: Vec<(usize, &egui::epaint::TextShape)> = shapes
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| match s {
+            egui::Shape::Text(t) if t.galley.text() == "BẢN NHÁP" => Some((i, t)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(marks.len(), pages.len(), "one on each page in view");
+    let text = shapes
+        .iter()
+        .position(|s| matches!(s, egui::Shape::Text(t) if t.galley.text().starts_with("Hệ thống")))
+        .expect("the text");
+    for (i, t) in &marks {
+        assert!(*i < text, "behind the text");
+        assert!(t.angle < 0.0, "diagonal, rising to the right");
+        let at = t.visual_bounding_rect().center();
+        assert!(pages.iter().any(|p| p.contains(at)), "on a page");
+        let faint = t.opacity_factor < 1.0
+            || t.galley
+                .job
+                .sections
+                .iter()
+                .all(|s| s.format.color.a() < 255);
+        assert!(faint, "faint");
+    }
+
+    w.click("Viền trang");
+    w.click("Viền đôi");
+    let border = w
+        .app()
+        .session()
+        .doc()
+        .settings()
+        .design
+        .border
+        .expect("a border");
+    assert_eq!(border.line, BorderLine::Double);
+    let ink = rgb(border.color);
+    let lines = flat(&w)
+        .iter()
+        .filter(
+            |s| matches!(s, egui::Shape::Rect(r) if r.stroke.color == ink && r.stroke.width > 0.0),
+        )
+        .count();
+    assert!(lines >= 2 * pages.len(), "two lines round each page");
+
+    w.click("Chủ đề");
+    w.click("Hiện đại");
+    let base = w.app().session().doc().settings().base.clone();
+    assert_eq!(base.font.as_deref(), Some("Arial"));
+    assert!(base.heading_color.is_some(), "{base:?}");
 }
 
 // platform-ai-gateway, Scenario: Chỉ cho mô hình trên máy

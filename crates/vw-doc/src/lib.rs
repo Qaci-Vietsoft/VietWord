@@ -712,9 +712,44 @@ pub enum NumberPlace {
 pub struct Base {
     pub font: Option<String>,
     pub size_pt: Option<f32>,
+    /// The colour of the title and headings, from the document's colour set; None for black.
+    pub heading_color: Option<[u8; 3]>,
 }
 
-/// Document-wide settings: the page, header and footer, page numbers.
+/// Text set behind the content of every page, such as "BẢN NHÁP" (WRD-F4.4).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Watermark {
+    pub text: String,
+    /// Across the page from bottom left to top right; otherwise level.
+    pub diagonal: bool,
+    pub color: [u8; 3],
+}
+
+/// The line drawn by a page border.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum BorderLine {
+    #[default]
+    Single,
+    Double,
+}
+
+/// A line around each page, a little inside its edge.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PageBorder {
+    pub line: BorderLine,
+    pub color: [u8; 3],
+    pub width_pt: f32,
+}
+
+/// How the pages look as a whole: watermark, page colour and page border (WRD-F4.4).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Design {
+    pub watermark: Option<Watermark>,
+    pub page_color: Option<[u8; 3]>,
+    pub border: Option<PageBorder>,
+}
+
+/// Document-wide settings: the page, header and footer, page numbers, the page design.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Settings {
     /// Body text font and size.
@@ -726,6 +761,7 @@ pub struct Settings {
     pub number_align: Align,
     /// Show the page number on the first page too (Decree 30 leaves it off).
     pub number_first_page: bool,
+    pub design: Design,
 }
 
 /// Where a paragraph read from a file was placed, and whether its id had to change.

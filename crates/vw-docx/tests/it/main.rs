@@ -17,7 +17,13 @@ fn docx(body: &str) -> Vec<u8> {
 fn docx_with(body: &str, extra: &[(&str, &str)]) -> Vec<u8> {
     let document = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="{W}" xmlns:w14="{W14}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14"><w:body>{body}<w:sectPr/></w:body></w:document>"#
+<w:document xmlns:w="{W}" xmlns:w14="{W14}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14"><w:body>{body}{sect}</w:body></w:document>"#,
+        // A body that brings its own section properties keeps them.
+        sect = if body.contains("<w:sectPr") {
+            ""
+        } else {
+            "<w:sectPr/>"
+        }
     );
     let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let opts = SimpleFileOptions::default();

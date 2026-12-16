@@ -6,7 +6,7 @@
 //! openspec/specs/vietword (WRD-F7.1 Chú thích cuối trang).
 
 use serde_json::{Value, json};
-use vw_doc::{Block, BlockId, Document, NumberPlace, RevisionKind};
+use vw_doc::{Block, BlockId, BorderLine, Document, NumberPlace, RevisionKind};
 use vw_engine::{Origin, Session, encode_base64};
 
 fn agent() -> Origin {
@@ -97,6 +97,102 @@ fn header_footer_and_page_numbers_are_one_command_the_person_runs() {
         .run("page.header_footer", &json!({"footer": "x"}), &agent())
         .expect_err("not trackable");
     assert_eq!(err.code(), "unsupported");
+}
+
+// ---- WRD-F4.4 Thiết kế trang: theme, watermark, màu và viền trang
+
+// WRD-F4.4, Scenario: Watermark "BẢN NHÁP": the watermark belongs to the whole document, typed
+// with composed letters it is kept whole (NFC) so it shows with its marks; page colour, border
+// and the theme (body font, size, heading colour) come from the same command, each one undo step.
+#[test]
+fn the_design_sets_a_watermark_page_colour_border_and_theme_each_as_one_undo_step() {
+    let (mut s, _) = doc_of(&[("Báo cáo thực tập", Some("Heading1")), ("Nội dung", None)]);
+    let draft: String = unicode_normalization::UnicodeNormalization::nfd("BẢN NHÁP").collect();
+    run(
+        &mut s,
+        "design.set",
+        json!({"watermark": draft, "watermark_layout": "diagonal"}),
+    );
+    let w = s
+        .doc()
+        .settings()
+        .design
+        .watermark
+        .clone()
+        .expect("a watermark");
+    assert_eq!(w.text, "BẢN NHÁP");
+    assert!(w.diagonal);
+
+    run(
+        &mut s,
+        "design.set",
+        json!({"page_color": "#FFF2CC", "border": "double", "border_color": "#1F3864", "border_width": 1.5}),
+    );
+    let d = &s.doc().settings().design;
+    assert_eq!(d.page_color, Some([0xFF, 0xF2, 0xCC]));
+    let b = d.border.expect("a border");
+    assert_eq!(
+        (b.line, b.color, b.width_pt),
+        (BorderLine::Double, [0x1F, 0x38, 0x64], 1.5)
+    );
+
+    run(
+        &mut s,
+        "design.set",
+        json!({"font": "Arial", "size": 12, "heading_color": "#2F5496"}),
+    );
+    let base = &s.doc().settings().base;
+    assert_eq!(
+        (base.font.as_deref(), base.size_pt, base.heading_color),
+        (Some("Arial"), Some(12.0), Some([0x2F, 0x54, 0x96]))
+    );
+
+    assert!(s.undo());
+    assert_eq!(s.doc().settings().base.font, None);
+    assert!(s.undo());
+    assert!(s.doc().settings().design.border.is_none());
+    assert!(s.doc().settings().design.watermark.is_some());
+    assert!(s.undo());
+    assert!(s.doc().settings().design.watermark.is_none());
+}
+
+// WRD-F4.4: an empty watermark, "none" border and a null colour take them away; a colour that is
+// not #RRGGBB or a watermark too long for a page is refused and changes nothing; agents are
+// refused, as for the page setup, because a page design cannot be a tracked change.
+#[test]
+fn a_design_is_cleared_with_empty_values_and_bad_ones_are_refused() {
+    let (mut s, _) = doc_of(&[("Công văn", None)]);
+    run(
+        &mut s,
+        "design.set",
+        json!({"watermark": "MẬT", "page_color": "#DEEAF6", "border": "single"}),
+    );
+    let before = s.doc().settings().clone();
+    for bad in [
+        json!({"page_color": "xanh"}),
+        json!({"border": "zigzag"}),
+        json!({"border_width": 40}),
+        json!({"watermark": "Đ".repeat(200)}),
+        json!({"watermark_layout": "upside"}),
+    ] {
+        let err = s
+            .run("design.set", &bad, &Origin::User)
+            .expect_err("refused");
+        assert_eq!(err.code(), "invalid_params", "{bad}");
+        assert_eq!(s.doc().settings(), &before, "nothing changed by {bad}");
+    }
+    let err = s
+        .run("design.set", &json!({"watermark": "BẢN NHÁP"}), &agent())
+        .expect_err("not trackable");
+    assert_eq!(err.code(), "unsupported");
+
+    run(
+        &mut s,
+        "design.set",
+        json!({"watermark": "", "page_color": null, "border": "none"}),
+    );
+    let d = &s.doc().settings().design;
+    assert!(d.watermark.is_none() && d.page_color.is_none() && d.border.is_none());
 }
 
 // ---- WRD-F4.2 Ngắt trang; WRD-F1.2 khoảng cách đoạn
