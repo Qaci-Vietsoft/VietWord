@@ -10,8 +10,8 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 use unicode_normalization::UnicodeNormalization;
 use vw_doc::{
-    Align, BlockId, BorderLine, Document, FromTop, Image, NumberPlace, PageBorder, PageSetup,
-    Watermark, Wrap, sniff_image,
+    Align, Block, BlockId, BorderLine, Document, FromTop, Image, NumberPlace, PageBorder,
+    PageSetup, Watermark, Wrap, sniff_image,
 };
 
 use crate::commands::{Track, index, param, refuse_agents};
@@ -208,9 +208,9 @@ pub(crate) fn infos() -> Vec<CommandInfo> {
         ),
         info(
             "toc.insert",
-            "Chèn mục lục sau đoạn đích, lấy từ các đoạn kiểu Tiêu đề 1–3.",
-            "Insert a table of contents after the target, from the paragraphs styled Heading 1–3.",
-            vec![param("target", Target, true)],
+            "Chèn mục lục sau đoạn đích (hoặc ngay trước nó khi `before` là true), lấy từ các đoạn kiểu Tiêu đề 1–3.",
+            "Insert a table of contents after the target (or right before it when `before` is true), from the paragraphs styled Heading 1–3.",
+            vec![param("target", Target, true), param("before", Bool, false)],
             true,
         ),
         info(
@@ -1006,9 +1006,21 @@ fn toc_insert(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
             "Tài liệu đã có mục lục; dùng lệnh toc.update để cập nhật.",
         ));
     }
-    let title = cx
-        .doc
-        .insert_paragraph_after(id, TOC_TITLE, Some(TOC_TITLE_STYLE))?;
+    let title = if flag(cx.p, "before", false) {
+        let at = cx
+            .doc
+            .blocks()
+            .iter()
+            .position(|b| matches!(b, Block::Para(p) if p.id() == id))
+            .ok_or_else(|| {
+                bad("Chỉ chèn được mục lục trước một đoạn trong thân bài, không trong bảng.")
+            })?;
+        cx.doc
+            .insert_paragraph(at, TOC_TITLE, Some(TOC_TITLE_STYLE))
+    } else {
+        cx.doc
+            .insert_paragraph_after(id, TOC_TITLE, Some(TOC_TITLE_STYLE))?
+    };
     let n = fill_toc(cx.doc, title)?;
     Ok(vec![Change {
         target: cx.doc.reference(title)?,

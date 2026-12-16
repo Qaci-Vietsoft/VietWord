@@ -1436,8 +1436,8 @@ impl Editor {
         Ok(())
     }
 
-    /// The table of contents after the caret's paragraph, or brought up to date when the
-    /// document has one.
+    /// The table of contents after the caret's paragraph (before it when the caret starts a
+    /// body paragraph), or brought up to date when the document has one.
     pub fn insert_toc(&mut self, s: &mut Session) -> Result<(), CmdError> {
         let has = s
             .doc()
@@ -1446,8 +1446,11 @@ impl Editor {
         if has {
             self.one(s, "toc.update", json!({}))?;
         } else {
+            // At the start of a paragraph the contents go before it, as typed there.
             let target = self.head_ref(s)?;
-            self.one(s, "toc.insert", json!({"target": target}))?;
+            let head = self.sel.head;
+            let before = head.offset == 0 && s.doc().cell_of(head.para).is_none();
+            self.one(s, "toc.insert", json!({"target": target, "before": before}))?;
         }
         Ok(())
     }
