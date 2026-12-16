@@ -106,6 +106,11 @@ enum Action {
     ImageWidth(f32),
     Link,
     RemoveLink,
+    /// Opens a link's address in the browser or mail app.
+    OpenLink(String),
+    /// Selects the link at the caret and asks for its new address.
+    EditLink,
+    CopyLink(String),
     Type(String),
     HeaderFooter,
     Numbers(NumberPlace, ParaAlign),
@@ -180,7 +185,7 @@ const PAPERS: [(&str, &str); 5] = [
 
 /// Margin presets: name, then top, bottom, left, right in millimetres.
 const MARGINS: [(&str, [f32; 4]); 4] = [
-    ("Văn bản hành chính (NĐ 30/2020)", [20.0, 20.0, 30.0, 20.0]),
+    ("Văn bản hành chính", [20.0, 20.0, 30.0, 20.0]),
     ("Thường", [25.4, 25.4, 25.4, 25.4]),
     ("Hẹp", [12.7, 12.7, 12.7, 12.7]),
     ("Rộng", [25.4, 25.4, 50.8, 50.8]),
@@ -693,6 +698,26 @@ impl VietWordApp {
                 return;
             }
             Action::RemoveLink => ed.remove_link(s),
+            Action::OpenLink(url) => {
+                if vw_engine::valid_link(&url) {
+                    ctx.open_url(egui::OpenUrl::new_tab(url));
+                } else {
+                    self.say(ctx, crate::page::NOT_OPENED, true);
+                }
+                self.focus_page = true;
+                return;
+            }
+            Action::EditLink => {
+                ed.select_link(s.doc());
+                self.act(ctx, Action::Link);
+                return;
+            }
+            Action::CopyLink(url) => {
+                ctx.copy_text(url);
+                self.say(ctx, "Đã chép địa chỉ liên kết.", false);
+                self.focus_page = true;
+                return;
+            }
             Action::Type(t) => ed.type_text(s, &t),
             Action::HeaderFooter => {
                 let st = s.doc().settings();
@@ -1425,11 +1450,7 @@ impl VietWordApp {
                         .id(Id::unique("page-numbers"))
                         .show(|ui| {
                             for (label, place, align) in [
-                                (
-                                    "Đầu trang, giữa (NĐ 30/2020)",
-                                    NumberPlace::Header,
-                                    ParaAlign::Center,
-                                ),
+                                ("Đầu trang, giữa", NumberPlace::Header, ParaAlign::Center),
                                 ("Đầu trang, phải", NumberPlace::Header, ParaAlign::Right),
                                 ("Chân trang, giữa", NumberPlace::Footer, ParaAlign::Center),
                                 ("Chân trang, phải", NumberPlace::Footer, ParaAlign::Right),
@@ -2065,7 +2086,9 @@ impl VietWordApp {
                 Dialog::Link { url, text } => {
                     egui::Grid::new("dlg-link").num_columns(2).show(ui, |ui| {
                         let name = ui.label("Địa chỉ").id;
-                        let field = egui::TextEdit::singleline(url).desired_width(320.0);
+                        let field = egui::TextEdit::singleline(url)
+                            .desired_width(320.0)
+                            .hint_text("https://… hoặc mailto:…");
                         first_field = Some(ui.add(field).labelled_by(name));
                         ui.end_row();
                         let name = ui.label("Chữ hiển thị").id;
@@ -2078,13 +2101,6 @@ impl VietWordApp {
                         .labelled_by(name);
                         ui.end_row();
                     });
-                    ui.label(
-                        RichText::new(
-                            "Chỉ nhận địa chỉ http://, https:// hoặc mailto:. Ctrl+bấm vào liên kết để mở.",
-                        )
-                        .size(12.0)
-                        .color(theme::MUTED_FG),
-                    );
                 }
                 Dialog::HeaderFooter {
                     header,
@@ -2133,33 +2149,31 @@ impl VietWordApp {
                             .labelled_by(name);
                     });
                     ui.checkbox(first, "Đánh số cả trang đầu");
-                    ui.label(
-                        RichText::new(
-                            "Theo Nghị định 30/2020, số trang đặt giữa đầu trang và không ghi ở trang đầu.",
-                        )
-                        .size(12.0)
-                        .color(theme::MUTED_FG),
-                    );
                 }
                 Dialog::Margins(m) => {
-                    egui::Grid::new("dlg-margins").num_columns(4).show(ui, |ui| {
-                        for (k, side) in ["Trên", "Dưới", "Trái", "Phải"].iter().enumerate() {
-                            let name = ui.label(*side).id;
-                            ui.add(
-                                egui::DragValue::new(&mut m[k])
-                                    .range(0.0..=200.0)
-                                    .speed(0.5)
-                                    .suffix(" mm"),
-                            )
-                            .labelled_by(name);
-                            if k % 2 == 1 {
-                                ui.end_row();
+                    egui::Grid::new("dlg-margins")
+                        .num_columns(4)
+                        .show(ui, |ui| {
+                            for (k, side) in ["Trên", "Dưới", "Trái", "Phải"].iter().enumerate()
+                            {
+                                let name = ui.label(*side).id;
+                                ui.add(
+                                    egui::DragValue::new(&mut m[k])
+                                        .range(0.0..=200.0)
+                                        .speed(0.5)
+                                        .suffix(" mm"),
+                                )
+                                .labelled_by(name);
+                                if k % 2 == 1 {
+                                    ui.end_row();
+                                }
                             }
-                        }
-                    });
+                        });
                 }
                 Dialog::Note(text) => {
-                    let name = ui.label("Nội dung chú thích (ghi nguồn, giải thích thêm)").id;
+                    let name = ui
+                        .label("Nội dung chú thích (ghi nguồn, giải thích thêm)")
+                        .id;
                     let field = egui::TextEdit::multiline(text)
                         .desired_rows(3)
                         .desired_width(400.0);
@@ -2190,11 +2204,6 @@ impl VietWordApp {
                         .desired_width(400.0)
                         .hint_text("Ví dụ: Sơ đồ hệ thống");
                     first_field = Some(ui.add(field).labelled_by(name));
-                    ui.label(
-                        RichText::new("Số thứ tự tự đếm theo nhãn: Hình 1, Hình 2, Bảng 1…")
-                            .size(12.0)
-                            .color(theme::MUTED_FG),
-                    );
                 }
                 Dialog::WordCount => {
                     egui::Grid::new("dlg-count")
@@ -2724,6 +2733,16 @@ impl eframe::App for VietWordApp {
         for a in menu_acts {
             self.act(&ctx, a);
         }
+        if interactive
+            && self.dialog.is_none()
+            && !egui::Popup::is_any_open(&ctx)
+            && let Some(at) = out.caret_rect
+            && let Some(url) = self.editor.link_around(self.session.doc())
+        {
+            for a in link_bubble(&ctx, at, &url) {
+                self.act(&ctx, a);
+            }
+        }
         self.caret_page = out.caret_page;
         self.pages = out.pages.max(1);
         self.view = out.view;
@@ -2897,6 +2916,43 @@ fn tool_accent(
 
 fn tool(ui: &mut Ui, icon: Icon, tip: &str, on: bool, enabled: bool) -> Response {
     tool_accent(ui, icon, tip, on, enabled, theme::FG, vec2(32.0, 30.0))
+}
+
+/// The bubble under a link at the caret: its real address, and what can be done with it.
+fn link_bubble(ctx: &egui::Context, at: egui::Rect, url: &str) -> Vec<Action> {
+    let mut acts = Vec::new();
+    egui::Area::new(Id::unique("link-bubble"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(at.left_bottom() + vec2(-8.0, 6.0))
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.set_max_width(460.0);
+                    let shown = RichText::new(url).color(theme::PRIMARY).underline();
+                    let address = ui
+                        .add(
+                            egui::Label::new(shown)
+                                .truncate()
+                                .sense(egui::Sense::click()),
+                        )
+                        .on_hover_text("Bấm để mở");
+                    if address.clicked() || ui.button("Mở liên kết").clicked() {
+                        acts.push(Action::OpenLink(url.to_owned()));
+                    }
+                    ui.separator();
+                    if tool_small(ui, Icon::Link, "Sửa liên kết").clicked() {
+                        acts.push(Action::EditLink);
+                    }
+                    if tool_small(ui, Icon::Copy, "Sao chép liên kết").clicked() {
+                        acts.push(Action::CopyLink(url.to_owned()));
+                    }
+                    if tool_small(ui, Icon::Close, "Bỏ liên kết").clicked() {
+                        acts.push(Action::RemoveLink);
+                    }
+                });
+            });
+        });
+    acts
 }
 
 fn tool_small(ui: &mut Ui, icon: Icon, tip: &str) -> Response {

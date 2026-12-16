@@ -1372,19 +1372,59 @@ impl Editor {
         self.current_format(doc).link
     }
 
+    /// The linked text the caret is in or just after, as one range even when parts of it are
+    /// formatted differently, and its address.
+    fn link_range(doc: &Document, head: Pos) -> Option<(Range<usize>, String)> {
+        let p = doc.paragraph(head.para).ok()?;
+        let spans = p.spans();
+        let probe = head.offset.saturating_sub(1);
+        let i = spans.iter().position(|(r, f)| {
+            f.link.is_some() && (r.contains(&probe) || r.contains(&head.offset))
+        })?;
+        let url = spans[i].1.link.clone()?;
+        let same = |k: usize| spans[k].1.link.as_ref() == Some(&url);
+        let (mut a, mut b) = (i, i);
+        while a > 0 && same(a - 1) && spans[a - 1].0.end == spans[a].0.start {
+            a -= 1;
+        }
+        while b + 1 < spans.len() && same(b + 1) && spans[b].0.end == spans[b + 1].0.start {
+            b += 1;
+        }
+        Some((spans[a].0.start..spans[b].0.end, url))
+    }
+
+    /// The address of the link the caret is in, when nothing is selected.
+    pub fn link_around(&self, doc: &Document) -> Option<String> {
+        if !self.sel.is_empty() {
+            return None;
+        }
+        Self::link_range(doc, Self::clamp(doc, self.sel.head)).map(|(_, url)| url)
+    }
+
+    /// Selects the whole linked text around the caret, to change its address.
+    pub fn select_link(&mut self, doc: &Document) -> Option<String> {
+        let head = Self::clamp(doc, self.sel.head);
+        let (r, url) = Self::link_range(doc, head)?;
+        self.sel = Selection {
+            anchor: Pos {
+                offset: r.start,
+                ..head
+            },
+            head: Pos {
+                offset: r.end,
+                ..head
+            },
+        };
+        self.pending.clear();
+        Some(url)
+    }
+
     /// Removes the link from the selection, or from the linked text around the caret.
     pub fn remove_link(&mut self, s: &mut Session) -> Result<(), CmdError> {
         if !self.sel.is_empty() {
             return self.format(s, one("link", Value::Null));
         }
-        let head = self.sel.head;
-        let p = para(s.doc(), head.para)?;
-        let probe = head.offset.saturating_sub(1);
-        let Some((r, _)) = p
-            .spans()
-            .into_iter()
-            .find(|(r, f)| f.link.is_some() && (r.contains(&probe) || r.contains(&head.offset)))
-        else {
+        let Some((r, _)) = Self::link_range(s.doc(), self.sel.head) else {
             return Ok(());
         };
         let target = self.head_ref(s)?;

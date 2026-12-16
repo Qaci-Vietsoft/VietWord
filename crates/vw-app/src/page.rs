@@ -1041,7 +1041,12 @@ pub struct Output {
     /// The size of the visible area, and of a page at 100 %, for the zoom to fit.
     pub view: Vec2,
     pub page_px: Vec2,
+    /// Where the caret is on screen, when it is in sight.
+    pub caret_rect: Option<Rect>,
 }
+
+/// Said when a link is not a web or mail address.
+pub const NOT_OPENED: &str = "Chỉ mở được liên kết web hoặc thư điện tử.";
 
 enum Outcome {
     None,
@@ -1178,10 +1183,11 @@ impl PageView {
                         i.modifiers,
                     )
                 });
-                let hovered_link = pointer
-                    .filter(|_| resp.hovered() && mods.command)
+                let link_under = pointer
+                    .filter(|_| resp.hovered())
                     .and_then(|p| layout.hit(to_doc(p)))
                     .and_then(|p| link_at(s.doc(), p));
+                let hovered_link = link_under.clone().filter(|_| mods.command);
                 if resp.hovered() {
                     let icon = if hovered_link.is_some() {
                         CursorIcon::PointingHand
@@ -1203,7 +1209,11 @@ impl PageView {
                     && resp.hovered()
                     && let Some(url) = &hovered_link
                 {
-                    ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                    if vw_engine::valid_link(url) {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                    } else {
+                        out.error = Some(NOT_OPENED.to_owned());
+                    }
                 } else if interactive
                     && pressed
                     && resp.hovered()
@@ -1245,7 +1255,8 @@ impl PageView {
                 } else if interactive && resp.double_clicked() && !out.edit_header {
                     ed.select_word(s.doc());
                 }
-                if let Some(url) = &hovered_link {
+                // The real address shows on hover, whatever the linked text says (WRD-F7.5).
+                if let Some(url) = &link_under {
                     resp.clone()
                         .on_hover_text(format!("{url}\nCtrl+bấm để mở liên kết"));
                 }
@@ -1431,6 +1442,9 @@ impl PageView {
                 if let Some((caret, page)) = layout.caret(ed.sel.head) {
                     out.caret_page = page;
                     let screen = caret.translate(origin.to_vec2());
+                    if ui.clip_rect().contains_rect(screen) {
+                        out.caret_rect = Some(screen);
+                    }
                     if resp.has_focus() {
                         let mut caret_x = screen.min.x;
                         if !self.preedit.is_empty() {

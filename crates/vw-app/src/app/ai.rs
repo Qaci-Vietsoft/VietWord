@@ -642,6 +642,20 @@ impl VietWordApp {
                 ui.close();
             }
         }
+        if let Some(url) = self.editor.link_around(self.session.doc()) {
+            ui.separator();
+            for (label, action) in [
+                ("Mở liên kết", Action::OpenLink(url.clone())),
+                ("Sửa liên kết…", Action::EditLink),
+                ("Sao chép liên kết", Action::CopyLink(url)),
+                ("Bỏ liên kết", Action::RemoveLink),
+            ] {
+                if ui.button(label).clicked() {
+                    acts.push(action);
+                    ui.close();
+                }
+            }
+        }
         ui.separator();
         if self.assistant.ai().status() == Status::OffByPolicy {
             ui.label(muted(OFF_BY_POLICY));

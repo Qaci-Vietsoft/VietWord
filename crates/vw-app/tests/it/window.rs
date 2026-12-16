@@ -419,7 +419,11 @@ fn a_link_under_the_caret_shows_its_address_and_opens_from_a_bubble() {
     assert_eq!(w.texts(), ["fpt.edu.vn"], "the text stays");
     let doc = w.app().session().doc();
     let p = doc.paragraphs().next().expect("a paragraph");
-    assert!(p.spans().iter().all(|(_, f)| f.link.as_deref() == Some(moved)));
+    assert!(
+        p.spans()
+            .iter()
+            .all(|(_, f)| f.link.as_deref() == Some(moved))
+    );
 
     w.0.key_press(egui::Key::ArrowRight);
     w.0.run_ok();
@@ -431,10 +435,10 @@ fn a_link_under_the_caret_shows_its_address_and_opens_from_a_bubble() {
     assert!(!w.has("Mở liên kết"), "no link, no bubble");
 }
 
-// WRD-F7.5 with WRD-SEC: a link from a file that is not a web or mail address is shown but not
-// opened.
+// WRD-F7.5 with WRD-SEC: a link from a file that is not a web or mail address does not come in
+// as a link, so there is nothing to open; the text stays.
 #[test]
-fn a_link_that_is_not_a_web_or_mail_address_is_not_opened() {
+fn a_link_that_is_not_a_web_or_mail_address_is_not_offered() {
     let desk = Desk::new();
     let mut doc = Document::with_seed(5);
     let p = doc.push_paragraph("", None);
@@ -442,16 +446,13 @@ fn a_link_that_is_not_a_web_or_mail_address_is_not_opened() {
         link: Some("file:///C:/Windows/System32/calc.exe".into()),
         ..TextFormat::default()
     };
-    doc.insert_text_with(p, 0, "Bảng điểm", link).expect("inserts");
+    doc.insert_text_with(p, 0, "Bảng điểm", link)
+        .expect("inserts");
     let mut w = desk.open(Some(&desk.save(&doc)));
     w.0.key_press(egui::Key::ArrowRight);
     w.0.run_ok();
-    assert!(w.shows("calc.exe"));
-    w.0.get_by_label("Mở liên kết").click();
-    w.0.step();
-    assert!(opened(&w).is_empty());
-    w.0.run_ok();
-    assert!(w.shows("Chỉ mở được liên kết web hoặc thư điện tử"));
+    assert_eq!(w.texts(), ["Bảng điểm"]);
+    assert!(!w.shows("calc.exe") && !w.has("Mở liên kết"));
 }
 
 // platform-ai-gateway, Scenario: Chỉ cho mô hình trên máy

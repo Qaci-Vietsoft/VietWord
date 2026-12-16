@@ -43,9 +43,8 @@ fn field<T>(
     }
 }
 
-/// Parses `#RRGGBB`.
 /// A link address the app may open: a web page or an e-mail address, nothing that runs.
-pub(crate) fn valid_link(s: &str) -> bool {
+pub fn valid_link(s: &str) -> bool {
     let lower = s.to_ascii_lowercase();
     let scheme = ["http://", "https://", "mailto:"]
         .iter()
@@ -55,6 +54,7 @@ pub(crate) fn valid_link(s: &str) -> bool {
         && !s.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
+/// Parses `#RRGGBB`.
 pub(crate) fn parse_color(s: &str) -> Option<[u8; 3]> {
     let hex = s.strip_prefix('#')?;
     if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
