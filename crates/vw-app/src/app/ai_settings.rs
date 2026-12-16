@@ -10,7 +10,30 @@ use vs_ai_client::{Allowed, Kind, Price, Provider, Secret, Status, group as thou
 use super::ai::{OFF_BY_POLICY, bold, modal, muted, primary, primary_if};
 use super::ai_accounts::{self, Ask, Pick};
 use super::{VietWordApp, theme};
-use crate::agents::{bridge, setup_text};
+use crate::agents::{add_to_app, bridge, claude_desktop_here, cursor_here, setup_text};
+
+/// An AI app VietWord adds itself to with one button.
+#[derive(Debug, Clone, Copy)]
+enum AiApp {
+    ClaudeDesktop,
+    Cursor,
+}
+
+impl AiApp {
+    fn name(self) -> &'static str {
+        match self {
+            AiApp::ClaudeDesktop => "Claude Desktop",
+            AiApp::Cursor => "Cursor",
+        }
+    }
+
+    fn download(self) -> &'static str {
+        match self {
+            AiApp::ClaudeDesktop => "claude.ai/download",
+            AiApp::Cursor => "cursor.com/download",
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tab {
@@ -818,13 +841,63 @@ impl VietWordApp {
         section(ui, "Thêm VietSoft vào ứng dụng AI");
         match bridge() {
             Some(bridge) => {
-                ui.label("Dán đoạn này vào phần cài đặt máy chủ MCP của ứng dụng AI:");
-                let text = setup_text(&bridge);
-                mono(ui, &text);
-                if ui.button("Sao chép đoạn cài đặt").clicked() {
-                    ui.ctx().copy_text(text);
-                    st.message = Some(("Đã sao chép.".to_owned(), false));
+                ui.label("Bấm một nút: VietWord tự thêm VietSoft vào ứng dụng AI, bạn không phải dán gì.");
+                let mut to = None;
+                ui.horizontal(|ui| {
+                    if primary(ui, "Thêm vào Claude Desktop") {
+                        to = Some(AiApp::ClaudeDesktop);
+                    }
+                    if ui.button("Thêm vào Cursor").clicked() {
+                        to = Some(AiApp::Cursor);
+                    }
+                });
+                if let Some(app) = to {
+                    let files = match app {
+                        AiApp::ClaudeDesktop => claude_desktop_here(),
+                        AiApp::Cursor => cursor_here().into_iter().collect(),
+                    };
+                    st.message = Some(if files.is_empty() {
+                        (
+                            format!(
+                                "Chưa thấy {} trên máy này. Tải tại {}, mở một lần, rồi bấm lại.",
+                                app.name(),
+                                app.download()
+                            ),
+                            true,
+                        )
+                    } else {
+                        let on = if agents.is_on() {
+                            Ok(())
+                        } else {
+                            agents.turn_on()
+                        };
+                        let added =
+                            on.and_then(|()| files.iter().try_for_each(|f| add_to_app(f, &bridge)));
+                        match added {
+                            Ok(()) => (
+                                format!(
+                                    "Đã thêm VietSoft vào {name}. Thoát hẳn {name} (cả biểu tượng ở khay hệ thống), mở lại, rồi nhờ nó, ví dụ: \"Đọc tài liệu đang mở trong VietWord và tóm tắt\". Nhớ để VietWord mở.",
+                                    name = app.name()
+                                ),
+                                false,
+                            ),
+                            Err(why) => (why, true),
+                        }
+                    });
                 }
+                egui::CollapsingHeader::new(
+                    RichText::new("Ứng dụng khác: tự dán đoạn cài đặt").size(13.0),
+                )
+                .id_salt("mcp-setup-text")
+                .show(ui, |ui| {
+                    ui.label("Dán đoạn này vào phần cài đặt máy chủ MCP của ứng dụng AI:");
+                    let text = setup_text(&bridge);
+                    mono(ui, &text);
+                    if ui.button("Sao chép đoạn cài đặt").clicked() {
+                        ui.ctx().copy_text(text);
+                        st.message = Some(("Đã sao chép.".to_owned(), false));
+                    }
+                });
             }
             None => {
                 ui.label(muted(

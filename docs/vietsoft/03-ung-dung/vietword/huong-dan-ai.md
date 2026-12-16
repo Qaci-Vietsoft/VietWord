@@ -92,10 +92,13 @@ Cài thêm gói bằng **Cài thêm gói…**. Gói chỉ chứa chữ; VietWord
 
 Ứng dụng AI có hỗ trợ MCP có thể đọc và đề xuất sửa tài liệu đang mở trong VietWord.
 
-1. Mở **Cài đặt AI**, mục **Agent bên ngoài**, bật **Cho phép AI điều khiển VietSoft**.
-2. Bấm **Thêm thư mục…** và chọn thư mục chứa bài bạn muốn giao cho AI. Nên dùng một thư mục riêng.
-3. Bấm **Sao chép đoạn cài đặt** rồi dán vào phần cài đặt máy chủ MCP của ứng dụng AI. Mở lại ứng dụng đó.
-4. Nhờ ứng dụng AI làm việc, ví dụ: "Đọc dàn ý tài liệu đang mở và sửa lỗi chính tả ở chương 2".
+1. Mở **Cài đặt AI**, mục **Agent bên ngoài**.
+2. Bấm **Thêm vào Claude Desktop** (hoặc **Thêm vào Cursor**). VietWord tự bật cổng và tự ghi VietSoft vào tệp cài đặt của ứng dụng đó, kể cả Claude Desktop cài từ Microsoft Store. Các máy chủ MCP bạn đã có giữ nguyên; tệp cũ được chép thành `claude_desktop_config.json.truoc-vietsoft`.
+3. Thoát hẳn Claude Desktop: bấm chuột phải biểu tượng Claude ở khay hệ thống (góc phải thanh tác vụ), chọn Quit, rồi mở lại. Đóng cửa sổ thôi thì chưa đủ.
+4. Để VietWord mở, rồi nhờ Claude làm việc, ví dụ: "Đọc dàn ý tài liệu đang mở trong VietWord và sửa lỗi chính tả ở chương 2".
+5. Muốn giao tệp trong một thư mục, bấm **Thêm thư mục…** và chọn thư mục đó. Nên dùng một thư mục riêng.
+
+Ứng dụng AI khác: mở **Ứng dụng khác: tự dán đoạn cài đặt**, bấm **Sao chép đoạn cài đặt** rồi dán vào phần cài đặt máy chủ MCP của ứng dụng đó. Ví dụ với Claude Desktop làm tay: Settings → Developer → Edit Config, mở tệp `claude_desktop_config.json`, dán vào trong mục `mcpServers`.
 
 VietWord giữ cho bạn các quyền sau:
 

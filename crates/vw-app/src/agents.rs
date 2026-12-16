@@ -235,14 +235,113 @@ pub fn bridge() -> Option<PathBuf> {
 /// The settings files Claude Desktop may read on this computer: under the roaming app data
 /// folder, and the Microsoft Store version's own copy of it. Empty when it is not installed.
 pub fn claude_desktop_configs(roaming: &Path, local: &Path) -> Vec<PathBuf> {
-    let _ = (roaming, local);
-    Vec::new()
+    let mut out = Vec::new();
+    let classic = roaming.join("Claude");
+    if classic.is_dir() {
+        out.push(classic.join(CLAUDE_CONFIG));
+    }
+    // The Store version keeps its own copy of the roaming folder inside its package.
+    if let Ok(entries) = fs::read_dir(local.join("Packages")) {
+        let mut store: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .filter(|p| {
+                let name = p.file_name().and_then(|n| n.to_str());
+                name.is_some_and(|n| n.starts_with("Claude_"))
+            })
+            .map(|p| p.join("LocalCache").join("Roaming").join("Claude"))
+            .map(|p| p.join(CLAUDE_CONFIG))
+            .collect();
+        store.sort();
+        out.extend(store);
+    }
+    out
 }
 
-/// Adds VietSoft to an AI app's MCP settings file, keeping everything else in it.
+const CLAUDE_CONFIG: &str = "claude_desktop_config.json";
+
+fn env_dir(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+}
+
+fn home() -> Option<PathBuf> {
+    env_dir(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+}
+
+/// Claude Desktop's settings files on this computer; empty when it is not installed.
+pub fn claude_desktop_here() -> Vec<PathBuf> {
+    let (roaming, local) = if cfg!(windows) {
+        (env_dir("APPDATA"), env_dir("LOCALAPPDATA"))
+    } else if cfg!(target_os = "macos") {
+        let support = home().map(|h| h.join("Library/Application Support"));
+        (support.clone(), support)
+    } else {
+        let config = env_dir("XDG_CONFIG_HOME").or_else(|| Some(home()?.join(".config")));
+        (config.clone(), config)
+    };
+    match (roaming, local) {
+        (Some(roaming), Some(local)) => claude_desktop_configs(&roaming, &local),
+        _ => Vec::new(),
+    }
+}
+
+/// Cursor's settings file for every project, when Cursor is installed.
+pub fn cursor_here() -> Option<PathBuf> {
+    let dir = home()?.join(".cursor");
+    dir.is_dir().then(|| dir.join("mcp.json"))
+}
+
+/// Adds VietSoft to an AI app's MCP settings file, keeping everything else in it. The file as it
+/// was is copied next to it once, and a file that is not JSON is not touched.
 pub fn add_to_app(config: &Path, bridge: &Path) -> Result<(), String> {
-    let _ = (config, bridge);
-    Ok(())
+    let shown = config.display();
+    let not_json = || {
+        format!(
+            "Tệp cài đặt {shown} không đúng dạng JSON nên VietWord không sửa. Hãy sửa hoặc xóa tệp đó rồi bấm lại."
+        )
+    };
+    let mut settings = match fs::read_to_string(config) {
+        Ok(text) if text.trim().is_empty() => json!({}),
+        Ok(text) => {
+            let value: Value = serde_json::from_str(&text).map_err(|_| not_json())?;
+            if !value.is_object() {
+                return Err(not_json());
+            }
+            let backup = config.with_extension("json.truoc-vietsoft");
+            if !backup.exists() {
+                fs::write(&backup, &text)
+                    .map_err(|e| format!("Không chép được bản sao của {shown} ({e})."))?;
+            }
+            value
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => json!({}),
+        Err(e) => return Err(format!("Không đọc được {shown} ({e}).")),
+    };
+    let servers = settings
+        .as_object_mut()
+        .ok_or_else(not_json)?
+        .entry("mcpServers")
+        .or_insert_with(|| json!({}));
+    let servers = servers.as_object_mut().ok_or_else(|| {
+        format!("Mục mcpServers trong {shown} không đúng dạng nên VietWord không sửa.")
+    })?;
+    servers.insert(
+        "VietSoft".into(),
+        json!({"command": bridge.to_string_lossy()}),
+    );
+    let text = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
+    let written = (|| {
+        if let Some(parent) = config.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let part = config.with_extension("json.vietsoft-tmp");
+        fs::write(&part, text)?;
+        fs::rename(&part, config)
+    })();
+    written.map_err(|e| format!("Không ghi được {shown} ({e})."))
 }
 
 /// What to put in an AI app's MCP settings so it starts the bridge.
