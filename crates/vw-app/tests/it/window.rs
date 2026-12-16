@@ -267,7 +267,7 @@ fn one_card_one_allow_in_the_browser_then_claude_is_ready() {
     desk.gateway = Some(server.url());
     let mut w = desk.open(None);
     w.open_assistant();
-    w.click("Claude, ChatGPT, Gemini – một tài khoản");
+    w.click("Claude, ChatGPT, Gemini");
     let page = w.app().assistant().sign_in_url().map(str::to_owned);
     let page = page.expect("the gateway's page is open in the browser");
     allow_in_browser(&page);

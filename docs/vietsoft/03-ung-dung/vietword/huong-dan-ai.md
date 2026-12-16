@@ -6,13 +6,22 @@ VietWord cài xong thì AI đang tắt. Khi chưa kết nối mô hình nào, Vi
 
 ## 1. Kết nối một mô hình AI
 
-Bấm **Trợ lý AI** ở cạnh phải cửa sổ. Khi chưa kết nối, ngăn trợ lý hiện danh sách tài khoản AI để chọn: Claude, OpenAI, Google Gemini, OpenRouter, mô hình trên máy, máy chủ khác, và ứng dụng AI bạn đang dùng. Danh sách này cũng có trong **Cài đặt AI**, mục **Mô hình**. Có ba cách:
+Bấm **Trợ lý AI** ở cạnh phải cửa sổ. Khi chưa kết nối, ngăn trợ lý hiện danh sách tài khoản AI để chọn: **Claude, ChatGPT, Gemini** (kết nối một chạm), Claude, OpenAI, Google Gemini, OpenRouter, mô hình trên máy, máy chủ khác, và ứng dụng AI bạn đang dùng. Danh sách này cũng có trong **Cài đặt AI**, mục **Mô hình**. Các cách:
 
 | Cách | Hợp khi | Chữ trong tài liệu đi đâu |
 |---|---|---|
+| Kết nối một chạm | Muốn dùng ngay Claude, ChatGPT hoặc Gemini, không muốn chép khóa | Gửi tới OpenRouter rồi tới hãng của mô hình bạn chọn |
 | Mô hình trên máy | Tài liệu có thông tin riêng tư, hoặc máy không có mạng | Không rời khỏi máy |
 | Khóa API của bạn | Cần câu trả lời tốt hơn, chấp nhận trả tiền cho nhà cung cấp | Gửi tới nhà cung cấp bạn chọn |
 | Agent bên ngoài | Bạn đã dùng sẵn một ứng dụng AI có hỗ trợ MCP | Ứng dụng đó đọc qua VietWord, xem mục 5 |
+
+### Kết nối một chạm: Claude, ChatGPT, Gemini
+
+1. Bấm thẻ đầu tiên, **Claude, ChatGPT, Gemini**.
+2. Trình duyệt mở trang của OpenRouter, một cổng cho dùng mô hình của nhiều hãng bằng một tài khoản. Vào tài khoản của bạn ở đó (chưa có thì tạo bằng tài khoản Google trong vài giây) rồi bấm cho phép VietWord.
+3. Quay lại VietWord: đã kết nối, không phải chép hay dán khóa. Bấm **Dùng Claude**, **Dùng ChatGPT** hoặc **Dùng Gemini** là dùng được ngay. Muốn mô hình khác, mở **Mô hình khác**.
+
+Chi phí tính vào tài khoản OpenRouter của bạn theo lượng dùng; nạp tiền tại openrouter.ai. VietWord không thấy mật khẩu của bạn: trang cho phép là của OpenRouter, và VietWord chỉ nhận một khóa của tài khoản bạn, cất trong kho mật khẩu của hệ điều hành. Muốn thu hồi, xóa khóa "VietWord" trong trang Keys của OpenRouter, hoặc bấm **Gỡ** trong **Cài đặt AI**.
 
 ### Mô hình trên máy
 

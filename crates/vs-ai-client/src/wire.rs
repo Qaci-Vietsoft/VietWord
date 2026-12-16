@@ -230,6 +230,11 @@ fn json_of(response: Response) -> Result<Value, AiError> {
     serde_json::from_str(&body_text(response)).map_err(|e| AiError::BadAnswer(e.to_string()))
 }
 
+/// Posts JSON without a key and reads the JSON answer.
+pub(crate) fn post_json(provider: &Provider, url: &str, body: &Value) -> Result<Value, AiError> {
+    call(provider, None, url, Some(body), true).and_then(json_of)
+}
+
 // ---- models
 
 fn tokens(v: &Value) -> Option<u32> {

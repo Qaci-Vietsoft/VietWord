@@ -38,6 +38,8 @@ impl Tab {
 /// The form for connecting a model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Way {
+    /// Connecting in one step through the gateway.
+    Gateway,
     Key,
     Local,
 }
@@ -54,6 +56,8 @@ pub(super) struct Settings {
     /// The end of the saved key, read from the key store once and not every frame.
     hint: Option<String>,
     message: Option<(String, bool)>,
+    /// A page to open in the browser on the next frame.
+    open: Option<String>,
 }
 
 /// More models than this get a filter above them.
@@ -110,6 +114,7 @@ impl VietWordApp {
             filter: String::new(),
             hint: self.saved_key_hint(),
             message: None,
+            open: None,
         });
     }
 
@@ -142,11 +147,13 @@ impl VietWordApp {
                     }
                 });
                 ui.separator();
+                // As tall as the window allows, so the list of accounts fits without scrolling.
+                let tall = (ui.ctx().content_rect().height() - 230.0).clamp(430.0, 640.0);
                 ui.vertical(|ui| {
-                    ui.set_min_height(430.0);
+                    ui.set_min_height(tall);
                     egui::ScrollArea::vertical()
                         .id_salt(("ai-settings-scroll", st.tab.label()))
-                        .max_height(430.0)
+                        .max_height(tall)
                         .auto_shrink(false)
                         .show(ui, |ui| {
                             match st.tab {
@@ -200,6 +207,7 @@ impl VietWordApp {
                 return;
             }
             match st.way {
+                Some(Way::Gateway) => self.gateway_form(ui, st),
                 Some(Way::Key) => self.key_form(ui, st),
                 Some(Way::Local) => self.local_form(ui, st),
                 None => {}
@@ -209,7 +217,7 @@ impl VietWordApp {
         self.connected(ui, st, &status);
         section(ui, "Thêm tài khoản AI");
         ui.label(muted(
-            "Chọn nơi chạy mô hình. Với nhà cung cấp trả phí, bạn mở trang khóa API của họ bằng tài khoản của mình, tạo một khóa rồi dán vào đây.",
+            "Nhanh nhất là thẻ đầu tiên: vào tài khoản trên trình duyệt rồi bấm cho phép. Các thẻ khác dùng khóa API của chính bạn, hoặc mô hình chạy trên máy.",
         ));
         ui.add_space(2.0);
         if let Some(pick) = ai_accounts::cards(ui, None, 2) {
@@ -222,6 +230,14 @@ impl VietWordApp {
         st.message = None;
         st.model.clear();
         match pick {
+            Pick::Gateway => {
+                st.way = Some(Way::Gateway);
+                if self.kinds_allowed().contains(&Kind::OpenRouter) {
+                    self.start_sign_in(st);
+                } else {
+                    self.assistant.forget_found();
+                }
+            }
             Pick::Key(kind) => {
                 if st.way != Some(Way::Key) || st.kind != kind {
                     self.assistant.forget_found();
@@ -392,6 +408,109 @@ impl VietWordApp {
                 }
                 self.found_models(ui, st);
             });
+    }
+
+    fn start_sign_in(&mut self, st: &mut Settings) {
+        st.message = None;
+        match self.assistant.sign_in() {
+            Ok(url) => st.open = Some(url),
+            Err(why) => st.message = Some((why, true)),
+        }
+    }
+
+    /// Connecting in one step: the gateway's page is open in the browser; once the person allows
+    /// VietWord there, one button per family of models.
+    fn gateway_form(&mut self, ui: &mut Ui, st: &mut Settings) {
+        if let Some(url) = st.open.take() {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+        }
+        let kinds = self.kinds_allowed();
+        if kinds.is_empty() {
+            danger(ui, "Tổ chức của bạn chỉ cho dùng mô hình trên máy.");
+            return;
+        }
+        if !kinds.contains(&Kind::OpenRouter) {
+            danger(ui, "Tổ chức của bạn không cho dùng nhà cung cấp này.");
+            return;
+        }
+        egui::Frame::new()
+            .fill(theme::BG)
+            .corner_radius(10)
+            .inner_margin(Margin::same(12))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(bold("Claude, ChatGPT, Gemini bằng một tài khoản"));
+                match self.assistant.found() {
+                    Some(Ok(_)) => self.family_buttons(ui, st),
+                    Some(Err(why)) => {
+                        danger(ui, why);
+                        if primary(ui, "Thử lại") {
+                            self.start_sign_in(st);
+                        }
+                    }
+                    None => {
+                        ui.label("Trang OpenRouter đã mở trong trình duyệt. Vào tài khoản của bạn ở đó (chưa có thì tạo bằng tài khoản Google), rồi bấm cho phép.");
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(muted("VietWord đang chờ trình duyệt…"));
+                        });
+                        ui.horizontal(|ui| {
+                            let url = self.assistant.sign_in_url().map(str::to_owned);
+                            if let Some(url) = url
+                                && ui.button("Mở lại trang").on_hover_text(&url).clicked()
+                            {
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                            }
+                            if ui.button("Hủy").clicked() {
+                                self.assistant.forget_found();
+                                st.way = None;
+                            }
+                        });
+                    }
+                }
+                ui.label(muted(
+                    "Chi phí tính vào tài khoản OpenRouter của bạn theo lượng dùng; nạp tiền tại openrouter.ai. VietWord không thấy mật khẩu của bạn; khóa được cất trong kho khóa của hệ điều hành.",
+                ));
+            });
+    }
+
+    /// One button per family of models, to use it at once; every model under "Mô hình khác".
+    fn family_buttons(&mut self, ui: &mut Ui, st: &mut Settings) {
+        let picks: Vec<(String, String)> = match self.assistant.found() {
+            Some(Ok(checked)) => vs_ai_client::featured(&checked.models)
+                .into_iter()
+                .map(|(family, model)| (family.label().to_owned(), model.id.clone()))
+                .collect(),
+            _ => return,
+        };
+        ui.label(bold("Đã kết nối tài khoản. Chọn mô hình để dùng ngay:").color(theme::SAVED_FG));
+        let mut chosen = None;
+        ui.horizontal_wrapped(|ui| {
+            for (family, model) in &picks {
+                let button =
+                    egui::Button::new(bold(format!("Dùng {family}")).color(egui::Color32::WHITE))
+                        .fill(theme::PRIMARY)
+                        .corner_radius(8);
+                if ui.add(button).on_hover_text(model).clicked() {
+                    chosen = Some((family.clone(), model.clone()));
+                }
+            }
+        });
+        if let Some((family, model)) = chosen {
+            match self.assistant.connect(&model) {
+                Ok(()) => {
+                    st.message = Some((format!("Trợ lý AI đang dùng {family} ({model})."), false));
+                    st.way = None;
+                    self.assistant.forget_found();
+                    st.hint = self.saved_key_hint();
+                }
+                Err(why) => st.message = Some((why, true)),
+            }
+            return;
+        }
+        egui::CollapsingHeader::new(RichText::new("Mô hình khác").size(13.0))
+            .id_salt("ai-gateway-more")
+            .show(ui, |ui| self.found_models(ui, st));
     }
 
     fn local_form(&mut self, ui: &mut Ui, st: &mut Settings) {

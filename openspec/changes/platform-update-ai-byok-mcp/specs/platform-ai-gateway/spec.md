@@ -77,11 +77,11 @@ Khi người dùng mở ngăn Trợ lý AI lúc chưa kết nối, hoặc mở C
 - **AND** Claude vẫn dùng được
 
 ### Requirement: Kết nối một chạm (AI-F01, AI-F02)
-Đứng đầu danh sách tài khoản AI, ứng dụng SHALL có thẻ "Claude, ChatGPT, Gemini – một tài khoản". Bấm thẻ, ứng dụng SHALL mở trong trình duyệt trang cho phép ứng dụng của một cổng nhiều mô hình (OpenRouter, theo chuẩn OAuth PKCE), nơi người dùng vào tài khoản của chính họ và bấm cho phép; ứng dụng SHALL tự nhận khóa qua địa chỉ `http://localhost:<cổng>/callback` mà người dùng không phải chép hay dán gì, rồi SHALL hiện các nút "Dùng Claude", "Dùng ChatGPT", "Dùng Gemini" để dùng ngay. Ứng dụng SHALL chỉ nhận mã có `state` khớp với lần bấm đó, SHALL không mở cổng nào ngoài `127.0.0.1`, và SHALL thôi chờ khi người dùng bấm Hủy hoặc sau 10 phút. Khóa nhận được là khóa của tài khoản người dùng, cất trong kho khóa của hệ điều hành như mọi khóa khác. Đây không phải đăng nhập Claude.ai hay ChatGPT (ADR-0012): chi phí tính vào tài khoản cổng của người dùng.
+Đứng đầu danh sách tài khoản AI, ứng dụng SHALL có thẻ "Claude, ChatGPT, Gemini". Bấm thẻ, ứng dụng SHALL mở trong trình duyệt trang cho phép ứng dụng của một cổng nhiều mô hình (OpenRouter, theo chuẩn OAuth PKCE), nơi người dùng vào tài khoản của chính họ và bấm cho phép; ứng dụng SHALL tự nhận khóa qua địa chỉ `http://localhost:<cổng>/callback` mà người dùng không phải chép hay dán gì, rồi SHALL hiện các nút "Dùng Claude", "Dùng ChatGPT", "Dùng Gemini" để dùng ngay. Ứng dụng SHALL chỉ nhận mã có `state` khớp với lần bấm đó, SHALL không mở cổng nào ngoài `127.0.0.1`, và SHALL thôi chờ khi người dùng bấm Hủy hoặc sau 10 phút. Khóa nhận được là khóa của tài khoản người dùng, cất trong kho khóa của hệ điều hành như mọi khóa khác. Đây không phải đăng nhập Claude.ai hay ChatGPT (ADR-0012): chi phí tính vào tài khoản cổng của người dùng.
 
 #### Scenario: Kết nối một chạm rồi dùng Claude
 - **GIVEN** người dùng chưa kết nối tài khoản AI nào
-- **WHEN** người dùng bấm thẻ "Claude, ChatGPT, Gemini – một tài khoản", vào tài khoản trên trang mở ra và bấm cho phép
+- **WHEN** người dùng bấm thẻ "Claude, ChatGPT, Gemini", vào tài khoản trên trang mở ra và bấm cho phép
 - **THEN** ứng dụng tự nhận khóa, không có ô dán khóa nào phải điền
 - **AND** bấm "Dùng Claude" thì Trợ lý AI dùng được ngay với một mô hình Claude
 

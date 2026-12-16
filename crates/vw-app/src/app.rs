@@ -469,7 +469,11 @@ impl VietWordApp {
             user_name: "Tác giả".into(),
             view: Vec2::ZERO,
             page_px: Vec2::ZERO,
-            assistant: Assistant::new(ai, setup.dir.join("packs"), wake),
+            assistant: {
+                let mut a = Assistant::new(ai, setup.dir.join("packs"), wake);
+                a.set_gateway(setup.gateway);
+                a
+            },
             agents: Some(agents),
             panes: ai::Panes::default(),
             settings: None,

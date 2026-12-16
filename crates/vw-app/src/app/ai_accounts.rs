@@ -10,6 +10,9 @@ use super::{VietWordApp, theme};
 /// One way to connect, as a card in the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pick {
+    /// Claude, ChatGPT and Gemini through one gateway account, allowed in the browser: no key
+    /// to copy.
+    Gateway,
     /// A provider that takes the person's key.
     Key(Kind),
     /// Ollama or LM Studio on this computer.
@@ -19,7 +22,8 @@ pub(super) enum Pick {
 }
 
 impl Pick {
-    pub(super) const ALL: [Pick; 7] = [
+    pub(super) const ALL: [Pick; 8] = [
+        Pick::Gateway,
         Pick::Key(Kind::Anthropic),
         Pick::Key(Kind::OpenAi),
         Pick::Key(Kind::Gemini),
@@ -31,6 +35,7 @@ impl Pick {
 
     pub(super) fn title(self) -> &'static str {
         match self {
+            Pick::Gateway => "Claude, ChatGPT, Gemini",
             Pick::Key(Kind::Anthropic) => "Claude (Anthropic)",
             Pick::Key(Kind::OpenAi) => "OpenAI",
             Pick::Key(Kind::Gemini) => "Google Gemini",
@@ -43,6 +48,9 @@ impl Pick {
 
     pub(super) fn about(self) -> &'static str {
         match self {
+            Pick::Gateway => {
+                "Nhanh nhất: vào tài khoản trên trình duyệt, bấm cho phép là dùng được. Không phải dán khóa."
+            }
             Pick::Key(Kind::Anthropic) => "Khóa API từ Claude Console. Trả theo lượng dùng.",
             Pick::Key(Kind::OpenAi) => "Khóa API từ OpenAI Platform. Trả theo lượng dùng.",
             Pick::Key(Kind::Gemini) => "Khóa từ Google AI Studio. Có gói miễn phí.",
@@ -58,6 +66,7 @@ impl Pick {
     /// The letter on its badge, and the badge's colour.
     fn badge(self) -> (&'static str, Color32) {
         match self {
+            Pick::Gateway => ("AI", theme::PRIMARY),
             Pick::Key(Kind::Anthropic) => ("C", Color32::from_rgb(0xB8, 0x5C, 0x38)),
             Pick::Key(Kind::OpenAi) => ("O", Color32::from_rgb(0x1D, 0x1D, 0x1F)),
             Pick::Key(Kind::Gemini) => ("G", Color32::from_rgb(0x23, 0x54, 0xCE)),
