@@ -455,6 +455,28 @@ fn a_link_that_is_not_a_web_or_mail_address_is_not_offered() {
     assert!(!w.shows("calc.exe") && !w.has("Mở liên kết"));
 }
 
+// VietSoft design system: the window is named "VietWord - <tên tệp>", with a dot while changes
+// are not saved, and the VietWord logo heads the row of tabs.
+#[test]
+fn the_window_is_named_after_its_file_and_shows_the_logo() {
+    let desk = Desk::new();
+    let mut w = desk.open(Some(&desk.file(&[PLAIN])));
+    assert!(w.has("VietWord"), "the logo, named for screen readers");
+    w.0.event(egui::Event::Text("A".into()));
+    let mut titles = Vec::new();
+    for _ in 0..4 {
+        w.0.step();
+        for out in w.0.output().viewport_output.values() {
+            for c in &out.commands {
+                if let egui::ViewportCommand::Title(t) = c {
+                    titles.push(t.clone());
+                }
+            }
+        }
+    }
+    assert_eq!(titles.last().map(String::as_str), Some("VietWord - Báo cáo •"));
+}
+
 // platform-ai-gateway, Scenario: Chỉ cho mô hình trên máy
 #[test]
 fn a_provider_the_organization_does_not_allow_is_not_offered() {
