@@ -93,12 +93,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             .map(|p| p.id());
         if let Some(id) = picture {
             let target = s.doc().reference(id)?;
-            s.run(
-                "image.crop",
-                &json!({"target": target, "left": 0.1}),
-                &user,
-            )
-            .map_err(|e| e.message_vi())?;
+            s.run("image.crop", &json!({"target": target, "left": 0.1}), &user)
+                .map_err(|e| e.message_vi())?;
             s.run(
                 "image.set",
                 &json!({"target": target, "wrap": "square", "x": 150, "y": 0}),
