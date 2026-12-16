@@ -902,15 +902,9 @@ impl VietWordApp {
 
     fn tabs_row(&mut self, ui: &mut Ui) {
         ui.horizontal_centered(|ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
-            ui.painter().rect_filled(r, 7, theme::PRIMARY);
-            ui.painter().text(
-                r.center(),
-                Align2::CENTER_CENTER,
-                "V",
-                FontId::new(15.0, theme::bold_ui()),
-                Color32::WHITE,
-            );
+            let (r, logo) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
+            logo.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "VietWord"));
+            crate::icons::paint_logo(ui.painter(), r);
             ui.add_space(10.0);
             for t in Tab::ALL {
                 if tab_button(ui, t.label(), self.tab == t).clicked() {
