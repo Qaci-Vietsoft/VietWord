@@ -28,6 +28,7 @@
 - [ ] 3.2 Nhãn chú thích tiếng Việt mặc định; test các scenario của WRD-F2.3 (3)
 - [ ] 3.3 Kiểm tra vòng lặp cập nhật mục lục (D5, T-WRD-14); test "Mục lục làm tăng số trang", "Bấm vào dòng mục lục" — *một phần, nhánh `feat/ribbon-tabs`: lệnh `toc.insert`/`toc.update`, mục lục có số trang và dấu chấm dẫn, ghi trường `TOC`/`PAGEREF`; chưa kiểm tra vòng lặp khi mục lục làm tăng số trang, chưa bấm dòng mục lục để tới*
 - [ ] 3.4 Chạy lại "Thêm chương mới", "Tài liệu chưa có tiêu đề" của WRD-F2.2
+- [ ] 3.5 Chèn mục lục tại con trỏ: con trỏ ở đầu đoạn thì mục lục nằm trước đoạn đó (scenario "Con trỏ ở đầu đề mục" của WRD-F2.2, mới, cần BA duyệt)
 - [ ] 3.5 Kiểm tra đánh số lại sau kéo thả trong ngăn điều hướng; test các scenario của WRD-F2.4 (2)
 
 ## 4. Bảng, hình ảnh, hình vẽ (dòng 3)

@@ -577,6 +577,35 @@ fn a_table_of_contents_without_headings_says_how_to_make_one() {
     );
 }
 
+// WRD-F2.2, Scenario: Con trỏ ở đầu đề mục. With `before`, the table of contents
+// goes right before the target, also when the target is the first paragraph.
+#[test]
+fn a_table_of_contents_can_go_before_the_target() {
+    let (mut s, ids) = doc_of(&[
+        ("Chương 1. Tổng quan", Some("Heading1")),
+        ("Nội dung nghiên cứu", None),
+    ]);
+    let first = r(&s, ids[0]);
+    run(
+        &mut s,
+        "toc.insert",
+        json!({"target": first, "before": true}),
+    );
+    let all = texts(&s);
+    let title = all.iter().position(|t| t == "Mục lục").expect("a title");
+    let heading = s
+        .doc()
+        .paragraphs()
+        .position(|p| p.id() == ids[0])
+        .expect("the heading");
+    let entry = s
+        .doc()
+        .paragraphs()
+        .position(|p| p.props().toc == Some(ids[0]))
+        .expect("an entry");
+    assert!(title < entry && entry < heading, "{all:?}");
+}
+
 // ---- WRD-F2.3 Chú thích hình, bảng
 
 #[test]
