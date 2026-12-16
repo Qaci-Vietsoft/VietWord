@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use serde_json::{Map, Value, json};
 use vs_text_vi::Marks;
+use vw_doc::Base;
 use vw_doc::{Align, BlockId, Document, ListKind, Paragraph, RevisionKind, TextFormat, VertAlign};
 use vw_docx::{BUILTIN_STYLES, BuiltinStyle, DEFAULT_FONT, DEFAULT_SIZE_PT};
 use vw_engine::{Call, CmdError, FormatPatch, Origin, Session, TOC_TITLE_STYLE, encode_base64};
@@ -100,14 +101,25 @@ pub fn reference_style(id: Option<&str>) -> Option<(f32, bool, bool)> {
 
 /// A run's format with what the paragraph style gives for anything it leaves unset.
 pub fn effective_format(style: Option<&str>, f: &TextFormat) -> Effective {
+    effective_format_in(&Base::default(), style, f)
+}
+
+/// [`effective_format`] in a document whose body text has the font and size of `base`.
+pub fn effective_format_in(base: &Base, style: Option<&str>, f: &TextFormat) -> Effective {
     let st = style_of(style);
     let reference = reference_style(style);
+    let body = base.size_pt.unwrap_or(DEFAULT_SIZE_PT);
     Effective {
-        font: f.font.clone().unwrap_or_else(|| DEFAULT_FONT.to_owned()),
+        font: f
+            .font
+            .clone()
+            .or_else(|| base.font.clone())
+            .unwrap_or_else(|| DEFAULT_FONT.to_owned()),
         size_pt: f.size_pt.unwrap_or(match (st, reference) {
+            (Some(s), _) if s.id == "Normal" => body,
             (Some(s), _) => s.size_pt,
             (None, Some((size, _, _))) => size,
-            (None, None) => DEFAULT_SIZE_PT,
+            (None, None) => body,
         }),
         bold: f
             .bold
@@ -788,7 +800,11 @@ impl Editor {
             .paragraph(start.para)
             .ok()
             .and_then(|p| p.style().map(str::to_owned));
-        effective_format(style.as_deref(), &self.current_format(doc))
+        effective_format_in(
+            &doc.settings().base,
+            style.as_deref(),
+            &self.current_format(doc),
+        )
     }
 
     /// Applies a format patch to the selection as one undo step; with nothing selected, keeps

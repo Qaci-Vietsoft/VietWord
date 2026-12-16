@@ -79,9 +79,13 @@ pub fn read(bytes: &[u8]) -> Result<Loaded, DocxError> {
         Some(xml) => read::rels(&xml)?,
         None => Vec::new(),
     };
+    let mut styles = None;
+    let mut theme = None;
     for r in rels {
         let name = resolve(&r.target);
         match r.kind.as_str() {
+            "styles" => styles = part(&mut zip, &name)?,
+            "theme" => theme = part(&mut zip, &name)?,
             "hyperlink" => {
                 parts.links.insert(r.id, r.target);
             }
@@ -110,6 +114,13 @@ pub fn read(bytes: &[u8]) -> Result<Loaded, DocxError> {
             }
             _ => {}
         }
+    }
+    // A damaged style part costs the body font, not the document.
+    if let Some(xml) = styles
+        && let Ok((base, ids)) = read::styles(&xml, theme.as_deref())
+    {
+        parts.base = base;
+        parts.style_ids = ids;
     }
     let mut loaded = read::document(&document, &parts)?;
     // A damaged property part costs the label, not the document.

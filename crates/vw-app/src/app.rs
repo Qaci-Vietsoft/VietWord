@@ -1227,7 +1227,10 @@ impl VietWordApp {
             });
             group(ui, "Kiểu", |ui| {
                 let current = style.as_deref().unwrap_or("Normal");
-                for row in [&BUILTIN_STYLES[..3], &BUILTIN_STYLES[3..]] {
+                for (k, row) in [&BUILTIN_STYLES[..3], &BUILTIN_STYLES[3..5]]
+                    .into_iter()
+                    .enumerate()
+                {
                     ui.horizontal(|ui| {
                         for st in row {
                             let mut text = RichText::new(st.name_vi).size(13.0);
@@ -1242,6 +1245,23 @@ impl VietWordApp {
                             if ui.add(b).clicked() {
                                 acts.push(Action::Style(Some(st.id)));
                             }
+                        }
+                        if k == 1 {
+                            let more = BUILTIN_STYLES[5..].iter().find(|s| s.id == current);
+                            let label = more.map_or("Thêm kiểu", |s| s.name_vi);
+                            let b = egui::Button::selectable(more.is_some(), label)
+                                .min_size(vec2(104.0, 30.0));
+                            let r = ui.add(b).on_hover_text("Tiêu đề phụ, Đề mục 4–6");
+                            egui::Popup::menu(&r)
+                                .id(Id::unique("more-styles"))
+                                .show(|ui| {
+                                    for st in &BUILTIN_STYLES[5..] {
+                                        if ui.button(st.name_vi).clicked() {
+                                            acts.push(Action::Style(Some(st.id)));
+                                            ui.close();
+                                        }
+                                    }
+                                });
                         }
                     });
                 }

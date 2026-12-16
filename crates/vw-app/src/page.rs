@@ -15,13 +15,14 @@ use eframe::egui::{
     vec2,
 };
 use vw_doc::{
-    Align as ParaAlign, Block, BlockId, Document, Footnote, ListKind, NumberPlace, Paragraph,
+    Align as ParaAlign, Base, Block, BlockId, Document, Footnote, ListKind, NumberPlace, Paragraph,
     VertAlign,
 };
 use vw_engine::{CmdError, Session};
 
 use crate::editor::{
-    Editor, Effective, Mark, Move, Pos, ai_spans, effective_format, mark_at, style_of,
+    Editor, Effective, Mark, Move, Pos, ai_spans, effective_format, effective_format_in, mark_at,
+    style_of,
 };
 use crate::theme::{self, Fonts};
 
@@ -193,11 +194,15 @@ struct Layout {
     paras: Vec<ParaView>,
     pages: usize,
     zoom: f32,
-    /// Table cells, in document coordinates.
-    cells: Vec<Rect>,
+    /// Table cells, in document coordinates; whether each carries on the cell above (its top
+    /// edge is not drawn) and is in the last row (its bottom edge is; others get theirs from
+    /// the cell below).
+    cells: Vec<(Rect, bool, bool)>,
     notes: Vec<PageNotes>,
     /// The page (from 0) each paragraph starts on.
     page_of: HashMap<BlockId, usize>,
+    /// The document's body font and size.
+    base: Base,
 }
 
 fn byte_to_char(text: &str, b: usize) -> usize {
@@ -248,10 +253,23 @@ fn author_color(author: &str) -> Color32 {
     }
 }
 
-fn para_job(p: &Paragraph, fonts: &Fonts, z: f32, width: f32, extras: &[Extra]) -> LayoutJob {
+fn para_job(
+    p: &Paragraph,
+    base: &Base,
+    fonts: &Fonts,
+    z: f32,
+    width: f32,
+    extras: &[Extra],
+) -> LayoutJob {
     let spacing = p.props().line_spacing.unwrap_or(DEFAULT_LINE);
     let mut job = LayoutJob::default();
     job.wrap.max_width = width;
+    // The first line starts further in (a hanging first line is laid out flush).
+    let mut lead = p
+        .props()
+        .first_line_pt
+        .filter(|pt| *pt > 0.0 && p.props().list.is_none())
+        .map_or(0.0, |pt| pt * PX_PER_PT * z);
     job.keep_trailing_whitespace = true;
     if p.image().is_none() {
         match p.props().align {
@@ -275,26 +293,26 @@ fn para_job(p: &Paragraph, fonts: &Fonts, z: f32, width: f32, extras: &[Extra]) 
     points.retain(|x| *x <= len && p.text().is_char_boundary(*x));
     points.sort_unstable();
     points.dedup();
-    let push_extras = |job: &mut LayoutJob, at: usize| {
+    let push_extras = |job: &mut LayoutJob, at: usize, lead: &mut f32| {
         for x in extras.iter().filter(|x| x.at == at) {
-            job.append(&x.text, 0.0, x.format.clone());
+            job.append(&x.text, std::mem::take(lead), x.format.clone());
         }
     };
     if len == 0 {
-        push_extras(&mut job, 0);
-        let e = effective_format(p.style(), p.format());
-        job.append("", 0.0, text_format(&e, fonts, z, spacing));
+        push_extras(&mut job, 0, &mut lead);
+        let e = effective_format_in(base, p.style(), p.format());
+        job.append("", lead, text_format(&e, fonts, z, spacing));
         return job;
     }
     for w in points.windows(2) {
         let (a, b) = (w[0], w[1]);
-        push_extras(&mut job, a);
+        push_extras(&mut job, a, &mut lead);
         let f = spans
             .iter()
             .find(|(r, _)| r.contains(&a))
             .map(|(_, f)| (*f).clone())
             .unwrap_or_default();
-        let e = effective_format(p.style(), &f);
+        let e = effective_format_in(base, p.style(), &f);
         let mut tf = text_format(&e, fonts, z, spacing);
         if f.link.is_some() {
             tf.color = LINK;
@@ -312,9 +330,13 @@ fn para_job(p: &Paragraph, fonts: &Fonts, z: f32, width: f32, extras: &[Extra]) 
             // The new format shows as it will be; the bar in the margin tells of the change.
             Some((Mark::Restyled, _)) | None => {}
         }
-        job.append(p.text().get(a..b).unwrap_or_default(), 0.0, tf);
+        job.append(
+            p.text().get(a..b).unwrap_or_default(),
+            std::mem::take(&mut lead),
+            tf,
+        );
     }
-    push_extras(&mut job, len);
+    push_extras(&mut job, len, &mut lead);
     job
 }
 
@@ -354,6 +376,7 @@ impl Layout {
             cells: Vec::new(),
             notes: vec![PageNotes::default()],
             page_of: HashMap::new(),
+            base: doc.settings().base.clone(),
         };
         let mut page = 0;
         let mut y = 0.0;
@@ -377,16 +400,23 @@ impl Layout {
                     let col_w = geo.content_w() * z / cols as f32;
                     let content_h = geo.content_h() * z;
                     for (r, row) in t.rows().iter().enumerate() {
-                        let mut cells: Vec<Vec<(ParaView, f32, f32)>> = Vec::new();
+                        // Each shown cell: its column, columns spanned, whether it carries on
+                        // the cell above, and its paragraphs.
+                        let mut cells: Vec<(usize, f32, bool, Vec<(ParaView, f32, f32)>)> =
+                            Vec::new();
                         let mut row_h: f32 = 0.0;
                         for (c, cell) in row.iter().enumerate() {
+                            if cell.span() == 0 {
+                                continue;
+                            }
+                            let span = f32::from(cell.span());
                             let mut stack = Vec::new();
                             let mut h = 0.0;
                             for p in cell.paragraphs() {
-                                let width = (col_w - 2.0 * CELL_PAD * z).max(10.0);
-                                let (extras, virt) = extras_of(p, fonts, z, &mut numbers);
-                                let galley =
-                                    painter.layout_job(para_job(p, fonts, z, width, &extras));
+                                let width = (col_w * span - 2.0 * CELL_PAD * z).max(10.0);
+                                let (extras, virt) = extras_of(p, &l.base, fonts, z, &mut numbers);
+                                let galley = painter
+                                    .layout_job(para_job(p, &l.base, fonts, z, width, &extras));
                                 let gh = galley
                                     .rect
                                     .height()
@@ -413,17 +443,20 @@ impl Layout {
                                 h += gh;
                             }
                             row_h = row_h.max(h + 2.0 * CELL_PAD * z);
-                            cells.push(stack);
+                            cells.push((c, span, cell.merged_down(), stack));
                         }
                         if y > 0.0 && y + row_h > content_h - l.notes_h(page) {
                             page += 1;
                             y = 0.0;
                         }
                         let top = page as f32 * l.page_span() + geo.top * z + y;
-                        for (c, stack) in cells.into_iter().enumerate() {
+                        for (c, span, down, stack) in cells {
                             let x0 = geo.left * z + c as f32 * col_w;
-                            l.cells
-                                .push(Rect::from_min_size(pos2(x0, top), vec2(col_w, row_h)));
+                            l.cells.push((
+                                Rect::from_min_size(pos2(x0, top), vec2(col_w * span, row_h)),
+                                down,
+                                r + 1 == t.rows().len(),
+                            ));
                             for (mut v, dy, anchor) in stack {
                                 let base = v.galley.rows.first().map_or(0.0, |r| r.rect().min.y);
                                 v.frags.push(Frag {
@@ -546,8 +579,8 @@ impl Layout {
             0.0
         };
         let width = (content_w - left - reserve).max(40.0 * z);
-        let (extras, virt) = extras_of(p, fonts, z, numbers);
-        let galley = painter.layout_job(para_job(p, fonts, z, width, &extras));
+        let (extras, virt) = extras_of(p, &self.base, fonts, z, numbers);
+        let galley = painter.layout_job(para_job(p, &self.base, fonts, z, width, &extras));
         let before_pt = props
             .space_before
             .unwrap_or_else(|| style_of(p.style()).map_or(0.0, |s| s.before_pt));
@@ -699,7 +732,7 @@ impl Layout {
         let marker = label.and_then(|label| {
             let f = frags.first()?;
             let row = galley.rows.get(f.rows.start)?;
-            let e = effective_format(p.style(), &p.format_at(0));
+            let e = effective_format_in(&self.base, p.style(), &p.format_at(0));
             let spacing = props.line_spacing.unwrap_or(DEFAULT_LINE);
             let mut job = LayoutJob::default();
             job.append(&label, 0.0, text_format(&e, fonts, z, spacing));
@@ -952,6 +985,7 @@ impl Layout {
 /// Shown-only text of a paragraph: a caption's label and number, footnote marks.
 fn extras_of(
     p: &Paragraph,
+    base: &Base,
     fonts: &Fonts,
     z: f32,
     numbers: &mut Numbers<'_>,
@@ -960,7 +994,7 @@ fn extras_of(
     if let Some(label) = &p.props().caption {
         let n = numbers.captions.entry(label.clone()).or_insert(0);
         *n += 1;
-        let e = effective_format(p.style(), &p.format_at(0));
+        let e = effective_format_in(base, p.style(), &p.format_at(0));
         let mut f = text_format(&e, fonts, z, p.props().line_spacing.unwrap_or(DEFAULT_LINE));
         f.font_id = FontId::new(f.font_id.size, fonts.face(&e.font, true, e.italic).family);
         extras.push(Extra {
@@ -970,7 +1004,7 @@ fn extras_of(
         });
     }
     for (k, n) in numbers.notes_of(p.id()) {
-        let e = effective_format(p.style(), &p.format_at(n.at));
+        let e = effective_format_in(base, p.style(), &p.format_at(n.at));
         let mut f = text_format(&e, fonts, z, p.props().line_spacing.unwrap_or(DEFAULT_LINE));
         f.font_id.size *= 0.65;
         f.valign = Align::TOP;
@@ -1306,10 +1340,18 @@ impl PageView {
                     );
                     self.paint_notes(&painter, &layout, geo, z, r, k);
                 }
-                for c in &layout.cells {
+                for (c, down, last) in &layout.cells {
                     let rr = c.translate(origin.to_vec2());
                     if clip.intersects(rr) {
-                        painter.rect_stroke(rr, 0, Stroke::new(1.0, GRID), StrokeKind::Middle);
+                        let line = Stroke::new(1.0, GRID);
+                        if !down {
+                            painter.hline(rr.x_range(), rr.top(), line);
+                        }
+                        if *last {
+                            painter.hline(rr.x_range(), rr.bottom(), line);
+                        }
+                        painter.vline(rr.left(), rr.y_range(), line);
+                        painter.vline(rr.right(), rr.y_range(), line);
                     }
                 }
                 if self.show_ai {
@@ -1450,7 +1492,7 @@ impl PageView {
         k: usize,
         _pages: usize,
     ) {
-        let e = effective_format(None, &vw_doc::TextFormat::default());
+        let e = effective_format_in(&st.base, None, &vw_doc::TextFormat::default());
         let mut f = text_format(&e, fonts, z, 1.0);
         f.font_id.size = 11.0 * PX_PER_PT * z;
         f.color = Color32::from_gray(70);
@@ -1577,7 +1619,7 @@ impl PageView {
         let (Some(f), Some(row)) = (v.frags.last(), v.galley.rows.last()) else {
             return;
         };
-        let e = effective_format(None, &vw_doc::TextFormat::default());
+        let e = effective_format_in(&layout.base, None, &vw_doc::TextFormat::default());
         let mut tf = text_format(&e, fonts, z, 1.0);
         tf.font_id.size = row.rect().height() / LINE_EM / DEFAULT_LINE;
         let mut job = LayoutJob::default();

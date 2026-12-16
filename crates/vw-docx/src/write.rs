@@ -70,7 +70,7 @@ pub struct BuiltinStyle {
 pub const DEFAULT_FONT: &str = "Times New Roman";
 pub const DEFAULT_SIZE_PT: f32 = 13.0;
 
-pub const BUILTIN_STYLES: [BuiltinStyle; 5] = [
+pub const BUILTIN_STYLES: [BuiltinStyle; 9] = [
     BuiltinStyle {
         id: "Normal",
         word_name: "Normal",
@@ -120,6 +120,46 @@ pub const BUILTIN_STYLES: [BuiltinStyle; 5] = [
         italic: true,
         before_pt: 8.0,
         outline: Some(2),
+    },
+    BuiltinStyle {
+        id: "Subtitle",
+        word_name: "Subtitle",
+        name_vi: "Tiêu đề phụ",
+        size_pt: 15.0,
+        bold: false,
+        italic: false,
+        before_pt: 0.0,
+        outline: None,
+    },
+    BuiltinStyle {
+        id: "Heading4",
+        word_name: "heading 4",
+        name_vi: "Đề mục 4",
+        size_pt: 13.0,
+        bold: true,
+        italic: false,
+        before_pt: 6.0,
+        outline: Some(3),
+    },
+    BuiltinStyle {
+        id: "Heading5",
+        word_name: "heading 5",
+        name_vi: "Đề mục 5",
+        size_pt: 13.0,
+        bold: false,
+        italic: true,
+        before_pt: 6.0,
+        outline: Some(4),
+    },
+    BuiltinStyle {
+        id: "Heading6",
+        word_name: "heading 6",
+        name_vi: "Đề mục 6",
+        size_pt: 13.0,
+        bold: false,
+        italic: false,
+        before_pt: 6.0,
+        outline: Some(5),
     },
 ];
 
@@ -281,13 +321,32 @@ impl<'a> Out<'a> {
             let _ = write!(xml, r#"<w:gridCol w:w="{w}"/>"#);
         }
         xml.push_str("</w:tblGrid>");
-        for row in t.rows() {
+        let rows = t.rows();
+        for (r, row) in rows.iter().enumerate() {
             xml.push_str("<w:tr>");
-            for cell in row {
+            for (c, cell) in row.iter().enumerate() {
+                if cell.span() == 0 {
+                    continue;
+                }
+                let span = i64::from(cell.span());
                 let _ = write!(
                     xml,
-                    r#"<w:tc><w:tcPr><w:tcW w:w="{w}" w:type="dxa"/></w:tcPr>"#
+                    r#"<w:tc><w:tcPr><w:tcW w:w="{}" w:type="dxa"/>"#,
+                    w * span
                 );
+                if span > 1 {
+                    let _ = write!(xml, r#"<w:gridSpan w:val="{span}"/>"#);
+                }
+                let below = rows
+                    .get(r + 1)
+                    .and_then(|next| next.get(c))
+                    .is_some_and(vw_doc::Cell::merged_down);
+                if cell.merged_down() {
+                    xml.push_str("<w:vMerge/>");
+                } else if below {
+                    xml.push_str(r#"<w:vMerge w:val="restart"/>"#);
+                }
+                xml.push_str("</w:tcPr>");
                 for p in cell.paragraphs() {
                     self.paragraph(xml, p);
                 }
@@ -891,8 +950,21 @@ fn paragraph_props(style: Option<&str>, p: &ParaProps) -> String {
     if !spacing.is_empty() {
         let _ = write!(x, "<w:spacing{spacing}/>");
     }
+    let mut ind = String::new();
     if p.list.is_none() && p.indent > 0 {
-        let _ = write!(x, r#"<w:ind w:left="{}"/>"#, u32::from(p.indent) * 720);
+        let _ = write!(ind, r#" w:left="{}""#, u32::from(p.indent) * 720);
+    }
+    match p.first_line_pt {
+        Some(pt) if p.list.is_none() && pt > 0.0 => {
+            let _ = write!(ind, r#" w:firstLine="{}""#, (pt * 20.0).round() as i64);
+        }
+        Some(pt) if p.list.is_none() && pt < 0.0 => {
+            let _ = write!(ind, r#" w:hanging="{}""#, (-pt * 20.0).round() as i64);
+        }
+        _ => {}
+    }
+    if !ind.is_empty() {
+        let _ = write!(x, "<w:ind{ind}/>");
     }
     let jc = match p.align {
         Align::Left => None,
@@ -995,8 +1067,8 @@ fn styles(doc: &Document) -> String {
     let mut x = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="{NS_W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="{f}" w:hAnsi="{f}" w:eastAsia="{f}" w:cs="{f}"/><w:sz w:val="{s}"/><w:szCs w:val="{s}"/><w:lang w:val="vi-VN" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>"#,
-        f = DEFAULT_FONT,
-        s = (DEFAULT_SIZE_PT * 2.0) as u32
+        f = escape(doc.settings().base.font.as_deref().unwrap_or(DEFAULT_FONT)),
+        s = (doc.settings().base.size_pt.unwrap_or(DEFAULT_SIZE_PT) * 2.0).round() as u32
     );
     for s in BUILTIN_STYLES {
         let default = if s.id == "Normal" {

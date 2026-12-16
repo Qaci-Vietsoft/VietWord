@@ -493,16 +493,31 @@ impl Paragraph {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cell {
     paras: Vec<Paragraph>,
+    /// Grid columns covered: 1 for a plain cell, 0 for one covered by a merged cell on its left.
+    span: u16,
+    /// The cell carries on the merged cell above it (Word's `w:vMerge` without "restart").
+    merged_down: bool,
 }
 
 impl Cell {
+    fn of(paras: Vec<Paragraph>) -> Cell {
+        Cell {
+            paras,
+            span: 1,
+            merged_down: false,
+        }
+    }
     pub fn paragraphs(&self) -> &[Paragraph] {
         &self.paras
     }
     /// How many grid columns the cell covers: 1 for a plain cell, 0 for a cell covered by a
     /// merged cell on its left.
     pub fn span(&self) -> u16 {
-        1
+        self.span
+    }
+    /// Whether the cell carries on the merged cell above it.
+    pub fn merged_down(&self) -> bool {
+        self.merged_down
     }
 }
 
@@ -1282,6 +1297,8 @@ impl Document {
     fn new_cell(&mut self) -> Cell {
         let id = self.new_id();
         Cell {
+            span: 1,
+            merged_down: false,
             paras: vec![Paragraph::new(id, "", None)],
         }
     }
@@ -1347,7 +1364,7 @@ impl Document {
                     let p = self.new_id();
                     paras.push(Paragraph::new(p, "", None));
                 }
-                out.push(Cell { paras });
+                out.push(Cell::of(paras));
             }
             while out.len() < cols {
                 out.push(self.new_cell());
@@ -1376,6 +1393,61 @@ impl Document {
         Ok(())
     }
 
+    /// Merges cell (`row`, `col`) with the `span - 1` cells on its right, which must be empty:
+    /// they stay in the grid, covered. A span of 1 undoes a merge.
+    pub fn merge_cells(
+        &mut self,
+        table: BlockId,
+        row: usize,
+        col: usize,
+        span: u16,
+    ) -> Result<(), DocError> {
+        let t = self.table_mut(table)?;
+        let cols = t.cols();
+        let span = usize::from(span.max(1));
+        let r = t.rows.get_mut(row).ok_or(DocError::BadTableShape)?;
+        if col + span > cols || r[col].span == 0 {
+            return Err(DocError::BadTableShape);
+        }
+        let old = usize::from(r[col].span.max(1));
+        for c in &mut r[col + 1..col + old.max(span)] {
+            c.span = 1;
+        }
+        for c in &mut r[col + 1..col + span] {
+            c.span = 0;
+        }
+        r[col].span = span as u16;
+        Ok(())
+    }
+
+    /// Marks cell (`row`, `col`) as carrying on the merged cell above it, or not.
+    pub fn set_merged_down(
+        &mut self,
+        table: BlockId,
+        row: usize,
+        col: usize,
+        down: bool,
+    ) -> Result<(), DocError> {
+        let t = self.table_mut(table)?;
+        let cell = t
+            .rows
+            .get_mut(row)
+            .and_then(|r| r.get_mut(col))
+            .ok_or(DocError::BadTableShape)?;
+        cell.merged_down = down && row > 0;
+        Ok(())
+    }
+
+    /// Takes every merge out of a table (before its columns change).
+    fn unmerge(&mut self, table: BlockId) -> Result<(), DocError> {
+        let t = self.table_mut(table)?;
+        for c in t.rows.iter_mut().flatten() {
+            c.span = 1;
+            c.merged_down = false;
+        }
+        Ok(())
+    }
+
     /// Inserts an empty column before column `at` (at the end when `at` is the column count).
     pub fn insert_col(&mut self, table: BlockId, at: usize) -> Result<(), DocError> {
         let (n, cols) = {
@@ -1385,6 +1457,7 @@ impl Document {
         if at > cols || cols >= MAX_COLS {
             return Err(DocError::BadTableShape);
         }
+        self.unmerge(table)?;
         let new: Vec<Cell> = (0..n).map(|_| self.new_cell()).collect();
         let t = self.table_mut(table)?;
         for (row, cell) in t.rows.iter_mut().zip(new) {
@@ -1419,6 +1492,8 @@ impl Document {
         if t.cols() == 1 {
             return self.delete_table(table);
         }
+        self.unmerge(table)?;
+        let t = self.table_mut(table)?;
         let mut gone = Vec::new();
         for row in &mut t.rows {
             let cell = row.remove(at);

@@ -10,8 +10,8 @@ use quick_xml::events::{BytesStart, Event};
 use std::sync::Arc;
 
 use vw_doc::{
-    Align, BlockId, Document, Image, ListKind, NumberPlace, ParaProps, Revision, RevisionKind, Run,
-    TextFormat, VertAlign, sniff_image,
+    Align, Base, BlockId, Document, Image, ListKind, NumberPlace, ParaProps, Revision,
+    RevisionKind, Run, TextFormat, VertAlign, sniff_image,
 };
 
 use crate::{DocxError, Loaded};
@@ -273,6 +273,12 @@ pub(crate) fn header(xml: &str) -> Result<HeaderInfo, DocxError> {
                     (line, jc, numbered) = (String::new(), Align::Left, false);
                 }
                 "w:jc" => jc = align_of(val(e)?.as_deref()),
+                // Word's older page numbers sit in a frame aligned on the margin.
+                "w:framePr" => {
+                    if let Some(x) = attr(e, "w:xAlign")? {
+                        jc = align_of(Some(&x));
+                    }
+                }
                 "w:t" => in_text = matches!(event, Event::Start(_)),
                 "w:instrText" => in_instr = matches!(event, Event::Start(_)),
                 "w:fldSimple" => {
@@ -389,6 +395,123 @@ pub(crate) struct Parts {
     pub comments: HashMap<i64, (String, String)>,
     /// Header and footer parts by relationship id.
     pub headers: HashMap<String, HeaderInfo>,
+    /// Body font and size, from the style part.
+    pub base: Base,
+    /// Style ids the file uses for built-in styles, by the id VietWord knows them by.
+    pub style_ids: HashMap<String, String>,
+}
+
+impl Parts {
+    /// The id VietWord knows a style by: a file made by Word in another language may name
+    /// "heading 1" something else than `Heading1`.
+    fn style(&self, id: Option<String>) -> Option<String> {
+        let id = id?;
+        Some(self.style_ids.get(&id).cloned().unwrap_or(id))
+    }
+}
+
+/// The id VietWord gives a built-in style, from the name Word stores for it.
+fn builtin_id(name: &str) -> Option<String> {
+    let name = name.trim().to_lowercase();
+    let n = |prefix: &str| {
+        name.strip_prefix(prefix)
+            .and_then(|n| n.trim().parse::<u8>().ok())
+            .filter(|n| (1..=9).contains(n))
+    };
+    if let Some(n) = n("heading") {
+        return Some(format!("Heading{n}"));
+    }
+    if let Some(n) = n("toc") {
+        return Some(format!("TOC{n}"));
+    }
+    Some(
+        match name.as_str() {
+            "normal" => "Normal",
+            "title" => "Title",
+            "subtitle" => "Subtitle",
+            "caption" => "Caption",
+            "list paragraph" => "ListParagraph",
+            "footnote text" => "FootnoteText",
+            _ => return None,
+        }
+        .to_owned(),
+    )
+}
+
+/// The first typeface of `tag` (`a:minorFont`, `a:majorFont`) in a theme part.
+fn theme_font(theme: &str, tag: &str) -> Option<String> {
+    let block = theme.split(&format!("<{tag}>")).nth(1)?;
+    let latin = block.split("<a:latin").nth(1)?;
+    let face = latin.split("typeface=\"").nth(1)?.split('"').next()?;
+    (!face.is_empty()).then(|| face.to_owned())
+}
+
+/// The body font and size the style part sets (document defaults, then the default paragraph
+/// style), and the ids it gives built-in styles.
+pub(crate) fn styles(
+    xml: &str,
+    theme: Option<&str>,
+) -> Result<(Base, HashMap<String, String>), DocxError> {
+    let mut reader = Reader::from_str(xml);
+    let mut base = Base::default();
+    let mut ids = HashMap::new();
+    // Where the reader is: in the defaults, in the default paragraph style, or in another.
+    let (mut in_defaults, mut in_default_style) = (false, false);
+    let mut style_id: Option<String> = None;
+    let font_of = |e: &BytesStart<'_>| -> Result<Option<String>, DocxError> {
+        if let Some(f) = attr(e, "w:ascii")?.or(attr(e, "w:hAnsi")?) {
+            return Ok(Some(f));
+        }
+        let themed = attr(e, "w:asciiTheme")?.or(attr(e, "w:hAnsiTheme")?);
+        Ok(match (themed.as_deref(), theme) {
+            (Some(t), Some(theme)) if t.starts_with("major") => theme_font(theme, "a:majorFont"),
+            (Some(_), Some(theme)) => theme_font(theme, "a:minorFont"),
+            _ => None,
+        })
+    };
+    loop {
+        let event = reader.read_event().map_err(|e| bad(&e))?;
+        match &event {
+            Event::Start(e) | Event::Empty(e) => match e.name().as_ref() {
+                "w:docDefaults" => in_defaults = true,
+                "w:style" => {
+                    let paragraph = attr(e, "w:type")?.as_deref() == Some("paragraph");
+                    in_default_style = paragraph && attr(e, "w:default")?.as_deref() == Some("1");
+                    style_id = attr(e, "w:styleId")?;
+                }
+                "w:name" => {
+                    if let (Some(id), Some(name)) = (style_id.as_ref(), val(e)?)
+                        && let Some(known) = builtin_id(&name)
+                        && known != *id
+                    {
+                        ids.insert(id.clone(), known);
+                    }
+                }
+                "w:rFonts" if in_defaults || in_default_style => {
+                    if let Some(f) = font_of(e)? {
+                        base.font = Some(f);
+                    }
+                }
+                "w:sz" if in_defaults || in_default_style => {
+                    if let Some(hp) = num_attr(e, "w:val")?.filter(|hp| *hp > 0) {
+                        base.size_pt = Some(hp as f32 / 2.0);
+                    }
+                }
+                _ => {}
+            },
+            Event::End(e) => match e.name().as_ref() {
+                "w:docDefaults" => in_defaults = false,
+                "w:style" => {
+                    in_default_style = false;
+                    style_id = None;
+                }
+                _ => {}
+            },
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    Ok((base, ids))
 }
 
 /// A paragraph being read. Positions are byte offsets into its text so far.
@@ -461,7 +584,15 @@ impl Field {
 /// A table being read: rows of cells of paragraphs.
 #[derive(Default)]
 struct TableBuild {
-    rows: Vec<Vec<Vec<Pending>>>,
+    rows: Vec<Vec<CellBuild>>,
+}
+
+/// A cell being read: its paragraphs, the grid columns it spans, and whether it carries on the
+/// merged cell above it.
+struct CellBuild {
+    paras: Vec<Pending>,
+    span: u16,
+    down: bool,
 }
 
 /// The final section's properties.
@@ -500,6 +631,9 @@ struct At {
     /// Where the open run started, and its format before a tracked change.
     run_start: usize,
     run_old: Option<(String, TextFormat)>,
+    /// The paragraphs and runs a text box interrupted: its paragraphs are read as paragraphs
+    /// of their own, before the one it sits in.
+    boxes: Vec<(Option<Pending>, Option<TextFormat>, usize)>,
 }
 
 impl At {
@@ -549,9 +683,16 @@ pub(crate) fn document(xml: &str, parts: &Parts) -> Result<Loaded, DocxError> {
     let mut doc = Document::with_seed(seed());
     let mut placing = Placing::default();
     let mut at = At::default();
+    // Elements open inside an `mc:Fallback`: Word writes a shape twice, for itself and for old
+    // readers, and the second copy is skipped.
+    let mut fallback = 0usize;
     loop {
         let event = reader.read_event().map_err(|e| bad(&e))?;
         match &event {
+            Event::Start(_) if fallback > 0 => fallback += 1,
+            Event::End(_) if fallback > 0 => fallback -= 1,
+            _ if fallback > 0 => {}
+            Event::Start(e) if e.name().as_ref() == "mc:Fallback" => fallback = 1,
             Event::Start(e) => element(&mut at, e, true, &mut doc, &mut placing, parts)?,
             Event::Empty(e) => element(&mut at, e, false, &mut doc, &mut placing, parts)?,
             Event::End(e) => end(&mut at, e.name().as_ref(), &mut doc, &mut placing, parts),
@@ -642,6 +783,10 @@ fn element(
             }
             return Ok(());
         }
+        "w:txbxContent" if start => {
+            at.boxes.push((at.para.take(), at.run.take(), at.run_start));
+            return Ok(());
+        }
         "w:tbl" if start => {
             at.depth += 1;
             if at.depth == 1 {
@@ -655,7 +800,28 @@ fn element(
         }
         "w:tc" if start && at.depth == 1 => {
             if let Some(row) = at.tables.last_mut().and_then(|t| t.rows.last_mut()) {
-                row.push(Vec::new());
+                row.push(CellBuild {
+                    paras: Vec::new(),
+                    span: 1,
+                    down: false,
+                });
+            }
+        }
+        "w:gridSpan" | "w:vMerge" if at.depth == 1 && at.para.is_none() => {
+            if let Some(cell) = at
+                .tables
+                .last_mut()
+                .and_then(|t| t.rows.last_mut())
+                .and_then(|r| r.last_mut())
+            {
+                if name == "w:gridSpan" {
+                    cell.span = num_attr(e, "w:val")?
+                        .and_then(|v| u16::try_from(v).ok())
+                        .unwrap_or(1)
+                        .clamp(1, 64);
+                } else {
+                    cell.down = val(e)?.as_deref() != Some("restart");
+                }
             }
         }
         "w:sectPr" if start && at.para.is_none() => at.sect = Some(Sect::default()),
@@ -801,6 +967,11 @@ fn end(at: &mut At, name: &str, doc: &mut Document, placing: &mut Placing, parts
                 finish(at, doc, placing, p, parts);
             }
         }
+        "w:txbxContent" => {
+            if let Some((para, run, start)) = at.boxes.pop() {
+                (at.para, at.run, at.run_start) = (para, run, start);
+            }
+        }
         "w:pPr" => at.in_ppr = false,
         "w:r" => {
             at.run = None;
@@ -910,6 +1081,7 @@ fn apply_section(doc: &mut Document, s: &Sect, parts: &Parts) {
         (None, None) => (NumberPlace::None, settings.number_align),
     };
     settings.number_first_page = settings.numbers != NumberPlace::None && !s.title_page;
+    settings.base = parts.base.clone();
     doc.set_settings(settings);
 }
 
@@ -936,6 +1108,12 @@ fn para_property(name: &str, e: &BytesStart<'_>, p: &mut Pending) -> Result<(), 
             p.indent_twips = match num_attr(e, "w:left")? {
                 Some(v) => Some(v),
                 None => num_attr(e, "w:start")?,
+            };
+            let pt = |t: i64| (t as f32 / 20.0 * 10.0).round() / 10.0;
+            if let Some(h) = num_attr(e, "w:hanging")?.filter(|h| *h > 0) {
+                p.props.first_line_pt = Some(-pt(h));
+            } else if let Some(f) = num_attr(e, "w:firstLine")? {
+                p.props.first_line_pt = (f > 0).then(|| pt(f));
             }
         }
         "w:ilvl" => {
@@ -958,9 +1136,11 @@ fn finish(at: &mut At, doc: &mut Document, placing: &mut Placing, p: Pending, pa
         .and_then(|t| t.rows.last_mut())
         .and_then(|r| r.last_mut())
     {
-        cell.push(p);
+        cell.paras.push(p);
         return;
     }
+    let mut p = p;
+    p.style = parts.style(p.style.take());
     let style = p.style.clone();
     let id = match p.id {
         Some(raw) => {
@@ -976,21 +1156,47 @@ fn finish(at: &mut At, doc: &mut Document, placing: &mut Placing, p: Pending, pa
 }
 
 fn place_table(doc: &mut Document, placing: &mut Placing, t: TableBuild, parts: &Parts) {
+    // A merged cell is followed by the cells it covers, empty, so every row fills the grid.
+    let mut merges = Vec::new();
     let ids: Vec<Vec<Vec<Option<u32>>>> = t
         .rows
         .iter()
-        .map(|row| {
-            row.iter()
-                .map(|cell| cell.iter().map(|p| Some(p.id.unwrap_or(0))).collect())
-                .collect()
+        .enumerate()
+        .map(|(r, row)| {
+            let mut out = Vec::new();
+            for cell in row {
+                let col = out.len();
+                if cell.span > 1 || cell.down {
+                    merges.push((r, col, cell.span, cell.down));
+                }
+                out.push(cell.paras.iter().map(|p| Some(p.id.unwrap_or(0))).collect());
+                for _ in 1..cell.span {
+                    out.push(Vec::new());
+                }
+            }
+            out
         })
         .collect();
-    let (_, placed) = doc.push_table_with_ids(&ids);
-    let pending = t.rows.into_iter().flatten().flatten();
+    let (table, placed) = doc.push_table_with_ids(&ids);
+    for (r, c, span, down) in merges {
+        if span > 1 {
+            let _ = doc.merge_cells(table, r, c, span);
+        }
+        if down {
+            let _ = doc.set_merged_down(table, r, c, true);
+        }
+    }
+    let pending = t
+        .rows
+        .into_iter()
+        .flatten()
+        .flat_map(|c| c.paras.into_iter());
     for (spot, p) in placed.into_iter().zip(pending) {
         if spot.remapped && p.id.is_some() {
             placing.remapped.push(spot.id);
         }
+        let mut p = p;
+        p.style = parts.style(p.style.take());
         let _ = doc.set_style(spot.id, p.style.as_deref());
         fill(doc, placing, spot.id, p, parts);
     }
@@ -1049,6 +1255,10 @@ fn fill(doc: &mut Document, placing: &mut Placing, id: BlockId, mut p: Pending, 
     let len = keep.saturating_sub(cut);
     let shift = |x: usize| x.saturating_sub(cut).min(len);
     (p.props.list, p.props.indent) = list_and_indent(&p, parts);
+    // A list's hanging indent belongs to the list, which lays out its own marker.
+    if p.props.list.is_some() {
+        p.props.first_line_pt = None;
+    }
     let mark = |doc: &mut Document, author: String, kind: RevisionKind| {
         let agent_session = None;
         let revision = Revision {
@@ -1062,7 +1272,11 @@ fn fill(doc: &mut Document, placing: &mut Placing, id: BlockId, mut p: Pending, 
         mark(doc, author, RevisionKind::Created);
     }
     if let Some((author, mut old)) = p.old.take() {
+        old.style = parts.style(old.style.take());
         (old.props.list, old.props.indent) = list_and_indent(&old, parts);
+        if old.props.list.is_some() {
+            old.props.first_line_pt = None;
+        }
         old.props.caption = p.props.caption.clone();
         if old.style != p.style {
             let kind = RevisionKind::Style { old: old.style };
