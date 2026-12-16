@@ -1,6 +1,7 @@
 //! Integration tests for `vs-ai-client`, by requirement code of `platform-update-ai-byok-mcp`.
 //! The provider is a small server on this computer; no test leaves it.
 
+mod accounts;
 mod gate;
 mod mock;
 mod shield;

@@ -239,3 +239,16 @@ impl Kind {
         }
     }
 }
+
+impl Kind {
+    /// The page where the person signs in to their own account at the provider and makes a
+    /// key, or downloads the program.
+    pub fn sign_in_url(self) -> Option<&'static str> {
+        None
+    }
+
+    /// The provider a pasted key comes from, by how its keys begin.
+    pub fn from_key(_key: &str) -> Option<Kind> {
+        None
+    }
+}

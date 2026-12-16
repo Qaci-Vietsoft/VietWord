@@ -50,6 +50,31 @@ Người dùng SHALL kết nối được nhà cung cấp theo hai chuẩn giao 
 - **WHEN** QA tìm chuỗi khóa trong thư mục cài đặt, thư mục cấu hình, nhật ký và crash report
 - **THEN** không tìm thấy chuỗi khóa
 
+### Requirement: Danh sách tài khoản AI (AI-F01, AI-F02)
+Khi người dùng bấm "Kết nối mô hình", ứng dụng SHALL hiện danh sách nhà cung cấp để chọn: Claude, OpenAI, Gemini, OpenRouter, Ollama, LM Studio, máy chủ tự nhập, kèm lối dùng gói chat có sẵn của người dùng qua agent MCP; với nhà cung cấp cần khóa, ứng dụng SHALL có nút mở trang của nhà cung cấp trong trình duyệt để người dùng đăng nhập tài khoản API của chính họ và tạo khóa, rồi dán khóa vào app; ứng dụng SHALL nhận ra khóa dán nhầm nhà cung cấp trước khi gửi đi đâu; ứng dụng SHALL nhớ mọi tài khoản đã kết nối và cho chuyển giữa chúng mà không nhập lại khóa; gỡ một tài khoản SHALL xóa khóa của tài khoản đó và giữ nguyên các tài khoản khác. Trang mở ra SHALL là trang quản lý khóa API, không phải trang đăng nhập của sản phẩm chat (claude.ai, chatgpt.com).
+
+#### Scenario: Chọn nhà cung cấp từ danh sách
+- **WHEN** người dùng bấm "Kết nối mô hình" trong ngăn Trợ lý AI
+- **THEN** ứng dụng hiện danh sách nhà cung cấp kèm mô tả ngắn về chi phí và nơi dữ liệu đi tới
+- **AND** chọn "Claude" thì có nút mở trang tạo khóa của Claude Console trong trình duyệt
+
+#### Scenario: Nhận ra khóa
+- **GIVEN** người dùng đang ở mục OpenAI
+- **WHEN** người dùng dán một khóa bắt đầu bằng `sk-ant-`
+- **THEN** ứng dụng báo khóa này là của Anthropic (Claude) và đề nghị chuyển sang Claude, chưa gửi khóa đi đâu
+
+#### Scenario: Chuyển tài khoản
+- **GIVEN** người dùng đã kết nối Claude và một mô hình trên máy
+- **WHEN** người dùng chọn Claude trong menu mô hình của ngăn trợ lý
+- **THEN** yêu cầu tiếp theo đi tới Claude mà không phải nhập lại khóa
+- **AND** sau khi đóng và mở lại ứng dụng, cả hai tài khoản vẫn còn trong danh sách
+
+#### Scenario: Gỡ một tài khoản
+- **GIVEN** người dùng đã kết nối OpenAI và Claude
+- **WHEN** người dùng gỡ OpenAI
+- **THEN** khóa OpenAI bị xóa khỏi kho khóa
+- **AND** Claude vẫn dùng được
+
 ### Requirement: Mô hình chạy trên máy (AI-F01, AI-F03)
 Ứng dụng SHALL tự dò Ollama tại `http://localhost:11434` và LM Studio tại `http://127.0.0.1:1234/v1` khi người dùng chọn "Mô hình trên máy", không cần khóa; mỗi tác vụ AI SHALL khai báo năng lực tối thiểu (gọi công cụ, độ dài ngữ cảnh, đọc ảnh) và tác vụ vượt năng lực mô hình đang chọn SHALL bị làm mờ kèm lý do.
 

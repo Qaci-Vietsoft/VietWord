@@ -242,6 +242,16 @@ impl Ai {
         })
     }
 
+    /// The providers connected so far, in the order they were connected.
+    pub fn accounts(&self) -> Vec<Provider> {
+        Vec::new()
+    }
+
+    /// Moves to a provider connected before; its key stays where it is.
+    pub fn use_account(&mut self, _provider: &Provider) -> Result<(), AiError> {
+        Err(AiError::NotConnected)
+    }
+
     /// The saved key of a provider, for testing the connection again.
     pub fn key(&self, provider: &Provider) -> Result<Option<Secret>, AiError> {
         self.keys.get(&provider.account()).map_err(AiError::Storage)
