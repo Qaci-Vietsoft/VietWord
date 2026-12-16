@@ -14,6 +14,7 @@
 - [x] 1.8 Đọc chính sách tổ chức; test "Tổ chức tắt AI", "Chỉ cho mô hình trên máy", "Chưa kết nối mô hình nào" — *nhánh `feat/ai-plugin`*
 - [x] 1.9 Danh sách tài khoản AI: chọn nhà cung cấp, mở trang lấy khóa, nhận ra khóa dán nhầm, nhớ nhiều tài khoản và chuyển qua lại; test các scenario của "Danh sách tài khoản AI" (4) — *nhánh `feat/ai-accounts`*
 - [x] 1.10 Kết nối một chạm qua cổng nhiều mô hình (OAuth PKCE, nhận khóa qua `localhost`), nút Dùng Claude/ChatGPT/Gemini; test các scenario của "Kết nối một chạm" (3). Requirement mới, cần BA duyệt
+- [ ] 1.11 Nút "Thêm vào Claude Desktop", "Thêm vào Cursor" trong mục Agent bên ngoài; test các scenario của "Thêm VietSoft vào ứng dụng AI bằng một nút" (3). Requirement mới, cần BA duyệt
 
 ## 2. `vs-mcp`
 

@@ -159,6 +159,94 @@ fn the_setup_text_has_the_bridge_and_no_token() {
     assert!(!text.contains(&door(&dir, &keys).expect("open").token));
 }
 
+fn settings_of(path: &Path) -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(path).expect("written")).expect("JSON")
+}
+
+/// platform-mcp, "Thêm vào Claude Desktop giữ cài đặt cũ": VietSoft is added, the person's
+/// other servers and settings stay, the old file is kept, and a second click adds nothing.
+#[test]
+fn adding_to_claude_desktop_keeps_its_other_settings() {
+    let dir = temp_dir().join("Cấu hình Claude");
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let config = dir.join("claude_desktop_config.json");
+    let old =
+        r#"{"globalShortcut":"Ctrl+Space","mcpServers":{"Thư viện":{"command":"thu-vien.exe"}}}"#;
+    std::fs::write(&config, old).expect("written");
+    let bridge = dir.join("vietsoft-mcp.exe");
+
+    vw_app::agents::add_to_app(&config, &bridge).expect("added");
+    let once = settings_of(&config);
+    assert_eq!(
+        once["mcpServers"]["VietSoft"]["command"].as_str(),
+        bridge.to_str()
+    );
+    assert_eq!(once["mcpServers"]["Thư viện"]["command"], "thu-vien.exe");
+    assert_eq!(once["globalShortcut"], "Ctrl+Space");
+    let kept = std::fs::read_dir(&dir)
+        .expect("a folder")
+        .flatten()
+        .filter(|f| f.path() != config)
+        .any(|f| std::fs::read_to_string(f.path()).is_ok_and(|t| t == old));
+    assert!(kept, "a copy of the old file");
+
+    vw_app::agents::add_to_app(&config, &bridge).expect("added again");
+    let twice = settings_of(&config);
+    assert_eq!(twice, once);
+    let servers = twice["mcpServers"].as_object().expect("servers");
+    assert_eq!(servers.len(), 2);
+}
+
+/// platform-mcp, "Thêm vào Claude Desktop giữ cài đặt cũ": with no settings file yet, one is made.
+#[test]
+fn adding_to_claude_desktop_makes_its_settings_file() {
+    let dir = temp_dir().join("Claude");
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let config = dir.join("claude_desktop_config.json");
+    let bridge = dir.join("vietsoft-mcp.exe");
+    vw_app::agents::add_to_app(&config, &bridge).expect("added");
+    let made = settings_of(&config);
+    assert_eq!(
+        made["mcpServers"]["VietSoft"]["command"].as_str(),
+        bridge.to_str()
+    );
+}
+
+/// platform-mcp, "Tệp cài đặt hỏng": the file is left as it was and the message names it.
+#[test]
+fn a_settings_file_that_is_not_json_is_left_alone() {
+    let dir = temp_dir().join("Cấu hình hỏng");
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let config = dir.join("claude_desktop_config.json");
+    let broken = "{ \"mcpServers\": { thiếu ngoặc";
+    std::fs::write(&config, broken).expect("written");
+    let why =
+        vw_app::agents::add_to_app(&config, &dir.join("vietsoft-mcp.exe")).expect_err("refused");
+    assert_eq!(std::fs::read_to_string(&config).expect("there"), broken);
+    assert!(why.contains("claude_desktop_config.json"), "{why}");
+}
+
+/// platform-mcp, "Claude Desktop bản Microsoft Store": both places it may read from are found;
+/// with neither, Claude Desktop is not installed.
+#[test]
+fn claude_desktop_is_found_where_each_version_reads() {
+    let root = temp_dir();
+    let (roaming, local) = (root.join("Roaming"), root.join("Local"));
+    std::fs::create_dir_all(&roaming).expect("a folder");
+    std::fs::create_dir_all(&local).expect("a folder");
+    assert!(vw_app::agents::claude_desktop_configs(&roaming, &local).is_empty());
+
+    std::fs::create_dir_all(roaming.join("Claude")).expect("a folder");
+    let store = local.join("Packages").join("Claude_thu123");
+    std::fs::create_dir_all(&store).expect("a folder");
+    let found = vw_app::agents::claude_desktop_configs(&roaming, &local);
+    let name = std::ffi::OsStr::new("claude_desktop_config.json");
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found.iter().all(|p| p.file_name() == Some(name)));
+    assert!(found.iter().any(|p| p.starts_with(&roaming)));
+    assert!(found.iter().any(|p| p.starts_with(&store)));
+}
+
 /// Two windows: the one used last is the one agents reach, and closing the other leaves it so.
 #[test]
 fn the_window_used_last_is_the_one_agents_reach() {

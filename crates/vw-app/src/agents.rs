@@ -232,6 +232,19 @@ pub fn bridge() -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
+/// The settings files Claude Desktop may read on this computer: under the roaming app data
+/// folder, and the Microsoft Store version's own copy of it. Empty when it is not installed.
+pub fn claude_desktop_configs(roaming: &Path, local: &Path) -> Vec<PathBuf> {
+    let _ = (roaming, local);
+    Vec::new()
+}
+
+/// Adds VietSoft to an AI app's MCP settings file, keeping everything else in it.
+pub fn add_to_app(config: &Path, bridge: &Path) -> Result<(), String> {
+    let _ = (config, bridge);
+    Ok(())
+}
+
 /// What to put in an AI app's MCP settings so it starts the bridge.
 pub fn setup_text(bridge: &Path) -> String {
     let setup = json!({"mcpServers": {"VietSoft": {"command": bridge.to_string_lossy()}}});
