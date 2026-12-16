@@ -166,6 +166,7 @@ Kiểm tra chạy trên ảnh chụp tài liệu, ở luồng nền.
 | `image` 0.25 (chỉ bật PNG, JPEG) | MIT OR Apache-2.0; kéo theo `png`, `fdeflate` MIT OR Apache-2.0; `zune-jpeg`, `zune-core` MIT OR Apache-2.0 OR Zlib | Giải mã ảnh chèn vào tài liệu để vẽ lên trang (`vw-app`) |
 | `chrono` 0.4 (chỉ bật `clock`, `std`) | MIT OR Apache-2.0 | Ngày giờ máy cho nút "Ngày giờ" ở thẻ Chèn (`vw-app`) |
 | `webbrowser` (qua tính năng `links` của `eframe`) | MIT OR Apache-2.0 | Mở liên kết trong trình duyệt khi Ctrl+bấm (`vw-app`) |
+| `epaint` 0.38 (đã có sẵn qua `egui`, nay dùng trực tiếp, bật `default_fonts`) | MIT OR Apache-2.0 | Dựng dòng chữ cho `vw-layout` khi không có cửa sổ, cùng bộ máy với cửa sổ |
 | Phông Be Vietnam Pro (tài sản, không phải crate) | SIL OFL 1.1 | Phông giao diện theo design system VietSoft; cần Tech Lead duyệt vì OFL ngoài danh sách ở AGENTS.md |
 
 Khoảng cách Levenshtein tự viết (khoảng 20 dòng) thay vì thêm crate.

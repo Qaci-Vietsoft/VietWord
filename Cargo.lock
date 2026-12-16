@@ -4006,6 +4006,7 @@ dependencies = [
  "vw-doc",
  "vw-docx",
  "vw-engine",
+ "vw-layout",
  "vw-mcp",
 ]
 
@@ -4055,6 +4056,7 @@ dependencies = [
  "vw-doc",
  "vw-docx",
  "vw-engine",
+ "vw-layout",
  "zip",
 ]
 

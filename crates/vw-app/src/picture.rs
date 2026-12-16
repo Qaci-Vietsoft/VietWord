@@ -5,14 +5,9 @@ use eframe::egui::{
     Color32, Mesh, Painter, Pos2, Rect, Stroke, StrokeKind, TextureId, Vec2, epaint::Vertex, pos2,
     vec2,
 };
-use vw_doc::{Image, Wrap};
+use vw_doc::Image;
 
 use crate::theme;
-
-/// Whether a picture takes room in the flow of text: its paragraph's lines go below it.
-pub fn flows(img: &Image) -> bool {
-    matches!(img.wrap, Wrap::Inline | Wrap::TopBottom)
-}
 
 /// The picture's pixels in `rect`: the part left after cropping, flipped, then turned clockwise.
 pub fn mesh(texture: TextureId, rect: Rect, img: &Image) -> Mesh {

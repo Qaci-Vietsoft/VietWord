@@ -17,6 +17,7 @@ path = "src/main.rs"
 vw-doc = { workspace = true }
 vw-engine = { workspace = true }
 vw-docx = { workspace = true }
+vw-layout = { workspace = true }
 vw-agent = { workspace = true }
 vw-mcp = { workspace = true }
 vs-ai-client = { workspace = true }

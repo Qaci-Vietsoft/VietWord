@@ -30,7 +30,7 @@ Tầng dưới không phụ thuộc tầng trên. Crate `vw-*` là của VietWor
 | L0 | `vs-text-vi` | Gấp dấu để tìm (`fold`, `find`), thứ tự chữ cái tiếng Việt (`collate`), 134 chữ cái có dấu | Có |
 | L1 | `vw-doc` | Mô hình tài liệu: đoạn, bảng, ảnh, ID khối, kiểu đoạn, run định dạng chữ, liên kết, thuộc tính đoạn, thiết lập trang, đầu/chân trang, bình luận, chú thích cuối trang, thay đổi được theo dõi, nhãn chữ do AI tạo | Có; chưa có ô gộp, bảng lồng, phần (section) |
 | L2 | `vw-docx` | Đọc/ghi .docx, giữ `w14:paraId`, giữ nguyên phần chưa hiểu | Có một phần: đoạn, kiểu, ID, định dạng chữ, thuộc tính đoạn, danh sách, bảng, ảnh inline PNG/JPEG, khổ giấy và lề, đầu/chân trang và số trang, liên kết, `w:ins`/`w:del`, bình luận, chú thích cuối trang, mục lục (`TOC`/`PAGEREF`), chú thích hình (`SEQ`), thay đổi định dạng và thuộc tính đoạn, nhãn AI; chưa giữ nguyên phần chưa hiểu |
-| L2 | `vw-layout` | Ngắt dòng, ngắt trang, số trang, hộp bao | Chưa |
+| L2 | `vw-layout` | Ngắt dòng, ngắt trang, số trang, vị trí từng dòng chữ; phông của trang; định dạng hiệu lực theo kiểu | Có: cửa sổ vẽ theo nó, agent không mở cửa sổ vẫn có số trang; số trang có thể lệch so với Word |
 | L3 | `vw-engine` | `Session`, lệnh có schema tham số, lô nguyên tử, chạy thử, hoàn tác, nhật ký agent | Có |
 | L4 | `vw-agent` | Dàn ý, đọc có giới hạn và con trỏ, tìm, lọc chữ ẩn, kiểm tra tài liệu, hướng dẫn cho agent, câu lệnh của trợ lý (viết lại, tóm tắt, dàn ý) | Có |
 | L5 | `vw-mcp`, `vw-cli` | Cổng MCP cho agent bên ngoài, tệp chạy `vietsoft-mcp`; dòng lệnh | `vw-mcp` có; `vw-cli` chưa |
@@ -56,8 +56,13 @@ Tầng dưới không phụ thuộc tầng trên. Crate `vw-*` là của VietWor
 
 ## 4a. Giao diện (`vw-app`)
 
-- **Logic tách khỏi giao diện:** `editor.rs` giữ con trỏ, vùng chọn và biến mỗi phím, nút thành lệnh `vw-engine`; có test riêng (`tests/it`). `page.rs` dàn trang và vẽ, không sửa tài liệu trực tiếp.
-- **Dàn trang tạm:** khổ giấy và lề theo tài liệu (mặc định A4, lề NĐ 30), ngắt trang theo dòng, hàng bảng không tách trang, chú thích cuối trang dành chỗ ở chân trang, số trang của mục lục lấy từ dàn trang này và ghi vào `PAGEREF` khi lưu. Chưa phải `vw-layout`: số trang có thể lệch so với Word.
+- **Logic tách khỏi giao diện:** `editor.rs` giữ con trỏ, vùng chọn và biến mỗi phím, nút thành lệnh `vw-engine`; có test riêng (`tests/it`). `page.rs` vẽ trang mà `vw-layout` đã dàn, và đổi phím, chuột thành lệnh; không sửa tài liệu trực tiếp.
+
+## 4b. Dàn trang (`vw-layout`)
+
+- Khổ giấy và lề theo tài liệu (mặc định A4, lề NĐ 30), ngắt trang theo dòng, hàng bảng không tách trang, chú thích cuối trang dành chỗ ở chân trang. Số trang của mục lục lấy từ dàn trang này và ghi vào `PAGEREF` khi lưu.
+- `Layout::build` nhận một hàm dựng dòng chữ: cửa sổ đưa hàm của `egui`, còn chế độ không cửa sổ (`Paginator`, dùng trong `vw-mcp`) đưa `epaint::Fonts` với cùng bộ phông. Nhờ vậy số trang agent thấy khớp số trang trên màn hình.
+- Chưa khớp Word từng dòng: số trang có thể lệch khi phông thay thế khác độ rộng (SPK-WRD-04).
 - **Phông:** Be Vietnam Pro đóng gói (OFL); Times New Roman, Arial, Calibri, Cambria, Tahoma, Verdana, Segoe UI lấy từ máy nếu có. Phông tài liệu không có trên máy thì hiện bằng Times New Roman hoặc Be Vietnam Pro.
 - **Gõ tiếng Việt:** nhận chữ từ bàn phím và từ bộ gõ (IME: chữ đang soạn và chữ chốt). Đã thử gõ có dấu qua SendKeys của Windows; ma trận Unikey/EVKey chưa chạy.
 - **Lệch so với mockup:** dùng thanh tiêu đề của hệ điều hành (chưa làm thanh tiêu đề 40px riêng); ribbon hai hàng thay cho thanh công cụ một hàng để đủ chỗ các nút cơ bản (câu hỏi Q4, Q6 gửi viện).
@@ -98,7 +103,7 @@ Chi tiết và lý do: [design của change AI](../../../../openspec/changes/vie
 
 1. `vw-docx`: đã đọc/ghi được đoạn văn, kiểu, `w14:paraId`; còn giữ nguyên XML chưa hiểu, định dạng chữ, bảng; corpus tệp thật (task 1.3, 2.1 change agent-ready).
 2. AI: thử với ứng dụng AI thật và nhà cung cấp trả tiền, đo trên máy chuẩn, đo báo nhầm chữ ẩn trên corpus; bộ tác vụ agent (WRD-NFR-08).
-3. `vw-layout`: số trang và tràn lề khớp với Word, thay phần dàn trang tạm mà `word.document.check` đang dùng (WRD-F14.5).
+3. `vw-layout`: số trang và tràn lề khớp với Word hơn; tràn lề (`overflow`) tính từ hộp bao của dàn trang thay vì so độ rộng khai báo (WRD-F14.5).
 4. `vw-app`: ô gộp, chữ bao quanh ảnh, kéo đổi cỡ ảnh, phần (section) với hướng trang và đầu trang riêng; tham chiếu chéo; xuất PDF, in.
 5. Các change soạn thảo (`vietword-add-core-authoring`…) theo thứ tự PO chốt sau khi ước lượng lại.
 

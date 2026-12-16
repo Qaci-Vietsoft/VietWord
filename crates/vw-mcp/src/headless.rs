@@ -6,6 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use vw_agent::PageFacts;
 use vw_doc::Document;
 use vw_engine::Session;
+use vw_layout::Paginator;
 
 use crate::gate::Host;
 
@@ -14,6 +15,10 @@ pub struct Headless {
     session: Session,
     file: Option<PathBuf>,
     opened: u64,
+    /// Made on the first question about pages: it reads the fonts of this computer.
+    layout: Option<Paginator>,
+    /// The pages of the document at this version.
+    pages: Option<(u64, PageFacts)>,
 }
 
 impl Default for Headless {
@@ -26,6 +31,8 @@ impl Default for Headless {
             session: Session::new(doc),
             file: None,
             opened: 0,
+            layout: None,
+            pages: None,
         }
     }
 }
@@ -43,9 +50,22 @@ impl Host for Headless {
         self.opened
     }
 
-    /// Nothing lays out the pages here.
+    /// Laid out by `vw-layout` as the window would, without a window.
     fn pages(&mut self) -> Option<PageFacts> {
-        None
+        let version = (self.opened << 32) ^ self.session.version();
+        if let Some((at, facts)) = &self.pages
+            && *at == version
+        {
+            return Some(facts.clone());
+        }
+        let layout = self.layout.get_or_insert_with(Paginator::new);
+        let pages = layout.paginate(self.session.doc());
+        let facts = PageFacts {
+            pages: pages.count,
+            page_of: pages.page_of,
+        };
+        self.pages = Some((version, facts.clone()));
+        Some(facts)
     }
 
     fn open(&mut self, path: &Path) -> Result<(), String> {
