@@ -130,7 +130,10 @@ pub fn effective_format_in(base: &Base, style: Option<&str>, f: &TextFormat) -> 
         underline: f.underline.unwrap_or(false),
         strike: f.strike.unwrap_or(false),
         vert: f.vert.unwrap_or_default(),
-        color: f.color,
+        // The title and headings take the colour of the document's colour set.
+        color: f
+            .color
+            .or_else(|| st.filter(|s| s.id != "Normal").and(base.heading_color)),
         highlight: f.highlight,
     }
 }

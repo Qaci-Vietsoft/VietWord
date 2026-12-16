@@ -15,8 +15,8 @@ use eframe::egui::{
     vec2,
 };
 use vw_doc::{
-    Align as ParaAlign, Base, Block, BlockId, Document, Footnote, FromTop, Image, ListKind,
-    NumberPlace, Paragraph, VertAlign, Wrap,
+    Align as ParaAlign, Base, Block, BlockId, BorderLine, Document, Footnote, FromTop, Image,
+    ListKind, NumberPlace, Paragraph, VertAlign, Wrap,
 };
 use vw_engine::{CmdError, Session};
 
@@ -259,6 +259,46 @@ fn text_format(e: &Effective, fonts: &Fonts, z: f32, spacing: f32) -> egui::Text
             Align::BOTTOM
         },
         ..Default::default()
+    }
+}
+
+/// The page's own look from the Design tab: its border and its watermark, under the text.
+fn paint_design(painter: &Painter, fonts: &Fonts, st: &vw_doc::Settings, page: Rect, z: f32) {
+    let d = &st.design;
+    if let Some(b) = d.border {
+        // As Word draws it: 24 pt in from the edge of the paper.
+        let inset = 24.0 * PX_PER_PT * z;
+        let w = (b.width_pt * PX_PER_PT * z).max(1.0);
+        let ink = Stroke::new(w, theme::rgb(b.color));
+        let r = page.shrink(inset);
+        painter.rect_stroke(r, 0, ink, StrokeKind::Inside);
+        if b.line == BorderLine::Double {
+            painter.rect_stroke(r.shrink(w * 3.0), 0, ink, StrokeKind::Inside);
+        }
+    }
+    if let Some(wm) = &d.watermark {
+        let e = effective_format_in(&st.base, None, &vw_doc::TextFormat::default());
+        let family = fonts.face(&e.font, true, false).family;
+        let [r, g, b] = wm.color;
+        let color = Color32::from_rgba_unmultiplied(r, g, b, 110);
+        let probe =
+            painter.layout_no_wrap(wm.text.clone(), FontId::new(100.0, family.clone()), color);
+        // Across most of the page, as Word fits it, but never taller than a quarter of it.
+        let room = page.width() * if wm.diagonal { 0.85 } else { 0.75 };
+        let size = (100.0 * room / probe.size().x.max(1.0)).min(page.height() * 0.25);
+        let galley = painter.layout_no_wrap(wm.text.clone(), FontId::new(size, family), color);
+        // Word turns a diagonal watermark by 315°: rising to the right.
+        let angle = if wm.diagonal {
+            -std::f32::consts::FRAC_PI_4
+        } else {
+            0.0
+        };
+        let half = galley.size() / 2.0;
+        let (sin, cos) = angle.sin_cos();
+        let turned = vec2(half.x * cos - half.y * sin, half.x * sin + half.y * cos);
+        painter.add(
+            egui::epaint::TextShape::new(page.center() - turned, galley, color).with_angle(angle),
+        );
     }
 }
 
@@ -1701,8 +1741,10 @@ impl PageView {
                         }
                         .as_shape(r, 4),
                     );
-                    painter.rect_filled(r, 4, theme::CARD);
+                    let paper = settings.design.page_color.map_or(theme::CARD, theme::rgb);
+                    painter.rect_filled(r, 4, paper);
                     painter.rect_stroke(r, 4, Stroke::new(1.0, theme::BORDER), StrokeKind::Inside);
+                    paint_design(&painter, fonts, &settings, r, z);
                     self.paint_header_footer(
                         &painter,
                         fonts,

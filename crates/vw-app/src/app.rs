@@ -16,9 +16,10 @@ use serde_json::json;
 use vs_ai_client::{Ai, KeyStore, OsKeys, Policy};
 use vs_text_vi::Marks;
 use vw_doc::{
-    Align as ParaAlign, BlockId, Image, ListKind, NumberPlace, TextFormat, VertAlign, Wrap,
+    Align as ParaAlign, BlockId, BorderLine, Image, ListKind, NumberPlace, TextFormat, VertAlign,
+    Wrap,
 };
-use vw_docx::BUILTIN_STYLES;
+use vw_docx::{BUILTIN_STYLES, DEFAULT_FONT};
 use vw_engine::{Origin, Session};
 
 use crate::agents::Agents;
@@ -33,6 +34,7 @@ enum Tab {
     File,
     Home,
     Insert,
+    Design,
     Layout,
     References,
     Review,
@@ -42,10 +44,11 @@ enum Tab {
 }
 
 impl Tab {
-    const ALL: [Tab; 7] = [
+    const ALL: [Tab; 8] = [
         Tab::File,
         Tab::Home,
         Tab::Insert,
+        Tab::Design,
         Tab::Layout,
         Tab::References,
         Tab::Review,
@@ -57,6 +60,7 @@ impl Tab {
             Tab::File => "Tệp",
             Tab::Home => "Trang chủ",
             Tab::Insert => "Chèn",
+            Tab::Design => "Thiết kế",
             Tab::Layout => "Bố cục",
             Tab::References => "Tham chiếu",
             Tab::Review => "Xem lại",
@@ -122,6 +126,10 @@ enum Action {
     // Layout
     Margins([f32; 4]),
     Page(serde_json::Value),
+    /// The Design tab: watermark, page colour and border, theme (`design.set`).
+    Design(serde_json::Value),
+    /// Asks for a watermark of one's own.
+    Watermark,
     ParaSpacing(Option<f32>, Option<f32>),
     // References
     Toc,
@@ -202,7 +210,58 @@ enum Dialog {
     WordCount,
     /// The picked picture's alternative text.
     Alt(String),
+    /// A watermark of one's own words.
+    Watermark {
+        text: String,
+        diagonal: bool,
+    },
 }
+
+/// Themes of the Design tab: name, body font, size, heading colour.
+const THEMES: [(&str, &str, f32, Option<[u8; 3]>); 4] = [
+    ("Hành chính", "Times New Roman", 13.0, None),
+    (
+        "Học thuật",
+        "Times New Roman",
+        13.0,
+        Some([0x1F, 0x38, 0x64]),
+    ),
+    ("Hiện đại", "Arial", 12.0, Some([0x2F, 0x54, 0x96])),
+    ("Trang nhã", "Cambria", 12.0, Some([0x38, 0x56, 0x23])),
+];
+
+/// Heading colours of the colour sets.
+const HEADING_COLORS: [(&str, Option<[u8; 3]>); 6] = [
+    ("Đen", None),
+    ("Xanh dương", Some([0x2F, 0x54, 0x96])),
+    ("Xanh đậm", Some([0x1F, 0x38, 0x64])),
+    ("Xanh lá", Some([0x38, 0x56, 0x23])),
+    ("Đỏ sẫm", Some([0x83, 0x3C, 0x0B])),
+    ("Tím", Some([0x70, 0x30, 0xA0])),
+];
+
+/// Body fonts of the font sets.
+const FONT_SETS: [&str; 6] = [
+    "Times New Roman",
+    "Arial",
+    "Calibri",
+    "Cambria",
+    "Tahoma",
+    "Verdana",
+];
+
+/// Ready watermarks.
+const WATERMARKS: [&str; 4] = ["BẢN NHÁP", "MẬT", "KHẨN", "MẪU"];
+
+/// Page colours: soft enough to read black text on.
+const PAGE_COLORS: [(&str, [u8; 3]); 6] = [
+    ("Vàng nhạt", [0xFF, 0xF2, 0xCC]),
+    ("Xanh nhạt", [0xDE, 0xEA, 0xF6]),
+    ("Xanh lá nhạt", [0xE2, 0xEF, 0xDA]),
+    ("Hồng nhạt", [0xFB, 0xE4, 0xD5]),
+    ("Xám nhạt", [0xF2, 0xF2, 0xF2]),
+    ("Kem", [0xFD, 0xF6, 0xE3]),
+];
 
 /// Symbols the symbol menu offers.
 const SYMBOLS: [&str; 40] = [
@@ -858,6 +917,18 @@ impl VietWordApp {
                 )
                 .map(|_| ()),
             Action::Page(params) => s.run("page.setup", &params, &Origin::User).map(|_| ()),
+            Action::Design(params) => s.run("design.set", &params, &Origin::User).map(|_| ()),
+            Action::Watermark => {
+                let (text, diagonal) = s
+                    .doc()
+                    .settings()
+                    .design
+                    .watermark
+                    .as_ref()
+                    .map_or((String::new(), true), |w| (w.text.clone(), w.diagonal));
+                self.dialog = Some(Dialog::Watermark { text, diagonal });
+                return;
+            }
             Action::ParaSpacing(b, af) => ed.set_para_spacing(s, b, af),
             Action::Toc => ed.insert_toc(s),
             Action::Footnote => {
@@ -1053,6 +1124,7 @@ impl VietWordApp {
             Tab::File => self.file_ribbon(ui, &mut acts),
             Tab::Home => self.home_ribbon(ui, &mut acts),
             Tab::Insert => self.insert_ribbon(ui, &mut acts),
+            Tab::Design => self.design_ribbon(ui, &mut acts),
             Tab::Layout => self.layout_ribbon(ui, &mut acts),
             Tab::References => self.references_ribbon(ui, &mut acts),
             Tab::Review => self.review_ribbon(ui, &mut acts),
@@ -1608,6 +1680,150 @@ impl VietWordApp {
         if open_table {
             self.dialog = Some(Dialog::Table { rows: 3, cols: 3 });
         }
+    }
+
+    /// The Design tab: the look of the whole document (WRD-F4.4).
+    fn design_ribbon(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
+        let settings = self.session.doc().settings().clone();
+        let base = &settings.base;
+        let design = &settings.design;
+        let d = Action::Design;
+        let hex = crate::editor::hex;
+        ui.horizontal(|ui| {
+            group(ui, "Định dạng tài liệu", |ui| {
+                ui.horizontal(|ui| {
+                    let r = big(ui, Icon::FormatPainter, "Chủ đề", true)
+                        .on_hover_text("Phông, cỡ chữ thân bài và màu đề mục đi cùng nhau");
+                    egui::Popup::menu(&r).id(Id::unique("themes")).show(|ui| {
+                        for (name, font, size, color) in THEMES {
+                            let on = base.font.as_deref().unwrap_or(DEFAULT_FONT) == font
+                                && base.heading_color == color;
+                            let tip = format!("{font} {} pt", num(size));
+                            if swatch(ui, color, name, on).on_hover_text(tip).clicked() {
+                                acts.push(d(json!({
+                                    "font": font,
+                                    "size": size,
+                                    "heading_color": color.map(hex),
+                                })));
+                                ui.close();
+                            }
+                        }
+                    });
+                    let r = big(ui, Icon::FontColor, "Bộ màu", true)
+                        .on_hover_text("Màu của tiêu đề và các đề mục");
+                    egui::Popup::menu(&r)
+                        .id(Id::unique("colour-sets"))
+                        .show(|ui| {
+                            for (name, color) in HEADING_COLORS {
+                                if swatch(ui, color, name, base.heading_color == color).clicked() {
+                                    acts.push(d(json!({"heading_color": color.map(hex)})));
+                                    ui.close();
+                                }
+                            }
+                        });
+                    let r = big(ui, Icon::Grow, "Bộ phông", true)
+                        .on_hover_text("Phông chữ của thân bài và đề mục");
+                    egui::Popup::menu(&r)
+                        .id(Id::unique("font-sets"))
+                        .show(|ui| {
+                            let now = base.font.as_deref().unwrap_or(DEFAULT_FONT);
+                            for font in FONT_SETS {
+                                if ui.selectable_label(now == font, font).clicked() {
+                                    acts.push(d(json!({"font": font})));
+                                    ui.close();
+                                }
+                            }
+                        });
+                });
+            });
+            group(ui, "Nền trang", |ui| {
+                ui.horizontal(|ui| {
+                    let r = big(ui, Icon::OnePage, "Hình mờ", true)
+                        .on_hover_text("Chữ mờ nằm sau nội dung của mọi trang");
+                    egui::Popup::menu(&r)
+                        .id(Id::unique("watermarks"))
+                        .show(|ui| {
+                            let now = design.watermark.as_ref().map(|w| w.text.as_str());
+                            for text in WATERMARKS {
+                                if ui.selectable_label(now == Some(text), text).clicked() {
+                                    acts.push(d(
+                                        json!({"watermark": text, "watermark_layout": "diagonal"}),
+                                    ));
+                                    ui.close();
+                                }
+                            }
+                            ui.separator();
+                            if ui.button("Hình mờ tùy chỉnh…").clicked() {
+                                acts.push(Action::Watermark);
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(now.is_some(), egui::Button::new("Bỏ hình mờ"))
+                                .clicked()
+                            {
+                                acts.push(d(json!({"watermark": ""})));
+                                ui.close();
+                            }
+                        });
+                    let r = big(ui, Icon::Highlight, "Màu trang", true)
+                        .on_hover_text("Màu nền của trang, khi xem và trong tệp");
+                    egui::Popup::menu(&r)
+                        .id(Id::unique("page-colours"))
+                        .show(|ui| {
+                            if swatch(ui, None, "Không màu", design.page_color.is_none()).clicked()
+                            {
+                                acts.push(d(json!({"page_color": null})));
+                                ui.close();
+                            }
+                            for (name, c) in PAGE_COLORS {
+                                if swatch(ui, Some(c), name, design.page_color == Some(c)).clicked()
+                                {
+                                    acts.push(d(json!({"page_color": hex(c)})));
+                                    ui.close();
+                                }
+                            }
+                        });
+                    let r = big(ui, Icon::Margins, "Viền trang", true)
+                        .on_hover_text("Đường viền quanh mỗi trang");
+                    egui::Popup::menu(&r)
+                        .id(Id::unique("page-borders"))
+                        .show(|ui| {
+                            // The border takes the headings' colour, black without one.
+                            let ink = hex(base.heading_color.unwrap_or([0, 0, 0]));
+                            let line = design.border.map(|b| (b.line, b.width_pt));
+                            for (label, value, width) in [
+                                ("Viền đơn", "single", 0.75),
+                                ("Viền đậm", "single", 3.0),
+                                ("Viền đôi", "double", 0.75),
+                            ] {
+                                let kind = if value == "double" {
+                                    BorderLine::Double
+                                } else {
+                                    BorderLine::Single
+                                };
+                                if ui
+                                    .selectable_label(line == Some((kind, width)), label)
+                                    .clicked()
+                                {
+                                    acts.push(d(json!({
+                                        "border": value,
+                                        "border_width": width,
+                                        "border_color": ink,
+                                    })));
+                                    ui.close();
+                                }
+                            }
+                            if ui
+                                .add_enabled(line.is_some(), egui::Button::new("Không viền"))
+                                .clicked()
+                            {
+                                acts.push(d(json!({"border": "none"})));
+                                ui.close();
+                            }
+                        });
+                });
+            });
+        });
     }
 
     fn layout_ribbon(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
@@ -2317,6 +2533,7 @@ impl VietWordApp {
             Dialog::Caption { .. } => "Chèn chú thích hình, bảng",
             Dialog::WordCount => "Đếm từ",
             Dialog::Alt(_) => "Văn bản thay thế",
+            Dialog::Watermark { .. } => "Hình mờ tùy chỉnh",
         };
         let stats = word_stats(self.session.doc());
         let pages = self.pages;
@@ -2427,6 +2644,14 @@ impl VietWordApp {
                                 }
                             }
                         });
+                }
+                Dialog::Watermark { text, diagonal } => {
+                    let name = ui.label("Chữ hình mờ").id;
+                    let field = egui::TextEdit::singleline(text)
+                        .desired_width(400.0)
+                        .hint_text("Ví dụ: BẢN NHÁP, MẬT, TÀI LIỆU NỘI BỘ");
+                    first_field = Some(ui.add(field).labelled_by(name));
+                    ui.checkbox(diagonal, "Chéo trang");
                 }
                 Dialog::Alt(text) => {
                     let name = ui.label("Mô tả ảnh").id;
@@ -2578,6 +2803,15 @@ impl VietWordApp {
                     .map(|_| ()),
                 None => Ok(()),
             },
+            Dialog::Watermark { text, diagonal } => {
+                let layout = if diagonal { "diagonal" } else { "horizontal" };
+                s.run(
+                    "design.set",
+                    &json!({"watermark": text, "watermark_layout": layout}),
+                    &Origin::User,
+                )
+                .map(|_| ())
+            }
         };
         self.editor.fix(self.session.doc());
         self.page.reveal_caret();
@@ -3090,6 +3324,29 @@ fn across(img: &Image, align: ParaAlign, text_w: f32) -> f32 {
         ParaAlign::Center => room / 2.0,
         ParaAlign::Right => room,
     }
+}
+
+/// A menu item with a colour square before its name; no colour shows as an empty square.
+fn swatch(ui: &mut Ui, color: Option<[u8; 3]>, label: &str, on: bool) -> Response {
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+        match color {
+            Some(c) => {
+                ui.painter()
+                    .rect_filled(r, 2, Color32::from_rgb(c[0], c[1], c[2]));
+            }
+            None => {
+                ui.painter().rect_stroke(
+                    r,
+                    2,
+                    Stroke::new(1.0, theme::BORDER),
+                    egui::StrokeKind::Inside,
+                );
+            }
+        }
+        ui.selectable_label(on, label)
+    })
+    .inner
 }
 
 fn push(acts: &mut Vec<Action>, clicked: bool, a: Action) {

@@ -6,8 +6,9 @@ use std::io::{Cursor, Write};
 use std::sync::Arc;
 
 use vw_doc::{
-    Align, Block, BlockId, Comment, Document, Footnote, FromTop, Image, ImageKind, ListKind,
-    NumberPlace, ParaProps, Paragraph, RevisionKind, Table, TextFormat, VertAlign, Wrap,
+    Align, Block, BlockId, BorderLine, Comment, Document, Footnote, FromTop, Image, ImageKind,
+    ListKind, NumberPlace, ParaProps, Paragraph, RevisionKind, Table, TextFormat, VertAlign,
+    Watermark, Wrap,
 };
 use zip::write::SimpleFileOptions;
 
@@ -292,9 +293,13 @@ impl<'a> Out<'a> {
     fn document(&mut self) -> String {
         let mut xml = format!(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="{NS_W}" xmlns:w14="{NS_W14}" xmlns:mc="{NS_MC}" xmlns:r="{NS_R}" xmlns:wp="{NS_WP}" xmlns:a="{NS_A}" xmlns:pic="{NS_PIC}" mc:Ignorable="w14"><w:body>"#
+<w:document xmlns:w="{NS_W}" xmlns:w14="{NS_W14}" xmlns:mc="{NS_MC}" xmlns:r="{NS_R}" xmlns:wp="{NS_WP}" xmlns:a="{NS_A}" xmlns:pic="{NS_PIC}" mc:Ignorable="w14">"#
         );
         let doc = self.doc;
+        if let Some(c) = doc.settings().design.page_color {
+            let _ = write!(xml, r#"<w:background w:color="{}"/>"#, rgb(c));
+        }
+        xml.push_str("<w:body>");
         for b in doc.blocks() {
             match b {
                 Block::Para(p) => self.paragraph(&mut xml, p),
@@ -659,11 +664,13 @@ impl<'a> Out<'a> {
         let s = self.doc.settings();
         let first_differs = s.numbers != NumberPlace::None && !s.number_first_page;
         xml.push_str("<w:sectPr>");
+        let watermark = s.design.watermark.as_ref();
         for (kind, text, numbered) in [
             ("header", &s.header, s.numbers == NumberPlace::Header),
             ("footer", &s.footer, s.numbers == NumberPlace::Footer),
         ] {
-            if text.is_empty() && !numbered {
+            let mark = watermark.filter(|_| kind == "header");
+            if text.is_empty() && !numbered && mark.is_none() {
                 continue;
             }
             let parts: &[(&str, bool)] = if first_differs {
@@ -677,7 +684,9 @@ impl<'a> Out<'a> {
                 let _ = write!(xml, r#"<w:{kind}Reference w:type="{which}" r:id="{rid}"/>"#);
                 self.media.push((
                     format!("word/{name}"),
-                    Arc::from(header_part(kind, text, with_number, s.number_align).into_bytes()),
+                    Arc::from(
+                        header_part(kind, text, with_number, s.number_align, mark).into_bytes(),
+                    ),
                 ));
             }
         }
@@ -697,6 +706,23 @@ impl<'a> Out<'a> {
             twips(p.bottom_mm),
             twips(p.left_mm),
         );
+        if let Some(b) = s.design.border {
+            let line = match b.line {
+                BorderLine::Single => "single",
+                BorderLine::Double => "double",
+            };
+            // Eighths of a point, within what Word takes.
+            let size = (b.width_pt * 8.0).round().clamp(2.0, 48.0) as u32;
+            xml.push_str(r#"<w:pgBorders w:offsetFrom="page">"#);
+            for side in ["top", "left", "bottom", "right"] {
+                let _ = write!(
+                    xml,
+                    r#"<w:{side} w:val="{line}" w:sz="{size}" w:space="24" w:color="{}"/>"#,
+                    rgb(b.color)
+                );
+            }
+            xml.push_str("</w:pgBorders>");
+        }
         if first_differs {
             xml.push_str("<w:titlePg/>");
         }
@@ -781,8 +807,38 @@ fn field_end(xml: &mut String) {
     xml.push_str(r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#);
 }
 
-/// A header or footer part: its text centred, one line a paragraph, then the page number.
-fn header_part(kind: &str, text: &str, number: bool, align: Align) -> String {
+/// VML, which Word uses for text watermarks.
+const NS_V: &str = "urn:schemas-microsoft-com:vml";
+const NS_O: &str = "urn:schemas-microsoft-com:office:office";
+const NS_W10: &str = "urn:schemas-microsoft-com:office:word";
+
+/// The shape type of text set along a path, as the VML specification defines it.
+const TEXT_PATH_TYPE: &str = r##"<v:shapetype id="_x0000_t136" coordsize="21600,21600" o:spt="136" adj="10800" path="m@7,l@8,m@5,21600l@6,21600e"><v:formulas><v:f eqn="sum #0 0 10800"/><v:f eqn="prod #0 2 1"/><v:f eqn="sum 21600 0 @1"/><v:f eqn="sum 0 0 @2"/><v:f eqn="sum 21600 0 @3"/><v:f eqn="if @0 @3 0"/><v:f eqn="if @0 21600 @1"/><v:f eqn="if @0 0 @2"/><v:f eqn="if @0 @4 21600"/><v:f eqn="mid @5 @6"/><v:f eqn="mid @8 @5"/><v:f eqn="mid @7 @8"/><v:f eqn="mid @6 @7"/><v:f eqn="sum @6 0 @5"/></v:formulas><v:path textpathok="t" o:connecttype="custom" o:connectlocs="@9,0;@10,10800;@11,21600;@12,10800" o:connectangles="270,180,90,0"/><v:textpath on="t" fitshape="t"/><v:handles><v:h position="#0,bottomRight" xrange="6629,14971"/></v:handles><o:lock v:ext="edit" text="t" shapetype="t"/></v:shapetype>"##;
+
+/// A text watermark: a half-transparent text path behind the text, in the middle of the page.
+fn watermark_paragraph(x: &mut String, w: &Watermark) {
+    // About as wide as the text area of a portrait A4 page, as tall as the words need.
+    let chars = w.text.chars().count().max(1) as f32;
+    let width = 440.0_f32;
+    let height = (width / chars * 1.6).clamp(40.0, 180.0);
+    let rotation = if w.diagonal { ";rotation:315" } else { "" };
+    let _ = write!(
+        x,
+        r##"<w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr><w:r><w:rPr><w:noProof/></w:rPr><w:pict>{TEXT_PATH_TYPE}<v:shape id="PowerPlusWaterMarkObject" o:spid="_x0000_s2049" type="#_x0000_t136" style="position:absolute;margin-left:0;margin-top:0;width:{width:.1}pt;height:{height:.1}pt{rotation};z-index:-251657216;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin" o:allowincell="f" fillcolor="{}" stroked="f"><v:fill opacity=".5"/><v:textpath style="font-family:&quot;Times New Roman&quot;;font-size:1pt" string="{}"/><w10:wrap anchorx="margin" anchory="margin"/></v:shape></w:pict></w:r></w:p>"##,
+        format_args!("#{}", rgb(w.color).to_lowercase()),
+        escape(&w.text)
+    );
+}
+
+/// A header or footer part: its text centred, one line a paragraph, then the page number, and
+/// in a header the watermark.
+fn header_part(
+    kind: &str,
+    text: &str,
+    number: bool,
+    align: Align,
+    watermark: Option<&Watermark>,
+) -> String {
     let (tag, style) = if kind == "header" {
         ("hdr", "Header")
     } else {
@@ -790,9 +846,13 @@ fn header_part(kind: &str, text: &str, number: bool, align: Align) -> String {
     };
     let mut x = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:{tag} xmlns:w="{NS_W}" xmlns:r="{NS_R}">"#
+<w:{tag} xmlns:w="{NS_W}" xmlns:r="{NS_R}" xmlns:v="{NS_V}" xmlns:o="{NS_O}" xmlns:w10="{NS_W10}">"#
     );
     let mut any = false;
+    if let Some(w) = watermark {
+        watermark_paragraph(&mut x, w);
+        any = true;
+    }
     for line in text.split('\n').filter(|l| !l.is_empty()) {
         let _ = write!(
             x,
@@ -847,7 +907,10 @@ pub(crate) fn package(doc: &Document, options: &WriteOptions) -> Result<Vec<u8>,
         (DOCUMENT.into(), document.into_bytes()),
         (STYLES.into(), styles(doc).into_bytes()),
         (NUMBERING.into(), numbering().into_bytes()),
-        (SETTINGS.into(), settings(has_notes).into_bytes()),
+        (
+            SETTINGS.into(),
+            settings(has_notes, doc.settings().design.page_color.is_some()).into_bytes(),
+        ),
     ];
     if has_notes {
         parts.push(("word/footnotes.xml".into(), out.footnotes().into_bytes()));
@@ -964,15 +1027,21 @@ pub(crate) fn package(doc: &Document, options: &WriteOptions) -> Result<Vec<u8>,
     Ok(zip.finish().map_err(|e| failed(&e))?.into_inner())
 }
 
-fn settings(footnotes: bool) -> String {
+fn settings(footnotes: bool, background: bool) -> String {
     let notes = if footnotes {
         r#"<w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr>"#
     } else {
         ""
     };
+    // Word shows a page colour only when asked to.
+    let background = if background {
+        "<w:displayBackgroundShape/>"
+    } else {
+        ""
+    };
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:settings xmlns:w="{NS_W}"><w:defaultTabStop w:val="720"/>{notes}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
+<w:settings xmlns:w="{NS_W}">{background}<w:defaultTabStop w:val="720"/>{notes}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
     )
 }
 
@@ -1160,6 +1229,9 @@ fn styles(doc: &Document) -> String {
             }
             if s.italic {
                 x.push_str("<w:i/>");
+            }
+            if let Some(c) = doc.settings().base.heading_color {
+                let _ = write!(x, r#"<w:color w:val="{}"/>"#, rgb(c));
             }
             let half = (s.size_pt * 2.0) as u32;
             let _ = write!(

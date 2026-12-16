@@ -9,9 +9,13 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 use unicode_normalization::UnicodeNormalization;
-use vw_doc::{Align, BlockId, Document, FromTop, Image, NumberPlace, PageSetup, Wrap, sniff_image};
+use vw_doc::{
+    Align, BlockId, BorderLine, Document, FromTop, Image, NumberPlace, PageBorder, PageSetup,
+    Watermark, Wrap, sniff_image,
+};
 
 use crate::commands::{Track, index, param, refuse_agents};
+use crate::format::parse_color;
 use crate::params::target;
 use crate::{Change, CmdError, CommandInfo, Origin, ParamKind, decode_base64};
 
@@ -62,6 +66,24 @@ pub(crate) fn infos() -> Vec<CommandInfo> {
                 param("numbers", Str, false),
                 param("number_align", Str, false),
                 param("number_first_page", Bool, false),
+            ],
+            true,
+        ),
+        info(
+            "design.set",
+            "Thiết kế trang cho cả tài liệu: watermark (chữ; rỗng để bỏ), watermark_layout (diagonal, horizontal), watermark_color, page_color (#RRGGBB hoặc null), border (none, single, double), border_color, border_width (pt), font và size của thân bài, heading_color (#RRGGBB hoặc null) của đề mục.",
+            "Design the pages of the whole document: watermark (text; empty to remove), watermark_layout (diagonal, horizontal), watermark_color, page_color (#RRGGBB or null), border (none, single, double), border_color, border_width (pt), body font and size, heading_color (#RRGGBB or null).",
+            vec![
+                param("watermark", Str, false),
+                param("watermark_layout", Str, false),
+                param("watermark_color", Str, false),
+                param("page_color", OptionalString, false),
+                param("border", Str, false),
+                param("border_color", Str, false),
+                param("border_width", Number, false),
+                param("font", OptionalString, false),
+                param("size", Number, false),
+                param("heading_color", OptionalString, false),
             ],
             true,
         ),
@@ -291,6 +313,7 @@ pub(crate) fn execute(
     let run: fn(&mut Cx<'_>) -> Result<Vec<Change>, CmdError> = match command {
         "page.setup" => page_setup,
         "page.header_footer" => header_footer,
+        "design.set" => design_set,
         "table.insert" => table_insert,
         "table.insert_row" | "table.insert_col" | "table.delete_row" | "table.delete_col"
         | "table.delete" => table_edit,
@@ -472,6 +495,165 @@ fn header_footer(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
     Ok(vec![Change {
         target: DOC.into(),
         property: "header_footer".into(),
+        old: o,
+        new: n,
+    }])
+}
+
+// ---- WRD-F4.4 Thiết kế trang
+
+/// The longest watermark, in characters: a few words that fit across a page.
+const MAX_WATERMARK_CHARS: usize = 60;
+/// The silver Word gives a text watermark.
+const WATERMARK_GRAY: [u8; 3] = [0xC0, 0xC0, 0xC0];
+/// Page border widths Word allows, in points.
+const BORDER_WIDTHS: std::ops::RangeInclusive<f64> = 0.25..=6.0;
+
+fn color_param(p: &Map<String, Value>, name: &str) -> Result<Option<Option<[u8; 3]>>, CmdError> {
+    match p.get(name) {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        Some(v) => {
+            let c = v.as_str().and_then(parse_color).ok_or_else(|| {
+                bad(format!(
+                    "Tham số '{name}' phải là màu dạng #RRGGBB, ví dụ #FFF2CC."
+                ))
+            })?;
+            Ok(Some(Some(c)))
+        }
+    }
+}
+
+fn design_json(s: &vw_doc::Settings) -> Value {
+    let hex = |c: [u8; 3]| format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2]);
+    let d = &s.design;
+    json!({
+        "watermark": d.watermark.as_ref().map(|w| json!({
+            "text": w.text,
+            "layout": if w.diagonal { "diagonal" } else { "horizontal" },
+            "color": hex(w.color),
+        })),
+        "page_color": d.page_color.map(hex),
+        "border": d.border.map(|b| json!({
+            "line": match b.line { BorderLine::Single => "single", BorderLine::Double => "double" },
+            "color": hex(b.color),
+            "width": b.width_pt,
+        })),
+        "font": s.base.font,
+        "size": s.base.size_pt,
+        "heading_color": s.base.heading_color.map(hex),
+    })
+}
+
+fn design_set(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
+    refuse_agents(cx.command, cx.origin)?;
+    let p = cx.p;
+    let old = cx.doc.settings().clone();
+    let mut s = old.clone();
+    let d = &mut s.design;
+
+    let diagonal = match p.get("watermark_layout").and_then(Value::as_str) {
+        None => None,
+        Some("diagonal") => Some(true),
+        Some("horizontal") => Some(false),
+        Some(_) => {
+            return Err(bad(
+                "Tham số 'watermark_layout' phải là diagonal hoặc horizontal.",
+            ));
+        }
+    };
+    let watermark_color = color_param(p, "watermark_color")?.flatten();
+    if let Some(text) = p.get("watermark").and_then(Value::as_str) {
+        let text: String = text.trim().nfc().collect();
+        if text.chars().count() > MAX_WATERMARK_CHARS {
+            return Err(bad(format!(
+                "Chữ watermark dài quá {MAX_WATERMARK_CHARS} ký tự; hãy viết ngắn hơn."
+            )));
+        }
+        d.watermark = (!text.is_empty()).then_some(Watermark {
+            text,
+            diagonal: true,
+            color: WATERMARK_GRAY,
+        });
+    }
+    if let Some(w) = d.watermark.as_mut() {
+        if let Some(diagonal) = diagonal {
+            w.diagonal = diagonal;
+        }
+        if let Some(c) = watermark_color {
+            w.color = c;
+        }
+    }
+    if let Some(c) = color_param(p, "page_color")? {
+        d.page_color = c;
+    }
+
+    let line = match p.get("border").and_then(Value::as_str) {
+        None => None,
+        Some("none") => Some(None),
+        Some("single") => Some(Some(BorderLine::Single)),
+        Some("double") => Some(Some(BorderLine::Double)),
+        Some(_) => {
+            return Err(bad("Tham số 'border' phải là none, single hoặc double."));
+        }
+    };
+    let width = match p.get("border_width").and_then(Value::as_f64) {
+        Some(w) if !BORDER_WIDTHS.contains(&w) => {
+            return Err(bad("Độ dày viền trang phải từ 0,25 đến 6 pt."));
+        }
+        w => w.map(|w| w as f32),
+    };
+    let border_color = color_param(p, "border_color")?.flatten();
+    match line {
+        Some(None) => d.border = None,
+        Some(Some(line)) => {
+            let b = d.border.get_or_insert(PageBorder {
+                line,
+                color: [0, 0, 0],
+                width_pt: 0.5,
+            });
+            b.line = line;
+        }
+        None => {}
+    }
+    if let Some(b) = d.border.as_mut() {
+        if let Some(w) = width {
+            b.width_pt = w;
+        }
+        if let Some(c) = border_color {
+            b.color = c;
+        }
+    }
+
+    match p.get("font") {
+        Some(Value::Null) => s.base.font = None,
+        Some(Value::String(f)) => {
+            let f = f.trim();
+            if f.is_empty() || f.chars().count() > 64 {
+                return Err(bad("Tên phông phải có từ 1 đến 64 ký tự."));
+            }
+            s.base.font = Some(f.to_owned());
+        }
+        _ => {}
+    }
+    if let Some(size) = p.get("size").and_then(Value::as_f64) {
+        if !(6.0..=72.0).contains(&size) {
+            return Err(bad("Cỡ chữ thân bài phải từ 6 đến 72 pt."));
+        }
+        s.base.size_pt = Some(size as f32);
+    }
+    if let Some(c) = color_param(p, "heading_color")? {
+        s.base.heading_color = c;
+    }
+
+    if s == old {
+        return Ok(Vec::new());
+    }
+    let (o, n) = (design_json(&old), design_json(&s));
+    cx.doc.set_settings(s);
+    Ok(vec![Change {
+        target: DOC.into(),
+        property: "design".into(),
         old: o,
         new: n,
     }])

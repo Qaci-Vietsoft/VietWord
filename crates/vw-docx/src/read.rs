@@ -10,8 +10,8 @@ use quick_xml::events::{BytesStart, Event};
 use std::sync::Arc;
 
 use vw_doc::{
-    Align, Base, BlockId, Document, FromTop, Image, ListKind, NumberPlace, ParaProps, Revision,
-    RevisionKind, Run, TextFormat, VertAlign, Wrap, sniff_image,
+    Align, Base, BlockId, BorderLine, Document, FromTop, Image, ListKind, NumberPlace, PageBorder,
+    ParaProps, Revision, RevisionKind, Run, TextFormat, VertAlign, Watermark, Wrap, sniff_image,
 };
 
 use crate::{DocxError, Loaded};
@@ -113,6 +113,41 @@ fn hex(s: &str) -> Option<[u8; 3]> {
     }
     let b = |i: usize| u8::from_str_radix(s.get(i..i + 2)?, 16).ok();
     Some([b(0)?, b(2)?, b(4)?])
+}
+
+/// A VML colour: `#rrggbb`, `#rgb` or one of the sixteen named colours, maybe followed by a
+/// palette index Word adds.
+fn vml_color(s: &str) -> Option<[u8; 3]> {
+    let s = s.split_whitespace().next()?.to_ascii_lowercase();
+    if let Some(h) = s.strip_prefix('#') {
+        return match h.len() {
+            6 => hex(h),
+            3 => {
+                let d = |i: usize| u8::from_str_radix(h.get(i..=i)?, 16).ok().map(|v| v * 17);
+                Some([d(0)?, d(1)?, d(2)?])
+            }
+            _ => None,
+        };
+    }
+    Some(match s.as_str() {
+        "black" => [0, 0, 0],
+        "silver" => [0xC0, 0xC0, 0xC0],
+        "gray" | "grey" => [0x80, 0x80, 0x80],
+        "white" => [0xFF, 0xFF, 0xFF],
+        "maroon" => [0x80, 0, 0],
+        "red" => [0xFF, 0, 0],
+        "purple" => [0x80, 0, 0x80],
+        "fuchsia" => [0xFF, 0, 0xFF],
+        "green" => [0, 0x80, 0],
+        "lime" => [0, 0xFF, 0],
+        "olive" => [0x80, 0x80, 0],
+        "yellow" => [0xFF, 0xFF, 0],
+        "navy" => [0, 0, 0x80],
+        "blue" => [0, 0, 0xFF],
+        "teal" => [0, 0x80, 0x80],
+        "aqua" => [0, 0xFF, 0xFF],
+        _ => return None,
+    })
 }
 
 fn run_property(name: &str, e: &BytesStart<'_>, f: &mut TextFormat) -> Result<(), DocxError> {
@@ -256,6 +291,7 @@ pub(crate) fn annotations(
 pub(crate) struct HeaderInfo {
     pub text: String,
     pub number: Option<Align>,
+    pub watermark: Option<Watermark>,
 }
 
 pub(crate) fn header(xml: &str) -> Result<HeaderInfo, DocxError> {
@@ -265,12 +301,43 @@ pub(crate) fn header(xml: &str) -> Result<HeaderInfo, DocxError> {
     let (mut line, mut jc, mut numbered) = (String::new(), Align::Left, false);
     let (mut in_text, mut in_instr, mut in_result) = (false, false, false);
     let mut instr = String::new();
+    // A VML shape being read: whether it is turned, and its fill.
+    let mut shape: Option<(bool, [u8; 3])> = None;
     loop {
         let event = reader.read_event().map_err(|e| bad(&e))?;
         match &event {
             Event::Start(e) | Event::Empty(e) => match e.name().as_ref() {
                 "w:p" => {
                     (line, jc, numbered) = (String::new(), Align::Left, false);
+                }
+                "v:shape" => {
+                    let style = attr(e, "style")?.unwrap_or_default();
+                    let turned = style.split(';').any(|d| {
+                        d.split_once(':').is_some_and(|(k, v)| {
+                            k.trim() == "rotation"
+                                && v.trim()
+                                    .parse::<f32>()
+                                    .is_ok_and(|r| r.rem_euclid(180.0) != 0.0)
+                        })
+                    });
+                    let fill = attr(e, "fillcolor")?
+                        .as_deref()
+                        .and_then(vml_color)
+                        .unwrap_or([0xC0, 0xC0, 0xC0]);
+                    shape = Some((turned, fill));
+                }
+                // A text watermark is a text path with its words; the shape type's has none.
+                "v:textpath" => {
+                    if let (Some((diagonal, color)), Some(text)) = (shape, attr(e, "string")?)
+                        && !text.trim().is_empty()
+                        && info.watermark.is_none()
+                    {
+                        info.watermark = Some(Watermark {
+                            text: text.trim().to_owned(),
+                            diagonal,
+                            color,
+                        });
+                    }
                 }
                 "w:jc" => jc = align_of(val(e)?.as_deref()),
                 // Word's older page numbers sit in a frame aligned on the margin.
@@ -304,6 +371,7 @@ pub(crate) fn header(xml: &str) -> Result<HeaderInfo, DocxError> {
                 "w:t" => in_text = false,
                 "w:instrText" => in_instr = false,
                 "w:fldSimple" => in_result = false,
+                "v:shape" => shape = None,
                 "w:p" => {
                     if numbered {
                         info.number = Some(jc);
@@ -458,6 +526,8 @@ pub(crate) fn styles(
     // Where the reader is: in the defaults, in the default paragraph style, or in another.
     let (mut in_defaults, mut in_default_style) = (false, false);
     let mut style_id: Option<String> = None;
+    // In the first heading's style, whose colour is the headings' colour.
+    let mut in_heading = false;
     let font_of = |e: &BytesStart<'_>| -> Result<Option<String>, DocxError> {
         if let Some(f) = attr(e, "w:ascii")?.or(attr(e, "w:hAnsi")?) {
             return Ok(Some(f));
@@ -478,14 +548,20 @@ pub(crate) fn styles(
                     let paragraph = attr(e, "w:type")?.as_deref() == Some("paragraph");
                     in_default_style = paragraph && attr(e, "w:default")?.as_deref() == Some("1");
                     style_id = attr(e, "w:styleId")?;
+                    in_heading = paragraph && style_id.as_deref() == Some("Heading1");
                 }
                 "w:name" => {
                     if let (Some(id), Some(name)) = (style_id.as_ref(), val(e)?)
                         && let Some(known) = builtin_id(&name)
-                        && known != *id
                     {
-                        ids.insert(id.clone(), known);
+                        in_heading |= known == "Heading1";
+                        if known != *id {
+                            ids.insert(id.clone(), known);
+                        }
                     }
+                }
+                "w:color" if in_heading => {
+                    base.heading_color = val(e)?.as_deref().and_then(hex);
                 }
                 "w:rFonts" if in_defaults || in_default_style => {
                     if let Some(f) = font_of(e)? {
@@ -503,6 +579,7 @@ pub(crate) fn styles(
                 "w:docDefaults" => in_defaults = false,
                 "w:style" => {
                     in_default_style = false;
+                    in_heading = false;
                     style_id = None;
                 }
                 _ => {}
@@ -605,6 +682,7 @@ struct Sect {
     title_page: bool,
     header: Option<String>,
     footer: Option<String>,
+    border: Option<PageBorder>,
 }
 
 /// Where in the XML the reader is.
@@ -628,6 +706,8 @@ struct At {
     depth: usize,
     sect: Option<Sect>,
     last_sect: Sect,
+    /// The page colour (`w:background`).
+    background: Option<[u8; 3]>,
     /// The change mark being read, by its element name.
     old: Option<(String, Old)>,
     /// Where the open run started, and its format before a tracked change.
@@ -773,6 +853,11 @@ pub(crate) fn document(xml: &str, parts: &Parts) -> Result<Loaded, DocxError> {
     }
     tie_up(&mut doc, &placing, parts);
     apply_section(&mut doc, &at.last_sect, parts);
+    if let Some(c) = at.background {
+        let mut s = doc.settings().clone();
+        s.design.page_color = Some(c);
+        doc.set_settings(s);
+    }
     place_floating(&mut doc, &placing.floating);
     Ok(Loaded {
         doc,
@@ -795,6 +880,10 @@ fn element(
         Some((_, Old::Para(_, p))) => return para_property(name, e, p),
         Some((_, Old::Other)) => return Ok(()),
         None => {}
+    }
+    if name == "w:background" {
+        at.background = attr(e, "w:color")?.as_deref().and_then(hex);
+        return Ok(());
     }
     match name {
         "w:pPrChange" | "w:rPrChange" | "w:sectPrChange" | "w:tblPrChange" | "w:trPrChange"
@@ -1175,6 +1264,23 @@ fn section_property(name: &str, e: &BytesStart<'_>, s: &mut Sect) -> Result<(), 
             }
         }
         "w:titlePg" => s.title_page = on(e)?,
+        // The sides of a page border; VietWord keeps one line for all four, the first one met.
+        "w:top" | "w:left" | "w:bottom" | "w:right" if s.border.is_none() => {
+            let line = match attr(e, "w:val")?.as_deref() {
+                None | Some("none" | "nil") => return Ok(()),
+                Some(v) if v.starts_with("double") => BorderLine::Double,
+                Some(_) => BorderLine::Single,
+            };
+            let eighths = num_attr(e, "w:sz")?.unwrap_or(4).clamp(2, 96);
+            s.border = Some(PageBorder {
+                line,
+                color: attr(e, "w:color")?
+                    .as_deref()
+                    .and_then(hex)
+                    .unwrap_or([0, 0, 0]),
+                width_pt: eighths as f32 / 8.0,
+            });
+        }
         "w:headerReference" | "w:footerReference"
             if attr(e, "w:type")?.as_deref().unwrap_or("default") == "default" =>
         {
@@ -1227,6 +1333,8 @@ fn apply_section(doc: &mut Document, s: &Sect, parts: &Parts) {
     };
     settings.number_first_page = settings.numbers != NumberPlace::None && !s.title_page;
     settings.base = parts.base.clone();
+    settings.design.watermark = header.and_then(|h| h.watermark.clone());
+    settings.design.border = s.border;
     doc.set_settings(settings);
 }
 
