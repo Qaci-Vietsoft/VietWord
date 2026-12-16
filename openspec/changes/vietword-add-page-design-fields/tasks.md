@@ -32,11 +32,11 @@
 
 ## 6. Thiết kế trang: theme, watermark, màu và viền trang, cột, trang bìa (WRD-F4.4)
 
-- [ ] 6.1 Test "Watermark "BẢN NHÁP"", "Hai cột chỉ cho một phần"
+- [ ] 6.1 Test "Watermark "BẢN NHÁP"", "Hai cột chỉ cho một phần" — *một phần, nhánh `feat/mvp-release`: thẻ Thiết kế có chủ đề, bộ màu đề mục, bộ phông, watermark chữ (có sẵn và tự gõ, chéo hoặc ngang), màu trang, viền trang; khứ hồi với Word đã kiểm bằng `tools/interop/check-in-word.ps1`; chưa có bước "xuất PDF vẫn có watermark" vì chưa có xuất PDF; chưa có watermark ảnh, chia cột, trang bìa*
 
 ## 7. Liên kết và bookmark (WRD-F7.5)
 
-- [ ] 7.1 Test "Liên kết tới phụ lục", "Chữ hiển thị khác địa chỉ thật" — *một phần, nhánh `feat/ribbon-tabs`: liên kết http/https/mailto, chữ hiển thị khác địa chỉ, Ctrl+bấm để mở, đọc/ghi `w:hyperlink`; chưa có liên kết tới phụ lục (bookmark trong tài liệu)*
+- [ ] 7.1 Test "Liên kết tới phụ lục", "Chữ hiển thị khác địa chỉ thật" — *một phần, nhánh `feat/ribbon-tabs`: liên kết http/https/mailto, chữ hiển thị khác địa chỉ, Ctrl+bấm để mở, đọc/ghi `w:hyperlink`; nhánh `feat/mvp-release`: rê chuột hiện địa chỉ thật, con trỏ trong liên kết hiện bong bóng Mở/Sửa/Sao chép/Bỏ liên kết, menu chuột phải cũng có; chưa có liên kết tới phụ lục (bookmark trong tài liệu)*
 
 ## 8. Trường ngày giờ kiểu Việt Nam (WRD-F8.4)
 

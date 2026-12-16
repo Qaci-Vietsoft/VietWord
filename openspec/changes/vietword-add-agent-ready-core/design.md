@@ -156,7 +156,7 @@ Kiểm tra chạy trên ảnh chụp tài liệu, ở luồng nền.
 | Crate | License | Dùng cho |
 |---|---|---|
 | `serde`, `serde_json` | MIT OR Apache-2.0 | Kết quả công cụ dạng JSON |
-| `unicode-normalization` | MIT OR Apache-2.0 | `vs-text-vi` |
+| `unicode-normalization` | MIT OR Apache-2.0 | `vs-text-vi`; `vw-engine` (chuẩn hóa NFC văn bản thay thế của ảnh và chữ watermark) |
 | `proptest` (chỉ để test) | MIT OR Apache-2.0 | Test thuộc tính |
 | `quick-xml` | MIT | Đọc XML của .docx (`vw-docx`) |
 | `zip` (chỉ bật nén deflate qua `flate2`/`zlib-rs`) | MIT; `flate2` MIT OR Apache-2.0; `zlib-rs` Zlib | Gói .docx (`vw-docx`) |

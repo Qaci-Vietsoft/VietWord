@@ -36,7 +36,7 @@
 - [x] 4.2 ~~Mở PR upstream cho collation `vi`~~ Bỏ (ADR-0013); collation `vi` nằm trong `vs-text-vi::collate`
 - [ ] 4.3 Test các scenario của WRD-F3.1 (3); so sắp xếp 200 họ tên với đáp án BA lập tay
 - [ ] 4.4 Không tự tải ảnh từ xa (D6); test "Ảnh liên kết từ Internet" (ghi lưu lượng mạng trong test)
-- [ ] 4.5 Test "Ảnh bao chữ vuông", "Nén ảnh trước khi nộp"
+- [ ] 4.5 Test "Ảnh bao chữ vuông", "Nén ảnh trước khi nộp" — *một phần, nhánh `feat/mvp-release`: "Ảnh bao chữ vuông" có test ở engine, docx và cửa sổ (bấm chọn ảnh, 8 tay nắm đổi cỡ, cắt, xoay 90°, lật, văn bản thay thế, 5 kiểu bao chữ, kéo để dời; đọc/ghi `wp:anchor`, `a:srcRect`, `a:xfrm`); bao chữ vuông đang tính theo cả đoạn, chưa theo từng dòng; chưa có "Nén ảnh trước khi nộp"*
 - [ ] 4.6 Thông báo SmartArt chưa sửa được; test các scenario của WRD-F3.3 (3)
 
 ## 5. Bố cục trang (dòng 4)
