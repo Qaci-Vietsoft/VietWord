@@ -193,6 +193,13 @@ const MARGINS: [(&str, [f32; 4]); 4] = [
 
 const CAPTION_LABELS: [&str; 4] = ["Hình", "Bảng", "Biểu đồ", "Sơ đồ"];
 
+/// What tracking changes is for, said where it is turned on.
+const TRACK_TIP: &str = "Theo dõi thay đổi (Ctrl+Shift+E)\n\
+Khi bật, mỗi chỗ thêm, xóa hay đổi định dạng không sửa thẳng vào bài mà được đánh dấu màu \
+kèm tên người sửa: chữ thêm gạch chân, chữ xóa gạch ngang.\n\
+Dùng khi nhờ thầy cô, bạn cùng nhóm sửa bài: người viết xem từng chỗ rồi bấm Chấp nhận hoặc \
+Từ chối. Sửa của trợ lý AI và agent cũng hiện như vậy.";
+
 /// What to do once the save prompt is answered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Then {
@@ -782,7 +789,7 @@ impl VietWordApp {
                 let on = !s.tracking();
                 s.set_tracking(on);
                 let msg = if on {
-                    "Đã bật theo dõi thay đổi: chữ thêm và xóa sẽ được đánh dấu."
+                    "Đã bật theo dõi thay đổi: từ giờ chữ thêm, chữ xóa và định dạng đổi được đánh dấu kèm tên người sửa, chờ duyệt."
                 } else {
                     "Đã tắt theo dõi thay đổi."
                 };
@@ -1828,9 +1835,7 @@ impl VietWordApp {
                     push(
                         acts,
                         big_on(ui, Icon::Track, "Theo dõi", tracking)
-                            .on_hover_text(
-                                "Theo dõi thay đổi: chữ thêm gạch chân, chữ xóa gạch ngang (Ctrl+Shift+E)",
-                            )
+                            .on_hover_text(TRACK_TIP)
                             .clicked(),
                         Action::Tracking,
                     );
