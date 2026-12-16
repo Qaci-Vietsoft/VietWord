@@ -4021,6 +4021,7 @@ name = "vw-docx"
 version = "0.1.0"
 dependencies = [
  "quick-xml 0.42.0",
+ "unicode-normalization",
  "vw-doc",
  "zip",
 ]

@@ -251,6 +251,9 @@ pub struct ParaProps {
     pub toc: Option<BlockId>,
     /// A numbered caption with this label ("Hình", "Bảng"); the number is counted, not stored.
     pub caption: Option<String>,
+    /// How far the first line starts right of the others, in points; negative for a hanging
+    /// first line. None for none.
+    pub first_line_pt: Option<f32>,
 }
 
 /// The kind of an image's bytes.
@@ -496,6 +499,11 @@ impl Cell {
     pub fn paragraphs(&self) -> &[Paragraph] {
         &self.paras
     }
+    /// How many grid columns the cell covers: 1 for a plain cell, 0 for a cell covered by a
+    /// merged cell on its left.
+    pub fn span(&self) -> u16 {
+        1
+    }
 }
 
 /// A table: rows of cells, every row as long as the others.
@@ -589,9 +597,19 @@ pub enum NumberPlace {
     Footer,
 }
 
+/// The font and size of body text, where a paragraph's style and runs do not say otherwise.
+/// None for VietWord's own (Times New Roman 13).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Base {
+    pub font: Option<String>,
+    pub size_pt: Option<f32>,
+}
+
 /// Document-wide settings: the page, header and footer, page numbers.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Settings {
+    /// Body text font and size.
+    pub base: Base,
     pub page: PageSetup,
     pub header: String,
     pub footer: String,

@@ -15,4 +15,5 @@ quick-xml = { workspace = true }
 zip = { workspace = true }
 
 [dev-dependencies]
+unicode-normalization = { workspace = true }
 zip = { workspace = true }
