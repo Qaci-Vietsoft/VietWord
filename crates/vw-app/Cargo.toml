@@ -22,3 +22,5 @@ eframe = { workspace = true }
 rfd = { workspace = true }
 arboard = { workspace = true }
 serde_json = { workspace = true }
+image = { workspace = true }
+chrono = { workspace = true }

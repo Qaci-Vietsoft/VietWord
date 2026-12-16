@@ -352,3 +352,4 @@ fn select_word_and_paragraph() {
     e.select_paragraph(s.doc());
     assert_eq!(e.selected_text(s.doc()), "Trường Đại học Bách khoa");
 }
+mod tabs;

@@ -26,7 +26,7 @@
 
 - [ ] 3.1 Bộ kiểu tiếng Việt qua catalog giao diện, giữ tên chuẩn Word; test các scenario của WRD-F2.1 (3)
 - [ ] 3.2 Nhãn chú thích tiếng Việt mặc định; test các scenario của WRD-F2.3 (3)
-- [ ] 3.3 Kiểm tra vòng lặp cập nhật mục lục (D5, T-WRD-14); test "Mục lục làm tăng số trang", "Bấm vào dòng mục lục"
+- [ ] 3.3 Kiểm tra vòng lặp cập nhật mục lục (D5, T-WRD-14); test "Mục lục làm tăng số trang", "Bấm vào dòng mục lục" — *một phần, nhánh `feat/ribbon-tabs`: lệnh `toc.insert`/`toc.update`, mục lục có số trang và dấu chấm dẫn, ghi trường `TOC`/`PAGEREF`; chưa kiểm tra vòng lặp khi mục lục làm tăng số trang, chưa bấm dòng mục lục để tới*
 - [ ] 3.4 Chạy lại "Thêm chương mới", "Tài liệu chưa có tiêu đề" của WRD-F2.2
 - [ ] 3.5 Kiểm tra đánh số lại sau kéo thả trong ngăn điều hướng; test các scenario của WRD-F2.4 (2)
 
@@ -41,9 +41,9 @@
 
 ## 5. Bố cục trang (dòng 4)
 
-- [ ] 5.1 Kiểm tra lỗi nhập lề; test các scenario của WRD-F4.1 (3)
+- [ ] 5.1 Kiểm tra lỗi nhập lề; test các scenario của WRD-F4.1 (3) — *một phần, nhánh `feat/ribbon-tabs`: `page.setup` báo lỗi lề vượt bề rộng trang kèm lề lớn nhất được; chưa đủ 3 scenario*
 - [ ] 5.2 Test các scenario của WRD-F4.2 (2)
-- [ ] 5.3 Test các scenario của "Đầu trang và chân trang (WRD-F4.3)" (3); kiểm tra "Liên kết với phần trước" không tự bật lại sau khi lưu
+- [ ] 5.3 Test các scenario của "Đầu trang và chân trang (WRD-F4.3)" (3); kiểm tra "Liên kết với phần trước" không tự bật lại sau khi lưu — *một phần, nhánh `feat/ribbon-tabs`: một đầu trang, chân trang và số trang cho cả tài liệu, bỏ số trang đầu theo NĐ 30; chưa có đầu trang theo phần và "Liên kết với phần trước"*
 
 ## 6. Chính tả tiếng Anh, tham chiếu chéo (dòng 5, 7)
 

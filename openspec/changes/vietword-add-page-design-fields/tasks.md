@@ -36,7 +36,7 @@
 
 ## 7. Liên kết và bookmark (WRD-F7.5)
 
-- [ ] 7.1 Test "Liên kết tới phụ lục", "Chữ hiển thị khác địa chỉ thật"
+- [ ] 7.1 Test "Liên kết tới phụ lục", "Chữ hiển thị khác địa chỉ thật" — *một phần, nhánh `feat/ribbon-tabs`: liên kết http/https/mailto, chữ hiển thị khác địa chỉ, Ctrl+bấm để mở, đọc/ghi `w:hyperlink`; chưa có liên kết tới phụ lục (bookmark trong tài liệu)*
 
 ## 8. Trường ngày giờ kiểu Việt Nam (WRD-F8.4)
 

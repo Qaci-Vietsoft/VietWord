@@ -1,0 +1,327 @@
+//! Tables, images, page setup, header and footer, links, tracked changes, comments, footnotes,
+//! table of contents and captions in a .docx (WRD-F2.2, WRD-F2.3, WRD-F3.1, WRD-F3.2, WRD-F4.1–
+//! F4.3, WRD-F6.1, WRD-F6.2, WRD-F7.1, WRD-F7.5): what VietWord writes comes back the same, and
+//! the parts are where Word looks for them.
+
+use std::collections::HashMap;
+use std::io::Read;
+use std::sync::Arc;
+
+use vw_doc::{
+    Align, Block, BlockId, Document, Image, ImageKind, NumberPlace, Revision, RevisionKind,
+};
+use vw_docx::WriteOptions;
+
+use super::{docx_with, id, para};
+
+fn reopen(doc: &Document) -> Document {
+    let bytes = vw_docx::write(doc).expect("writes");
+    vw_docx::read(&bytes).expect("reads").doc
+}
+
+fn part(bytes: &[u8], name: &str) -> Option<String> {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("a zip");
+    let mut f = zip.by_name(name).ok()?;
+    let mut s = String::new();
+    f.read_to_string(&mut s).expect("text");
+    Some(s)
+}
+
+// ---- WRD-F4.1 Khổ giấy và lề; WRD-F4.3 Đầu trang và chân trang
+
+#[test]
+fn page_setup_header_footer_and_page_numbers_survive_save_and_reopen() {
+    let mut doc = Document::with_seed(3);
+    doc.push_paragraph("Báo cáo tổng kết", None);
+    let mut s = doc.settings().clone();
+    (s.page.width_mm, s.page.height_mm) = (297.0, 210.0);
+    (s.page.top_mm, s.page.left_mm) = (15.0, 25.0);
+    s.header = "Trường Đại học FPT".into();
+    s.footer = "Lưu hành nội bộ".into();
+    s.numbers = NumberPlace::Footer;
+    s.number_align = Align::Right;
+    s.number_first_page = false;
+    doc.set_settings(s.clone());
+
+    let bytes = vw_docx::write(&doc).expect("writes");
+    let footer = part(&bytes, "word/footer1.xml").expect("a footer part");
+    assert!(footer.contains("PAGE"), "{footer}");
+    let back = vw_docx::read(&bytes).expect("reads").doc;
+    let got = back.settings();
+    let close = |a: f32, b: f32| (a - b).abs() < 0.2;
+    assert!(close(got.page.width_mm, 297.0) && close(got.page.height_mm, 210.0));
+    assert!(close(got.page.top_mm, 15.0) && close(got.page.left_mm, 25.0));
+    assert_eq!(got.header, s.header);
+    assert_eq!(got.footer, s.footer);
+    assert_eq!(got.numbers, NumberPlace::Footer);
+    assert_eq!(got.number_align, Align::Right);
+    assert!(!got.number_first_page);
+}
+
+// ---- WRD-F3.1 Bảng
+
+#[test]
+fn tables_survive_save_and_reopen_with_cell_ids_and_text() {
+    let mut doc = Document::with_seed(4);
+    let before = doc.push_paragraph("Danh sách nhóm", None);
+    doc.push_paragraph("Hết", None);
+    let t = doc.insert_table_after(before, 2, 3).expect("inserts");
+    let cell = doc.table(t).expect("a table").rows()[1][2].paragraphs()[0].id();
+    doc.insert_text(cell, 0, "Nguyễn Văn An").expect("types");
+
+    let bytes = vw_docx::write(&doc).expect("writes");
+    assert!(part(&bytes, "word/document.xml").is_some_and(|x| x.contains("<w:tbl>")));
+    let back = vw_docx::read(&bytes).expect("reads").doc;
+    let tables: Vec<_> = back
+        .blocks()
+        .iter()
+        .filter_map(|b| match b {
+            Block::Table(t) => Some(t),
+            Block::Para(_) => None,
+        })
+        .collect();
+    assert_eq!(tables.len(), 1);
+    assert_eq!((tables[0].rows().len(), tables[0].cols()), (2, 3));
+    let p = back.paragraph(cell).expect("the cell keeps its id");
+    assert_eq!(p.text(), "Nguyễn Văn An");
+    assert!(back.cell_of(cell).is_some_and(|(_, r, c)| (r, c) == (1, 2)));
+    let body: Vec<&str> = back
+        .blocks()
+        .iter()
+        .filter_map(|b| match b {
+            Block::Para(p) => Some(p.text()),
+            Block::Table(_) => None,
+        })
+        .collect();
+    assert_eq!(body, ["Danh sách nhóm", "Hết"]);
+}
+
+// ---- WRD-F3.2 Hình ảnh
+
+const PNG_40X20: &[u8] = &[
+    0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, b'I', b'H', b'D', b'R', 0, 0, 0,
+    40, 0, 0, 0, 20, 8, 6, 0, 0, 0, 0xDE, 0xAD,
+];
+
+#[test]
+fn images_are_saved_as_media_and_come_back_the_same() {
+    let mut doc = Document::with_seed(5);
+    let pic = doc.push_paragraph("", None);
+    let image = Image {
+        data: Arc::from(PNG_40X20),
+        kind: ImageKind::Png,
+        width_pt: 150.0,
+        height_pt: 75.0,
+    };
+    doc.set_image(pic, Some(image.clone())).expect("sets");
+
+    let bytes = vw_docx::write(&doc).expect("writes");
+    let types = part(&bytes, "[Content_Types].xml").expect("content types");
+    assert!(types.contains(r#"Extension="png""#), "{types}");
+    let back = reopen(&doc);
+    let got = back.paragraph(pic).expect("known").image().expect("has it");
+    assert_eq!(got.kind, ImageKind::Png);
+    assert_eq!(&got.data[..], PNG_40X20);
+    assert_eq!((got.width_pt, got.height_pt), (150.0, 75.0));
+}
+
+// ---- WRD-F7.5 Liên kết; WRD-F6.1 Theo dõi thay đổi; WRD-F6.2 Bình luận; WRD-F7.1 Chú thích
+
+#[test]
+fn links_tracked_changes_comments_and_footnotes_survive_save_and_reopen() {
+    let mut doc = Document::with_seed(6);
+    let text = "Xem trang trường. Kết quả rất tốt.";
+    let p = doc.push_paragraph(text, None);
+    let link = (4, "Xem trang trường".len());
+    doc.format_text(p, link.0, link.1, |f| {
+        f.link = Some("https://fpt.edu.vn".into());
+    })
+    .expect("links");
+    let del = (
+        "Xem trang trường. Kết quả ".len(),
+        "Xem trang trường. Kết quả rất ".len(),
+    );
+    doc.add_revision(
+        p,
+        Revision {
+            kind: RevisionKind::Delete {
+                start: del.0,
+                end: del.1,
+            },
+            author: "Cô Lan".into(),
+            agent_session: None,
+        },
+    )
+    .expect("marks");
+    doc.add_revision(
+        p,
+        Revision {
+            kind: RevisionKind::Insert { start: 0, end: 4 },
+            author: "AI (Claude Desktop)".into(),
+            agent_session: Some(1),
+        },
+    )
+    .expect("marks");
+    doc.add_comment(p, 0, 3, "Cô Lan", "Nêu tên trang")
+        .expect("comments");
+    doc.add_note(p, "Xem trang trường".len(), "fpt.edu.vn, truy cập 2026.")
+        .expect("notes");
+
+    let bytes = vw_docx::write(&doc).expect("writes");
+    for name in ["word/comments.xml", "word/footnotes.xml"] {
+        assert!(part(&bytes, name).is_some(), "{name}");
+    }
+    let back = reopen(&doc);
+    let q = back.paragraph(p).expect("known");
+    assert_eq!(q.text(), text);
+    assert_eq!(
+        q.format_at(link.1).link.as_deref(),
+        Some("https://fpt.edu.vn")
+    );
+    assert_eq!(q.format_at(link.0).link, None);
+    let mut marks: Vec<(RevisionKind, String)> = q
+        .revisions()
+        .iter()
+        .map(|r| (r.kind.clone(), r.author.clone()))
+        .collect();
+    marks.sort_by_key(|(k, _)| k.range().map(|r| r.start));
+    assert_eq!(
+        marks,
+        [
+            (
+                RevisionKind::Insert { start: 0, end: 4 },
+                "AI (Claude Desktop)".to_owned()
+            ),
+            (
+                RevisionKind::Delete {
+                    start: del.0,
+                    end: del.1
+                },
+                "Cô Lan".to_owned()
+            ),
+        ]
+    );
+    let c = &back.comments()[0];
+    assert_eq!(
+        (c.para, c.start, c.end, c.author.as_str(), c.text.as_str()),
+        (p, 0, 3, "Cô Lan", "Nêu tên trang")
+    );
+    let n = &back.notes()[0];
+    assert_eq!(
+        (n.para, n.at, n.text.as_str()),
+        (p, "Xem trang trường".len(), "fpt.edu.vn, truy cập 2026.")
+    );
+}
+
+// ---- WRD-F4.2 Ngắt trang; khoảng cách đoạn
+
+#[test]
+fn page_breaks_and_paragraph_spacing_survive_save_and_reopen() {
+    let mut doc = Document::with_seed(7);
+    doc.push_paragraph("Chương 1", None);
+    let ch2 = doc.push_paragraph("Chương 2", None);
+    let mut props = doc.paragraph(ch2).expect("known").props().clone();
+    props.page_break_before = true;
+    props.space_before = Some(12.0);
+    props.space_after = Some(6.0);
+    doc.set_props(ch2, props.clone()).expect("sets");
+    let back = reopen(&doc);
+    assert_eq!(back.paragraph(ch2).expect("known").props(), &props);
+}
+
+// Word puts a manual page break in a run of its own paragraph (Ctrl+Enter).
+#[test]
+fn a_page_break_from_word_starts_the_next_paragraph_on_a_new_page() {
+    let body = format!(
+        r#"{}<w:p w14:paraId="0000A002"><w:r><w:br w:type="page"/></w:r></w:p>{}"#,
+        para("0000A001", None, &["Chương 1"]),
+        para("0000A003", None, &["Chương 2"]),
+    );
+    let doc = vw_docx::read(&docx_with(&body, &[])).expect("reads").doc;
+    let p = doc.paragraph(id("0000A003")).expect("known");
+    assert!(p.props().page_break_before);
+    assert!(
+        doc.paragraphs().all(|p| !p.text().contains('\n')),
+        "a page break is not a line break"
+    );
+}
+
+// ---- WRD-F2.2 Mục lục; WRD-F2.3 Chú thích hình, bảng
+
+#[test]
+fn a_table_of_contents_and_captions_survive_with_their_targets() {
+    let mut doc = Document::with_seed(8);
+    let title = doc.push_paragraph("Mục lục", Some("TOCHeading"));
+    let entry = doc.push_paragraph("Chương 1. Tổng quan", Some("TOC1"));
+    let heading = doc.push_paragraph("Chương 1. Tổng quan", Some("Heading1"));
+    let cap = doc.push_paragraph("Sơ đồ hệ thống", Some("Caption"));
+    let mut props = doc.paragraph(entry).expect("known").props().clone();
+    props.toc = Some(heading);
+    doc.set_props(entry, props).expect("sets");
+    let mut props = doc.paragraph(cap).expect("known").props().clone();
+    props.caption = Some("Hình".into());
+    doc.set_props(cap, props).expect("sets");
+
+    let pages: HashMap<BlockId, u32> = [(heading, 3)].into();
+    let bytes = vw_docx::write_with(
+        &doc,
+        &WriteOptions {
+            heading_pages: pages,
+        },
+    )
+    .expect("writes");
+    let xml = part(&bytes, "word/document.xml").expect("document");
+    assert!(xml.contains("PAGEREF"), "the entry points at the heading");
+    assert!(
+        xml.contains("SEQ"),
+        "the caption number is a field Word updates"
+    );
+
+    let back = vw_docx::read(&bytes).expect("reads").doc;
+    assert_eq!(back.paragraph(title).expect("known").text(), "Mục lục");
+    let e = back.paragraph(entry).expect("known");
+    assert_eq!(
+        e.text(),
+        "Chương 1. Tổng quan",
+        "the page number is not text"
+    );
+    assert_eq!(e.props().toc, Some(heading));
+    let c = back.paragraph(cap).expect("known");
+    assert_eq!(
+        c.text(),
+        "Sơ đồ hệ thống",
+        "the label and number are not text"
+    );
+    assert_eq!(c.props().caption.as_deref(), Some("Hình"));
+}
+
+// Reading what Word writes, built by hand: a link through the part's relationships and a
+// deletion by a reviewer.
+#[test]
+fn a_link_and_a_deletion_written_by_word_are_read() {
+    let body = r#"<w:p w14:paraId="0000B001"><w:hyperlink r:id="rId9"><w:r><w:t>trang trường</w:t></w:r></w:hyperlink><w:del w:id="1" w:author="Thầy Minh"><w:r><w:delText> cũ</w:delText></w:r></w:del></w:p>"#;
+    let body = body.replace(
+        "<w:p ",
+        r#"<w:p xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" "#,
+    );
+    let rels = r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://fpt.edu.vn" TargetMode="External"/></Relationships>"#;
+    let doc = vw_docx::read(&docx_with(&body, &[("word/_rels/document.xml.rels", rels)]))
+        .expect("reads")
+        .doc;
+    let p = doc.paragraph(id("0000B001")).expect("known");
+    assert_eq!(p.text(), "trang trường cũ");
+    assert_eq!(p.format_at(3).link.as_deref(), Some("https://fpt.edu.vn"));
+    assert_eq!(
+        p.revisions()
+            .iter()
+            .map(|r| (r.kind.clone(), r.author.as_str()))
+            .collect::<Vec<_>>(),
+        [(
+            RevisionKind::Delete {
+                start: "trang trường".len(),
+                end: "trang trường cũ".len()
+            },
+            "Thầy Minh"
+        )]
+    );
+}

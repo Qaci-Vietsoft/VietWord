@@ -163,6 +163,9 @@ Kiểm tra chạy trên ảnh chụp tài liệu, ở luồng nền.
 | `eframe`/`egui` 0.38 (glow, không bật wgpu) | MIT OR Apache-2.0 | Cửa sổ và vẽ giao diện (`vw-app`); phông mặc định của egui: Ubuntu Font Licence, OFL |
 | `rfd` | MIT | Hộp thoại mở/lưu tệp của hệ điều hành |
 | `arboard` | MIT OR Apache-2.0 | Đọc bộ nhớ tạm cho nút "Dán" |
+| `image` 0.25 (chỉ bật PNG, JPEG) | MIT OR Apache-2.0; kéo theo `png`, `fdeflate` MIT OR Apache-2.0; `zune-jpeg`, `zune-core` MIT OR Apache-2.0 OR Zlib | Giải mã ảnh chèn vào tài liệu để vẽ lên trang (`vw-app`) |
+| `chrono` 0.4 (chỉ bật `clock`, `std`) | MIT OR Apache-2.0 | Ngày giờ máy cho nút "Ngày giờ" ở thẻ Chèn (`vw-app`) |
+| `webbrowser` (qua tính năng `links` của `eframe`) | MIT OR Apache-2.0 | Mở liên kết trong trình duyệt khi Ctrl+bấm (`vw-app`) |
 | Phông Be Vietnam Pro (tài sản, không phải crate) | SIL OFL 1.1 | Phông giao diện theo design system VietSoft; cần Tech Lead duyệt vì OFL ngoài danh sách ở AGENTS.md |
 
 Khoảng cách Levenshtein tự viết (khoảng 20 dòng) thay vì thêm crate.
