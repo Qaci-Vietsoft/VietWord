@@ -33,7 +33,7 @@ Tầng dưới không phụ thuộc tầng trên. Crate `vw-*` là của VietWor
 | L2 | `vw-layout` | Ngắt dòng, ngắt trang, số trang, vị trí từng dòng chữ; phông của trang; định dạng hiệu lực theo kiểu | Có: cửa sổ vẽ theo nó, agent không mở cửa sổ vẫn có số trang; số trang có thể lệch so với Word |
 | L3 | `vw-engine` | `Session`, lệnh có schema tham số, lô nguyên tử, chạy thử, hoàn tác, nhật ký agent | Có |
 | L4 | `vw-agent` | Dàn ý, đọc có giới hạn và con trỏ, tìm, lọc chữ ẩn, kiểm tra tài liệu, hướng dẫn cho agent, câu lệnh của trợ lý (viết lại, tóm tắt, dàn ý) | Có |
-| L5 | `vw-mcp`, `vw-cli` | Cổng MCP cho agent bên ngoài, tệp chạy `vietsoft-mcp`; dòng lệnh | `vw-mcp` có; `vw-cli` chưa |
+| L5 | `vw-mcp`, `vw-cli` | Cổng MCP cho agent bên ngoài, tệp chạy `vietsoft-mcp`; dòng lệnh `vietword-cli` (`commands`, `outline`, `check`, `apply` một lô JSON lên .docx, không ghi đè tệp gốc) | Có |
 | L6 | `vw-app` | Cửa sổ eframe/egui theo design system VietSoft: 8 thẻ ribbon, trang theo khổ giấy, tìm/thay, ngăn điều hướng và bình luận, bảng trợ lý AI, bảng hoạt động của agent | Có: Tệp, Trang chủ, Chèn, Bố cục, Tham chiếu, Xem lại, Xem, AI; chưa in, xuất PDF |
 | Chung | `vs-ai-client` | Một cửa tới mô hình AI: nhà cung cấp, kho khóa, chính sách tổ chức, đồng ý, che dữ liệu cá nhân, trần chi phí, nhật ký | Có |
 | Chung | `vs-task-pack` | Đọc, kiểm tra và cài gói tác vụ mẫu | Có |

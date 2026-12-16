@@ -57,7 +57,7 @@
 - [x] 7.3 "Hoàn tác/Chấp nhận mọi thay đổi của phiên agent" — *nhánh `feat/ai-plugin`*
 - [x] 7.4 Test các scenario của WRD-F14.8 (2) — *nhánh `feat/ai-plugin`*
 - [x] 7.5 `vw-mcp`: máy chủ MCP qua stdio, gốc đọc/ghi bắt buộc, đăng ký các công cụ ở design D3; test hợp đồng JSON cho từng công cụ — *nhánh `feat/ai-plugin`: kèm cổng HTTP trên máy này cho app đang mở*
-- [ ] 7.6 `vw-cli`: tệp chạy `vietword-cli` với `commands`, `outline`, `check`, `apply` (lô JSON, `--dry-run`, `--out`); test các scenario của WRD-F14.9 (3). Requirement mới, cần BA duyệt
+- [x] 7.6 `vw-cli`: tệp chạy `vietword-cli` với `commands`, `outline`, `check`, `apply` (lô JSON, `--dry-run`, `--out`); test các scenario của WRD-F14.9 (3). Requirement mới, cần BA duyệt — *nhánh `feat/vw-cli`*
 
 ## 8. Đo, hiệu năng, tài liệu
 

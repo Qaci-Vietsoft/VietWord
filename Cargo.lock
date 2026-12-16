@@ -4015,8 +4015,11 @@ name = "vw-cli"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "vw-agent",
  "vw-doc",
  "vw-docx",
+ "vw-engine",
+ "vw-layout",
 ]
 
 [[package]]
