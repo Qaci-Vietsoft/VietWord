@@ -67,6 +67,8 @@ pub(super) enum Act {
     Send,
     Stop,
     Accept(Place),
+    /// Puts the answer in place of the one put in before.
+    AcceptOver,
     Discard,
     Activity,
     NewChat,
@@ -95,12 +97,17 @@ pub(super) struct Panes {
     show_card: bool,
     /// Earlier requests of this conversation and what came of them, oldest first.
     history: Vec<Turn>,
+    /// The paragraphs the last answer put in became, for the next one to take their place.
+    placed: Vec<BlockId>,
 }
 
 /// One earlier exchange with the assistant, as the conversation shows it.
 pub(super) struct Turn {
     you: String,
+    /// The start of the answer, to show.
     ai: String,
+    /// The whole answer, to send with the next request.
+    answer: String,
     note: String,
 }
 
@@ -330,6 +337,7 @@ impl VietWordApp {
             _ => self.editor.sel.head.para,
         };
         self.remember(None);
+        self.share_history();
         let doc = self.session.doc();
         self.panes.next_hidden = 0;
         self.panes.show_card = true;
@@ -426,8 +434,29 @@ impl VietWordApp {
                 }
             }
             Act::Again => {
+                let placed = self.assistant.card().map(|c| c.stage == Stage::Placed);
+                if placed == Some(true) {
+                    // The answer that went in stays in the conversation, for the next to differ.
+                    self.remember(None);
+                    self.share_history();
+                }
                 if let Some(ask) = self.assistant.card().map(|c| c.ask.clone()) {
                     self.assistant.ask(self.session.doc(), ask);
+                }
+            }
+            Act::AcceptOver => {
+                let before: Vec<BlockId> =
+                    self.session.doc().paragraphs().map(|p| p.id()).collect();
+                let kept = self.panes.placed.clone();
+                let done = self.assistant.accept_over(&mut self.session, &kept);
+                if done.is_ok() {
+                    self.placed(&before, &kept);
+                }
+                self.editor.fix(self.session.doc());
+                self.page.reveal_caret();
+                match done {
+                    Ok(()) => self.say(ctx, "Đã thay bản trước.", false),
+                    Err(why) => self.say(ctx, why, true),
                 }
             }
             Act::Send => self.assistant.send(),
@@ -440,6 +469,8 @@ impl VietWordApp {
                 // An answer still coming is stopped, as when its card is closed.
                 self.assistant.discard();
                 self.panes.history.clear();
+                self.panes.placed.clear();
+                self.assistant.set_earlier(Vec::new());
                 self.panes.request.clear();
                 self.panes.task = None;
                 self.panes.focus_request = true;
@@ -456,8 +487,26 @@ impl VietWordApp {
                     let p = self.session.doc().paragraph(sel.last).ok()?;
                     Some(p.text().len().saturating_sub(sel.end))
                 });
+                // An empty paragraph the answer starts in becomes part of it.
+                let filled: Vec<BlockId> = match (place, self.assistant.card()) {
+                    (Place::Insert, Some(c)) => (self.session.doc().paragraph(c.ask.after))
+                        .ok()
+                        .filter(|p| p.text().is_empty())
+                        .map(|p| vec![p.id()])
+                        .unwrap_or_default(),
+                    _ => Vec::new(),
+                };
                 let done = self.assistant.accept(&mut self.session, place);
                 if done.is_ok() {
+                    self.panes.placed = if place == Place::Insert {
+                        let doc = self.session.doc();
+                        doc.paragraphs()
+                            .map(|p| p.id())
+                            .filter(|id| !before.contains(id) || filled.contains(id))
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
                     // As after typing: the caret ends up after what was put in, nothing selected.
                     let doc = self.session.doc();
                     let added = doc
@@ -558,7 +607,56 @@ impl VietWordApp {
             (None, _) => String::new(),
         };
         let ai: String = card.text.chars().take(1200).collect();
-        self.panes.history.push(Turn { you, ai, note });
+        let answer = card.text.clone();
+        self.panes.history.push(Turn {
+            you,
+            ai,
+            answer,
+            note,
+        });
+    }
+
+    /// Tells the assistant what was said so far in this conversation.
+    fn share_history(&mut self) {
+        let turns = (self.panes.history.iter())
+            .filter(|t| !t.answer.trim().is_empty())
+            .map(|t| (t.you.clone(), t.answer.clone()))
+            .collect();
+        self.assistant.set_earlier(turns);
+    }
+
+    /// The answer put in before is still in the document, all of it.
+    fn placed_is_there(&self) -> bool {
+        let doc = self.session.doc();
+        !self.panes.placed.is_empty()
+            && self
+                .panes
+                .placed
+                .iter()
+                .all(|id| doc.paragraph(*id).is_ok())
+    }
+
+    /// After an answer went in: remembers the paragraphs it became (`kept`, and any new one)
+    /// and leaves the caret after them, as after typing.
+    fn placed(&mut self, before: &[BlockId], kept: &[BlockId]) {
+        let doc = self.session.doc();
+        self.panes.placed = doc
+            .paragraphs()
+            .map(|p| p.id())
+            .filter(|id| !before.contains(id) || kept.contains(id))
+            .collect();
+        let last = self
+            .panes
+            .placed
+            .last()
+            .and_then(|id| doc.paragraph(*id).ok());
+        if let Some(p) = last {
+            let caret = Pos {
+                para: p.id(),
+                offset: p.text().len(),
+            };
+            self.editor.move_to(doc, caret, false);
+        }
     }
 
     /// The panes on the right take turns: there is room for one.
@@ -723,13 +821,14 @@ impl VietWordApp {
         if provider.kind == Kind::ChatGpt {
             ui.hyperlink_to("Quản lý hạn mức", vs_ai_client::CHATGPT_USAGE);
         }
+        let over = self.placed_is_there();
         // What to do with the proposal and the request box stay in sight at the bottom.
         egui::Panel::bottom("assistant-foot")
             .resizable(false)
             .frame(egui::Frame::new().inner_margin(Margin::symmetric(0, 8)))
             .show(ui, |ui| {
                 if let Some(card) = self.assistant.card() {
-                    card_foot(ui, card, &mut out);
+                    card_foot(ui, card, over, &mut out);
                     ui.separator();
                 }
                 self.composer(ui, &mut out);
@@ -1350,7 +1449,8 @@ fn failed_view(ui: &mut Ui, card: &Card, why: &str, out: &mut Vec<Act>) {
 }
 
 /// What can be done with a request, however far it is.
-fn card_foot(ui: &mut Ui, card: &Card, out: &mut Vec<Act>) {
+/// `over`: an answer put in before is still in the document, for this one to take its place.
+fn card_foot(ui: &mut Ui, card: &Card, over: bool, out: &mut Vec<Act>) {
     let stop = match card.stage {
         Stage::Ready => {
             ui.horizontal(|ui| {
@@ -1393,11 +1493,16 @@ fn card_foot(ui: &mut Ui, card: &Card, out: &mut Vec<Act>) {
         }
         Stage::Done(stop) => stop,
         Stage::Placed => {
-            ui.label(
-                RichText::new("Đã đưa vào tài liệu.")
-                    .size(12.5)
-                    .color(theme::SAVED_FG),
-            );
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Đã đưa vào tài liệu.")
+                        .size(12.5)
+                        .color(theme::SAVED_FG),
+                );
+                if ui.button("Thử lại").clicked() {
+                    out.push(Act::Again);
+                }
+            });
             return;
         }
     };
@@ -1423,13 +1528,23 @@ fn card_foot(ui: &mut Ui, card: &Card, out: &mut Vec<Act>) {
             } else {
                 "Chèn sau đoạn có con trỏ lúc gửi"
             };
-            ui.scope(|ui| {
-                if primary_if(ui, "Chèn vào tài liệu", usable) {
+            if over {
+                if primary_if(ui, "Thay bản đã chèn", usable) {
+                    out.push(Act::AcceptOver);
+                }
+                let more = ui.add_enabled(usable, egui::Button::new("Chèn thêm"));
+                if more.on_hover_text(insert).clicked() {
                     out.push(Act::Accept(Place::Insert));
                 }
-            })
-            .response
-            .on_hover_text(insert);
+            } else {
+                ui.scope(|ui| {
+                    if primary_if(ui, "Chèn vào tài liệu", usable) {
+                        out.push(Act::Accept(Place::Insert));
+                    }
+                })
+                .response
+                .on_hover_text(insert);
+            }
             let over = card.ask.task == Task::Ask && matches!(card.ask.scope, Scope::Selection(_));
             if over
                 && ui

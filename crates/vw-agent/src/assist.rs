@@ -502,13 +502,59 @@ fn insert_paras(
     Ok(calls)
 }
 
-/// Inserts an answer (a summary, a reply) after a paragraph; `- ` lines become a list.
-pub fn insert_calls(
+/// Puts new paragraphs in place of the ones an earlier answer became: the first keeps its
+/// place and takes the first new one, the others go, the rest follow the first.
+fn over_paras(
     doc: &Document,
-    after: BlockId,
-    answer: &str,
+    placed: &[BlockId],
+    mut paras: Vec<NewPara>,
 ) -> Result<Vec<Call>, AssistError> {
-    let paras = lines(answer)?
+    let Some((&first, others)) = placed.split_first() else {
+        return Err(AssistError::Moved);
+    };
+    let p = doc.paragraph(first).map_err(|_| AssistError::Moved)?;
+    if others.iter().any(|id| doc.paragraph(*id).is_err()) {
+        return Err(AssistError::Moved);
+    }
+    if paras.is_empty() {
+        return Err(AssistError::EmptyAnswer);
+    }
+    let head = paras.remove(0);
+    let target = format!("p:{first}");
+    let mut calls: Vec<Call> = others
+        .iter()
+        .map(|id| call("para.delete", json!({"target": format!("p:{id}")})))
+        .collect();
+    if !p.text().is_empty() {
+        calls.push(call(
+            "text.delete",
+            json!({"target": target, "start": 0, "end": p.text().len()}),
+        ));
+    }
+    calls.push(call(
+        "para.set_style",
+        json!({"target": target, "style": head.style}),
+    ));
+    calls.push(call(
+        "para.set_props",
+        json!({"target": target, "list": head.list}),
+    ));
+    calls.push(call(
+        "text.insert",
+        json!({"target": target, "text": head.text}),
+    ));
+    for n in paras.into_iter().rev() {
+        calls.push(call(
+            "para.insert",
+            json!({"target": target, "text": n.text, "style": n.style, "list": n.list}),
+        ));
+    }
+    Ok(calls)
+}
+
+/// An answer as paragraphs: `- ` lines become a list, `#` marks go.
+fn answer_paras(answer: &str) -> Result<Vec<NewPara>, AssistError> {
+    Ok(lines(answer)?
         .into_iter()
         .map(|l| {
             let bullet = ["- ", "* ", "• "].iter().find_map(|b| l.strip_prefix(b));
@@ -522,8 +568,40 @@ pub fn insert_calls(
             }
         })
         .filter(|p| !p.text.is_empty())
-        .collect();
-    insert_paras(doc, after, paras)
+        .collect())
+}
+
+/// Inserts an answer (a summary, a reply) after a paragraph; `- ` lines become a list.
+pub fn insert_calls(
+    doc: &Document,
+    after: BlockId,
+    answer: &str,
+) -> Result<Vec<Call>, AssistError> {
+    insert_paras(doc, after, answer_paras(answer)?)
+}
+
+/// Puts an answer in place of an earlier one, the paragraphs `placed` (WRD-F12.2).
+pub fn answer_over_calls(
+    doc: &Document,
+    placed: &[BlockId],
+    answer: &str,
+) -> Result<Vec<Call>, AssistError> {
+    over_paras(doc, placed, answer_paras(answer)?)
+}
+
+/// An outline as paragraphs with the styles Heading 1–3.
+fn outline_paras(items: &[OutlineItem]) -> Result<Vec<NewPara>, AssistError> {
+    if items.is_empty() {
+        return Err(AssistError::NoOutline);
+    }
+    Ok(items
+        .iter()
+        .map(|i| NewPara {
+            text: i.text.clone(),
+            style: Some(format!("Heading{}", i.level.clamp(1, 3))),
+            list: None,
+        })
+        .collect())
 }
 
 /// Inserts an outline after a paragraph, with the styles Heading 1–3.
@@ -532,18 +610,16 @@ pub fn outline_calls(
     after: BlockId,
     items: &[OutlineItem],
 ) -> Result<Vec<Call>, AssistError> {
-    if items.is_empty() {
-        return Err(AssistError::NoOutline);
-    }
-    let paras = items
-        .iter()
-        .map(|i| NewPara {
-            text: i.text.clone(),
-            style: Some(format!("Heading{}", i.level.clamp(1, 3))),
-            list: None,
-        })
-        .collect();
-    insert_paras(doc, after, paras)
+    insert_paras(doc, after, outline_paras(items)?)
+}
+
+/// Puts an outline in place of an earlier answer, the paragraphs `placed`.
+pub fn outline_over_calls(
+    doc: &Document,
+    placed: &[BlockId],
+    items: &[OutlineItem],
+) -> Result<Vec<Call>, AssistError> {
+    over_paras(doc, placed, outline_paras(items)?)
 }
 
 /// Reads an outline from `#` headings, or from numbering ("Chương 1", "1.1.") when there are

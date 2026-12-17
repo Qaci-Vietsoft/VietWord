@@ -92,6 +92,8 @@ Bấm **Bảng trợ lý** để mở bảng bên phải.
 
 Câu trả lời hiện trong bảng trước. Tài liệu chỉ đổi khi bạn bấm **Chấp nhận** hoặc **Chèn vào tài liệu**, và Ctrl+Z đưa về như cũ. Dàn ý được chèn bằng kiểu Đề mục 1–3 nên mục lục nhận được ngay.
 
+Trợ lý nhớ các lượt trước trong cuộc trò chuyện, nên bạn gõ tiếp được "làm lại, trang trọng hơn" hay "ngắn hơn". Nếu bản trước đã chèn vào tài liệu, bản mới có nút **Thay bản đã chèn** để thay đúng chỗ đó (Ctrl+Z đưa bản cũ về), hoặc **Chèn thêm** để giữ cả hai. Bấm **Cuộc trò chuyện mới** để bắt đầu lại từ đầu.
+
 AI có thể bịa số liệu và trích dẫn. Hãy kiểm tra lại trước khi nộp.
 
 ### Nhãn "do AI tạo"
