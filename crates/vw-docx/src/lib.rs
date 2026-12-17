@@ -35,6 +35,9 @@ pub struct Loaded {
     pub doc: Document,
     /// Paragraphs whose id in the file was taken or out of range, by their new id.
     pub remapped: Vec<BlockId>,
+    /// The list a mail merge document takes its rows from (`w:mailMerge` in the settings), as
+    /// the file names it. Never opened here: the app asks first (WRD-SEC-08).
+    pub merge_source: Option<String>,
 }
 
 /// Why a file could not be read or written.

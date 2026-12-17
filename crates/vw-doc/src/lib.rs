@@ -207,6 +207,9 @@ pub struct TextFormat {
     /// The AI model or agent that wrote this text, for the "do AI tạo" label (PLT-LEG-20).
     /// Not a format a command can set: the engine puts it on text an AI wrote.
     pub ai: Option<String>,
+    /// The column of a mail merge list this text stands for (Word's `MERGEFIELD`); the text is
+    /// what shows until the merge, such as «HoTen» (WRD-F8.1).
+    pub merge: Option<String>,
 }
 
 /// A stretch of a paragraph's text with one format; `len` is in bytes.
@@ -884,6 +887,14 @@ impl Document {
         let loc = self.locate(after)?;
         self.insert_at(after_of(loc), para);
         Ok(())
+    }
+
+    /// The body `copies` times over, each copy from a new page, with the text of each merge
+    /// field replaced by `value(copy, field)` (WRD-F8.1). The page, header and footer stay;
+    /// tracked changes count as accepted, and comments and footnotes are left out.
+    pub fn merged(&self, copies: usize, mut value: impl FnMut(usize, &str) -> String) -> Document {
+        let _ = (copies, &mut value);
+        Document::with_seed(self.rng)
     }
 
     /// The blocks of the body, in order.

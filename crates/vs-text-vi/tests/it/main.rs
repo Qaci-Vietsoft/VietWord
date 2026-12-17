@@ -5,6 +5,8 @@ use proptest::prelude::*;
 use vs_text_vi::fold::fold_with;
 use vs_text_vi::{Marks, collate, find, fold, letters, sort_key};
 
+mod numwords;
+
 const NFD_NGUYEN: &str = "Nguye\u{0302}\u{0303}n"; // "Nguyễn" decomposed
 
 // "Tìm không dấu" (WRD-F1.4) and "Tìm không dấu" for agents (WRD-F14.3).

@@ -4060,6 +4060,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vw-mailmerge"
+version = "0.1.0"
+dependencies = [
+ "quick-xml 0.42.0",
+ "unicode-normalization",
+ "vs-text-vi",
+ "vw-doc",
+ "zip",
+]
+
+[[package]]
 name = "vw-mcp"
 version = "0.1.0"
 dependencies = [

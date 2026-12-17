@@ -862,6 +862,7 @@ pub(crate) fn document(xml: &str, parts: &Parts) -> Result<Loaded, DocxError> {
     Ok(Loaded {
         doc,
         remapped: placing.remapped,
+        merge_source: None,
     })
 }
 

@@ -350,6 +350,7 @@ fn the_written_package_has_styles_and_numbering_word_needs() {
     assert!(types.contains("/word/styles.xml") && types.contains("/word/numbering.xml"));
 }
 mod interop;
+mod mailmerge;
 mod objects;
 mod review;
 
