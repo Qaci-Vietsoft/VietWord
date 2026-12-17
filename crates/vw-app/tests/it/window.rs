@@ -26,8 +26,8 @@ const PLAIN: &str = "Mình thấy cái app này chạy cũng ok, dữ liệu th�
 const ACADEMIC: &str = "Ứng dụng vận hành ổn định, tuy nhiên dữ liệu thu thập còn hạn chế.";
 
 /// One person's computer: the settings folder, the key store, the organization's policy.
-struct Desk {
-    dir: PathBuf,
+pub(crate) struct Desk {
+    pub(crate) dir: PathBuf,
     keys: Shared,
     policy: Policy,
     /// The gateway for connecting in one step, at this address.
@@ -35,7 +35,7 @@ struct Desk {
 }
 
 impl Desk {
-    fn new() -> Desk {
+    pub(crate) fn new() -> Desk {
         Desk {
             dir: temp_dir(),
             keys: Shared::default(),
@@ -61,7 +61,7 @@ impl Desk {
         desk
     }
 
-    fn file(&self, texts: &[&str]) -> PathBuf {
+    pub(crate) fn file(&self, texts: &[&str]) -> PathBuf {
         let mut doc = Document::with_seed(11);
         for t in texts {
             doc.push_paragraph(t, None);
@@ -69,13 +69,13 @@ impl Desk {
         self.save(&doc)
     }
 
-    fn save(&self, doc: &Document) -> PathBuf {
+    pub(crate) fn save(&self, doc: &Document) -> PathBuf {
         let path = self.dir.join("Báo cáo.docx");
         std::fs::write(&path, vw_docx::write(doc).expect("a docx")).expect("written");
         path
     }
 
-    fn open<'a>(&self, file: Option<&Path>) -> Window<'a> {
+    pub(crate) fn open<'a>(&self, file: Option<&Path>) -> Window<'a> {
         let keys = self.keys.clone();
         let setup = Setup {
             dir: self.dir.clone(),
@@ -96,19 +96,19 @@ impl Desk {
     }
 }
 
-struct Window<'a>(Harness<'a, VietWordApp>);
+pub(crate) struct Window<'a>(pub(crate) Harness<'a, VietWordApp>);
 
 impl Window<'_> {
-    fn app(&self) -> &VietWordApp {
+    pub(crate) fn app(&self) -> &VietWordApp {
         self.0.state()
     }
 
-    fn texts(&self) -> Vec<String> {
+    pub(crate) fn texts(&self) -> Vec<String> {
         let doc = self.app().session().doc();
         doc.paragraphs().map(|p| p.text().to_owned()).collect()
     }
 
-    fn click(&mut self, label: &str) {
+    pub(crate) fn click(&mut self, label: &str) {
         self.wait(label, |w| w.has(label));
         let mut nodes: Vec<_> = self.0.get_all_by_label(label).collect();
         // A menu or a dialog comes after what it covers.
@@ -117,17 +117,17 @@ impl Window<'_> {
     }
 
     /// A control with this name is there.
-    fn has(&self, label: &str) -> bool {
+    pub(crate) fn has(&self, label: &str) -> bool {
         self.0.query_all_by_label(label).next().is_some()
     }
 
     /// Some text on screen contains this.
-    fn shows(&self, text: &str) -> bool {
+    pub(crate) fn shows(&self, text: &str) -> bool {
         self.everything().contains(text)
     }
 
     /// All text on screen, as a screen reader gets it.
-    fn everything(&self) -> String {
+    pub(crate) fn everything(&self) -> String {
         let mut out = String::new();
         for n in self.0.root().children_recursive() {
             let n = n.accesskit_node();
@@ -139,13 +139,13 @@ impl Window<'_> {
         out
     }
 
-    fn disabled(&self, label: &str) -> bool {
+    pub(crate) fn disabled(&self, label: &str) -> bool {
         let mut nodes = self.0.query_all_by_label(label);
         let node = nodes.next().expect("there");
         node.accesskit_node().is_disabled()
     }
 
-    fn wait(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+    pub(crate) fn wait(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
         let until = Instant::now() + Duration::from_secs(20);
         while !done(self) {
             assert!(
@@ -174,7 +174,7 @@ impl Window<'_> {
     }
 
     /// Every piece of text painted in the last frame, in order.
-    fn painted(&self) -> Vec<String> {
+    pub(crate) fn painted(&self) -> Vec<String> {
         fn texts(shape: &egui::Shape, out: &mut Vec<String>) {
             match shape {
                 egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),

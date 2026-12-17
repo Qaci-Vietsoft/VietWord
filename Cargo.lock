@@ -4009,7 +4009,9 @@ dependencies = [
  "vw-docx",
  "vw-engine",
  "vw-layout",
+ "vw-mailmerge",
  "vw-mcp",
+ "zip",
 ]
 
 [[package]]
