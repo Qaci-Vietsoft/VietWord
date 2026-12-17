@@ -34,6 +34,8 @@ pub(crate) struct Desk {
     gateway: Option<String>,
     /// Claude Code at this place, instead of looking for it.
     claude_code: Option<PathBuf>,
+    /// OpenAI's sign-in and API for the ChatGPT plan, at this address.
+    chatgpt: Option<String>,
 }
 
 impl Desk {
@@ -44,6 +46,7 @@ impl Desk {
             policy: Policy::default(),
             gateway: None,
             claude_code: None,
+            chatgpt: None,
         }
     }
 
@@ -90,6 +93,11 @@ impl Desk {
             }),
             claude_code: (self.claude_code.as_deref())
                 .map(|path| Provider::program(Kind::ClaudeCode, path)),
+            chatgpt: self.chatgpt.as_ref().map(|url| {
+                let api = format!("{url}/v1");
+                let provider = Provider::at(Kind::ChatGpt, &api).expect("an address");
+                (provider, url.clone())
+            }),
         };
         let file = file.map(Path::to_owned);
         let mut window = Harness::builder()
@@ -1421,4 +1429,109 @@ fn without_claude_code_the_way_to_install_it_is_shown() {
     w.wait("the reason", |w| w.shows("Chưa tìm thấy Claude Code"));
     assert!(w.has("Hướng dẫn cài Claude Code") && w.has("Kiểm tra lại"));
     assert!(!w.has("Đăng nhập"));
+}
+
+/// OpenAI's sign-in and API for the ChatGPT plan, on this computer: issues a session for any
+/// code, lists one model, answers with one sentence.
+fn openai_stand_in() -> String {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+    let url = format!("http://{}", listener.local_addr().expect("an address"));
+    thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut first = String::new();
+            if reader.read_line(&mut first).is_err() {
+                continue;
+            }
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_err() {
+                    break;
+                }
+                let Some((name, value)) = line.trim().split_once(':') else {
+                    break;
+                };
+                if name.eq_ignore_ascii_case("content-length") {
+                    length = value.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut body = vec![0; length];
+            let _ = reader.read_exact(&mut body);
+            let (kind, text) = if first.contains("/oauth/token") {
+                ("application/json", json!({
+                    "access_token": "ma-truy-cap", "refresh_token": "ma-gia-han",
+                    "expires_in": 3600, "token_type": "Bearer",
+                    "scope": "chatgpt.tokens.use.direct email offline_access openid profile resource.invoke",
+                }).to_string())
+            } else if first.contains("/models") {
+                (
+                    "application/json",
+                    json!({"models": [
+                        {"slug": "gpt-6.1-sol", "visibility": "list"},
+                    ]})
+                    .to_string(),
+                )
+            } else {
+                let delta = json!({"type": "response.output_text.delta", "delta": ACADEMIC});
+                let done = json!({"type": "response.completed", "response": {}});
+                (
+                    "text/event-stream",
+                    format!("data: {delta}\n\ndata: {done}\n\n"),
+                )
+            };
+            let mut out = &stream;
+            let head = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                text.len()
+            );
+            let _ = out.write_all(head.as_bytes());
+            let _ = out.write_all(text.as_bytes());
+        }
+    });
+    url
+}
+
+// platform-ai-gateway, Scenario: Đăng nhập ChatGPT là dùng
+#[test]
+fn signing_in_with_chatgpt_then_the_assistant_uses_the_plan() {
+    let mut desk = Desk::new();
+    desk.chatgpt = Some(openai_stand_in());
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Gói ChatGPT của bạn");
+    w.click("Tiếp tục với ChatGPT");
+    let page = w.app().assistant().sign_in_url().map(str::to_owned);
+    let page = page.expect("OpenAI's page is open in the browser");
+    assert!(page.contains("/api/accounts/authorize?"), "{page}");
+    let redirect = query_param(&page, "redirect_uri").expect("where to come back");
+    let state = query_param(&page, "state").expect("a state");
+    let rest = redirect
+        .strip_prefix("http://127.0.0.1:")
+        .expect("on this computer");
+    let (port, path) = rest.split_once('/').expect("a path");
+    let (port, path): (u16, String) = (port.parse().expect("a port"), path.to_owned());
+    thread::spawn(move || {
+        use std::io::{Read, Write};
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).expect("the app listens");
+        let get = format!(
+            "GET /{path}?code=ma-cho-phep&state={state}&client_id=khach-da-cap HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+        );
+        s.write_all(get.as_bytes()).expect("sent");
+        let mut page = String::new();
+        let _ = s.read_to_string(&mut page);
+    });
+    w.wait("the plan's models", |w| w.has("gpt-6.1-sol"));
+    assert!(!w.has("Khóa API"), "nothing to paste");
+    w.click("gpt-6.1-sol");
+    w.click("Dùng mô hình này");
+    let kind = match w.app().assistant().ai().status() {
+        vs_ai_client::Status::Ready { provider, .. } => Some(provider.kind),
+        _ => None,
+    };
+    assert_eq!(kind, Some(Kind::ChatGpt));
+    w.click("Đóng");
+    w.wait("the plan named", |w| w.shows("Đang dùng gói ChatGPT"));
+    assert!(w.has("Quản lý hạn mức"));
 }
