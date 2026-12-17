@@ -233,6 +233,18 @@ impl SignIn {
         })
     }
 
+    /// Starts signing in with the person's ChatGPT plan at OpenAI (`auth`, such as
+    /// [`crate::CHATGPT_AUTH`]), for this computer's `host` id; `previous` is the session of an
+    /// earlier sign-in, whose issued client is used again.
+    pub fn chatgpt(
+        _provider: Provider,
+        _auth: &str,
+        _host: &str,
+        _previous: Option<&Secret>,
+    ) -> Result<SignIn, AiError> {
+        Err(AiError::SignIn("Chưa làm.".into()))
+    }
+
     /// The page to open in the browser.
     pub fn url(&self) -> &str {
         &self.url

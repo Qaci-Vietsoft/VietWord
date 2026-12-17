@@ -2,6 +2,7 @@
 //! The provider is a small server on this computer; no test leaves it.
 
 mod accounts;
+mod chatgpt;
 mod gate;
 mod mock;
 mod org;

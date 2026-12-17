@@ -59,6 +59,8 @@ pub enum AiError {
     SignedOut(Kind),
     /// The program said why it could not answer.
     Program(String),
+    /// The account's plan cannot be used by other apps.
+    NotEligible(Kind),
 }
 
 impl AiError {
@@ -87,6 +89,7 @@ impl AiError {
             AiError::NoProgram(_) => "no_program",
             AiError::SignedOut(_) => "signed_out",
             AiError::Program(_) => "program_error",
+            AiError::NotEligible(_) => "not_eligible",
         }
     }
 
@@ -156,6 +159,7 @@ impl AiError {
             AiError::NoProgram(_) => "Chưa tìm thấy Claude Code trên máy. Cài Claude Code theo hướng dẫn, rồi bấm Kiểm tra lại.".into(),
             AiError::SignedOut(_) => "Claude Code chưa đăng nhập. Bấm Đăng nhập, vào tài khoản Claude của bạn trên trang mở ra, rồi bấm Kiểm tra lại.".into(),
             AiError::Program(m) => format!("Claude Code báo lỗi: {m}"),
+            AiError::NotEligible(_) => "Tài khoản ChatGPT này chưa dùng được gói trong ứng dụng khác. Cần gói Plus hoặc Pro, và tổ chức (nếu có) phải cho phép.".into(),
         }
     }
 }

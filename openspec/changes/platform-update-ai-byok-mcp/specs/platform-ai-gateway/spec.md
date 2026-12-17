@@ -138,6 +138,33 @@ Danh sách tài khoản AI SHALL có thẻ "Claude Code trên máy". Bấm thẻ
 - **WHEN** người dùng bấm Dừng lúc chương trình chưa trả lời xong
 - **THEN** ứng dụng dừng cả cây tiến trình và báo đã dừng trong vài giây
 
+### Requirement: Dùng gói ChatGPT của người dùng (AI-F01, AI-F02)
+Danh sách tài khoản AI SHALL có thẻ "Gói ChatGPT của bạn". Thẻ SHALL có nút "Tiếp tục với ChatGPT" mở trang đăng nhập của OpenAI trong trình duyệt theo luồng "ChatGPT plan usage" của Sign in with ChatGPT (OAuth PKCE S256, `https://auth.openai.com`): lần đầu `client_id=dynamic_agent_client` kèm `agent_name_hint=VietWord`, các lần sau `client_id` OpenAI đã cấp; `ext_agent_host_id` dạng `urn:uuid:` sinh một lần cho máy và giữ lại, không chứa thông tin người dùng; `redirect_uri` là `http://127.0.0.1:<cổng>/auth/callback`; phạm vi `openid profile email offline_access resource.invoke chatgpt.tokens.use.direct`; `resource=https://api.openai.com/v1`; `state`, `nonce`, mã PKCE mới cho mỗi lần. Ứng dụng SHALL chỉ nhận mã có `state` khớp, SHALL dừng khi người dùng từ chối (`error=access_denied`) mà không đổi mã, SHALL từ chối `client_id` khác với mã đã cấp, SHALL không dùng phiên thiếu phạm vi `chatgpt.tokens.use.direct`. Phiên (mã truy cập 1 giờ, mã gia hạn 30 ngày) SHALL nằm trong kho khóa của hệ điều hành; hết hạn thì ứng dụng SHALL tự gia hạn trước khi gửi và lưu mã mới. Yêu cầu SHALL đi tới `POST https://api.openai.com/v1/responses` với `store: false`, `stream: true`, và chỉ coi là xong khi nhận `response.completed`. Hết hạn mức (`subscription_sharing_usage_limit_exceeded`) SHALL báo rõ kèm liên kết "Quản lý hạn mức" (`https://chatgpt.com/settings/usage`), không chuyển sang cách tính tiền khác; tài khoản không đủ điều kiện (`subscription_sharing_user_not_eligible`) SHALL báo cần gói Plus hoặc Pro. Khi đang dùng, ngăn trợ lý SHALL ghi "Đang dùng gói ChatGPT". Nội dung đi tới OpenAI nên vẫn qua hộp thoại đồng ý và lớp che dữ liệu cá nhân; gói không tính theo token nên trần chi phí ngày không chặn. Tài liệu của OpenAI: [ChatGPT plan usage](https://developers.openai.com/siwc/token-sharing-open-source).
+
+#### Scenario: Đăng nhập ChatGPT là dùng
+- **GIVEN** người dùng có gói ChatGPT Plus và chưa kết nối tài khoản AI nào
+- **WHEN** người dùng bấm "Tiếp tục với ChatGPT", đăng nhập và đồng ý trên trang mở ra, rồi chọn một mô hình
+- **THEN** Trợ lý AI trả lời được, người dùng không dán khóa nào, và ngăn trợ lý ghi "Đang dùng gói ChatGPT"
+
+#### Scenario: Người dùng không đồng ý
+- **WHEN** trang của OpenAI trả về `error=access_denied`
+- **THEN** ứng dụng không đổi mã lấy phiên và báo bằng tiếng Việt
+
+#### Scenario: Phiên hết hạn
+- **GIVEN** mã truy cập đã quá 1 giờ
+- **WHEN** người dùng gửi yêu cầu
+- **THEN** ứng dụng tự gia hạn, yêu cầu đi bằng mã mới, và mã gia hạn mới được lưu thay mã cũ
+
+#### Scenario: Hết hạn mức gói ChatGPT
+- **WHEN** OpenAI trả `subscription_sharing_usage_limit_exceeded`, trước hoặc giữa luồng trả lời
+- **THEN** ứng dụng báo hết hạn mức kèm địa chỉ quản lý hạn mức, không gửi lại theo cách khác
+
+#### Scenario: Đăng nhập lại dùng mã đã cấp
+- **GIVEN** máy đã từng kết nối gói ChatGPT
+- **WHEN** người dùng đăng nhập lại
+- **THEN** yêu cầu dùng `client_id` đã cấp, không gửi `agent_name_hint`, cùng `ext_agent_host_id` như lần trước
+- **AND** kết quả mang `client_id` khác thì bị từ chối
+
 ### Requirement: Mô hình chạy trên máy (AI-F01, AI-F03)
 Ứng dụng SHALL tự dò Ollama tại `http://localhost:11434` và LM Studio tại `http://127.0.0.1:1234/v1` khi người dùng chọn "Mô hình trên máy", không cần khóa; mỗi tác vụ AI SHALL khai báo năng lực tối thiểu (gọi công cụ, độ dài ngữ cảnh, đọc ảnh) và tác vụ vượt năng lực mô hình đang chọn SHALL bị làm mờ kèm lý do.
 

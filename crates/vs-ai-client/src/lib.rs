@@ -36,6 +36,11 @@ pub use shield::{Restorer, Shield};
 pub use sign_in::{Family, SignIn, featured};
 pub use wire::{Answer, Cancel, Message, Role, Stop};
 
+/// Where OpenAI's sign-in for the ChatGPT plan is.
+pub const CHATGPT_AUTH: &str = "https://auth.openai.com";
+/// Where the person sees and sets how much of their ChatGPT plan apps may use.
+pub const CHATGPT_USAGE: &str = "https://chatgpt.com/settings/usage";
+
 /// A task for a model, as the app describes it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
@@ -389,6 +394,11 @@ impl Ai {
             task: request.task,
             price,
         })
+    }
+
+    /// This computer's lasting, opaque name for OpenAI's sign-in (`urn:uuid:`), made once.
+    pub fn host_id(&mut self) -> Result<String, AiError> {
+        Err(AiError::Storage("Chưa làm.".into()))
     }
 
     /// What was spent on `day`, in đồng.
