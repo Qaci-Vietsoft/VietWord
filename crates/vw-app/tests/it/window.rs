@@ -1562,7 +1562,11 @@ fn the_assistant_says_only_what_is_needed() {
     w.click("Gửi đi");
     w.click("Chèn vào tài liệu");
     assert!(w.texts().iter().any(|t| t.contains("Ý chính")));
-    assert!(!w.shows("để hoàn tác") && !w.shows("có nhãn"), "{}", w.everything());
+    assert!(
+        !w.shows("để hoàn tác") && !w.shows("có nhãn"),
+        "{}",
+        w.everything()
+    );
     w.click("Cài đặt AI");
     assert!(w.has("Mô hình trên máy"));
     assert!(!w.shows("Nhanh nhất"), "no paragraph above the cards");
