@@ -69,6 +69,8 @@ enum Way {
     Local,
     /// Claude Code on this computer, signed in with the person's own plan.
     ClaudeCode,
+    /// The person's ChatGPT plan, signed in on OpenAI's page.
+    ChatGpt,
 }
 
 pub(super) struct Settings {
@@ -239,6 +241,7 @@ impl VietWordApp {
                 Some(Way::Key) => self.key_form(ui, st),
                 Some(Way::Local) => self.local_form(ui, st),
                 Some(Way::ClaudeCode) => self.claude_code_form(ui, st),
+                Some(Way::ChatGpt) => self.chatgpt_form(ui, st),
                 None => {}
             }
             return;
@@ -283,6 +286,12 @@ impl VietWordApp {
             Pick::Key(Kind::ClaudeCode) => {
                 st.way = Some(Way::ClaudeCode);
                 self.assistant.find_claude_code();
+            }
+            Pick::Key(Kind::ChatGpt) => {
+                if st.way != Some(Way::ChatGpt) {
+                    self.assistant.forget_found();
+                }
+                st.way = Some(Way::ChatGpt);
             }
             Pick::Key(kind) => {
                 if st.way != Some(Way::Key) || st.kind != kind {
@@ -688,6 +697,70 @@ impl VietWordApp {
                     "VietWord chạy Claude Code bạn đã cài; yêu cầu tính vào hạn mức gói Claude của bạn. VietWord không thấy và không giữ thông tin đăng nhập. Mỗi yêu cầu chạy trong một thư mục tạm rỗng, Claude Code không được đọc tệp hay chạy lệnh.",
                 ));
             });
+    }
+
+    /// The person's ChatGPT plan: one button to OpenAI's page, then the plan's models.
+    fn chatgpt_form(&mut self, ui: &mut Ui, st: &mut Settings) {
+        if let Some(url) = st.open.take() {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+        }
+        let probe = vs_ai_client::Provider::new(Kind::ChatGpt);
+        if !self.assistant.ai().policy().allows(&probe) {
+            danger(ui, "Tổ chức của bạn không cho dùng nhà cung cấp này.");
+            return;
+        }
+        egui::Frame::new()
+            .fill(theme::BG)
+            .corner_radius(10)
+            .inner_margin(Margin::same(12))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(bold("Dùng gói ChatGPT Plus hoặc Pro của bạn"));
+                let why = match self.assistant.found() {
+                    Some(Err(why)) => Some(why.clone()),
+                    _ => None,
+                };
+                if matches!(self.assistant.found(), Some(Ok(_))) {
+                    self.found_models(ui, st);
+                } else if let Some(why) = why {
+                    danger(ui, &why);
+                    if primary(ui, "Thử lại") {
+                        self.start_chatgpt(st);
+                    }
+                } else if self.assistant.sign_in_url().is_some() {
+                    ui.label("Trang của OpenAI đã mở trong trình duyệt. Đăng nhập tài khoản ChatGPT của bạn ở đó, rồi bấm cho phép VietWord.");
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(muted("VietWord đang chờ trình duyệt…"));
+                    });
+                    ui.horizontal(|ui| {
+                        let url = self.assistant.sign_in_url().map(str::to_owned);
+                        if let Some(url) = url
+                            && ui.button("Mở lại trang").on_hover_text(&url).clicked()
+                        {
+                            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                        }
+                        if ui.button("Hủy").clicked() {
+                            self.assistant.forget_found();
+                            st.way = None;
+                        }
+                    });
+                } else if primary(ui, "Tiếp tục với ChatGPT") {
+                    self.start_chatgpt(st);
+                }
+                ui.label(muted(
+                    "Yêu cầu tính vào hạn mức gói ChatGPT của bạn, không tính tiền theo lượt. VietWord không thấy mật khẩu của bạn; phiên đăng nhập được cất trong kho khóa của hệ điều hành.",
+                ));
+                ui.hyperlink_to("Quản lý hạn mức", vs_ai_client::CHATGPT_USAGE);
+            });
+    }
+
+    fn start_chatgpt(&mut self, st: &mut Settings) {
+        st.message = None;
+        match self.assistant.sign_in_chatgpt() {
+            Ok(url) => st.open = Some(url),
+            Err(why) => st.message = Some((why, true)),
+        }
     }
 
     fn local_form(&mut self, ui: &mut Ui, st: &mut Settings) {

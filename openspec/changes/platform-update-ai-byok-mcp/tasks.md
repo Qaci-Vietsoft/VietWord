@@ -18,7 +18,7 @@
 - [x] 1.12 Thẻ "Tài khoản tổ chức": cổng AI của tổ chức trong chính sách, đăng nhập qua trình duyệt, tự chọn mô hình mặc định; test các scenario của "Đăng nhập tài khoản tổ chức" (3). Requirement mới, cần BA duyệt; phía cổng (ADR-0005) do đội nền tảng làm
 
 - [x] 1.13 Thẻ "Claude Code trên máy": tìm chương trình, kiểm tra đăng nhập, gọi không tương tác trong thư mục tạm rỗng, nút Đăng nhập mở luồng của Anthropic; test các scenario của "Dùng Claude Code đã đăng nhập trên máy" (5). Requirement mới, cần BA duyệt; trước khi phát hành, VietSoft cần chấp nhận Commercial Terms của Anthropic (điều kiện của mục "Can customers offer Claude Code in their products?") — *nhánh `feat/claude-code-cli`*
-- [ ] 1.14 Thẻ "Gói ChatGPT của bạn" theo luồng ChatGPT plan usage của OpenAI (OAuth PKCE, `ext_agent_host_id`, tự gia hạn phiên, Responses API có stream); test các scenario của "Dùng gói ChatGPT của người dùng" (5). Requirement mới, cần BA duyệt; trước khi phát hành, VietSoft cần OpenAI xác nhận (VietWord chưa có giấy phép mã nguồn mở nên thuộc nhóm phải điền form). Gemini CLI không làm: điều khoản của Google cấm ứng dụng khác dùng đăng nhập Google của Gemini CLI, và cách đăng nhập này đã ngừng từ 18/06/2026
+- [x] 1.14 Thẻ "Gói ChatGPT của bạn" theo luồng ChatGPT plan usage của OpenAI (OAuth PKCE, `ext_agent_host_id`, tự gia hạn phiên, Responses API có stream); test các scenario của "Dùng gói ChatGPT của người dùng" (5). Requirement mới, cần BA duyệt; trước khi phát hành, VietSoft cần OpenAI xác nhận (VietWord chưa có giấy phép mã nguồn mở nên thuộc nhóm phải điền form). Gemini CLI không làm: điều khoản của Google cấm ứng dụng khác dùng đăng nhập Google của Gemini CLI, và cách đăng nhập này đã ngừng từ 18/06/2026
 
 ## 2. `vs-mcp`
 

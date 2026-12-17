@@ -418,6 +418,8 @@ impl Assistant {
 
     /// Completes the entry in the AI log and counts the cost.
     fn record(&mut self, run: &Run, result: &Result<Answer, AiError>) {
+        // A session renewed while sending replaces the old one, logged or not.
+        let _ = self.ai.keep_session(&run.prepared);
         if let Some(entry) = run.entry {
             // A log that cannot be written must not take the answer away.
             let _ = self.ai.finished(entry, &run.prepared, result, &today());
@@ -522,6 +524,25 @@ impl Assistant {
         Ok(url)
     }
 
+    /// Starts signing in with the person's ChatGPT plan: returns OpenAI's page to open in the
+    /// browser, and waits on another thread for the session, then lists the plan's models.
+    pub fn sign_in_chatgpt(&mut self) -> Result<String, String> {
+        let (provider, auth) = self.chatgpt.clone();
+        let host = self.ai.host_id().map_err(|e| e.message_vi())?;
+        let previous = self.ai.key(&provider).ok().flatten();
+        let sign = SignIn::chatgpt(provider.clone(), &auth, &host, previous.as_ref())
+            .map_err(|e| e.message_vi())?;
+        let url = sign.url().to_owned();
+        let cancel = Cancel::default();
+        let stop = cancel.clone();
+        self.probe_with(move || {
+            let session = sign.finish(&stop, SIGN_IN_WAIT)?;
+            vs_ai_client::check(&provider, Some(session))
+        });
+        self.sign_in = Some((cancel, url.clone()));
+        Ok(url)
+    }
+
     fn stop_sign_in(&mut self) {
         if let Some((cancel, _)) = self.sign_in.take() {
             cancel.cancel();
@@ -573,6 +594,10 @@ impl Assistant {
 
     /// The saved key of a provider, with only its last four characters.
     pub fn key_hint(&self, provider: &Provider) -> Option<String> {
+        // A ChatGPT session is not a key the person typed.
+        if provider.kind == Kind::ChatGpt {
+            return None;
+        }
         let key = self.ai.key(provider).ok().flatten()?;
         Some(key.hint())
     }

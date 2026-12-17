@@ -714,10 +714,15 @@ impl VietWordApp {
             "chạy trên máy, không gửi đi đâu".to_owned()
         } else if provider.kind == Kind::ClaudeCode {
             "gửi tới Anthropic qua Claude Code".to_owned()
+        } else if provider.kind == Kind::ChatGpt {
+            "Đang dùng gói ChatGPT".to_owned()
         } else {
             format!("gửi tới {}", provider.host())
         };
         self.account_menu(ui, &provider, &format!("{} · {place}", model.id), &mut out);
+        if provider.kind == Kind::ChatGpt {
+            ui.hyperlink_to("Quản lý hạn mức", vs_ai_client::CHATGPT_USAGE);
+        }
         // What to do with the proposal and the request box stay in sight at the bottom.
         egui::Panel::bottom("assistant-foot")
             .resizable(false)

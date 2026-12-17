@@ -6,12 +6,13 @@ VietWord cài xong thì AI đang tắt. Khi chưa kết nối mô hình nào, Vi
 
 ## 1. Kết nối một mô hình AI
 
-Bấm **Trợ lý AI** ở cạnh phải cửa sổ. Khi chưa kết nối, ngăn trợ lý hiện danh sách tài khoản AI để chọn: **Claude, ChatGPT, Gemini** (kết nối một chạm), **Claude Code trên máy**, Claude, OpenAI, Google Gemini, OpenRouter, mô hình trên máy, máy chủ khác, và ứng dụng AI bạn đang dùng. Danh sách này cũng có trong **Cài đặt AI**, mục **Mô hình**. Các cách:
+Bấm **Trợ lý AI** ở cạnh phải cửa sổ. Khi chưa kết nối, ngăn trợ lý hiện danh sách tài khoản AI để chọn: **Claude, ChatGPT, Gemini** (kết nối một chạm), **Claude Code trên máy**, **Gói ChatGPT của bạn**, Claude, OpenAI, Google Gemini, OpenRouter, mô hình trên máy, máy chủ khác, và ứng dụng AI bạn đang dùng. Danh sách này cũng có trong **Cài đặt AI**, mục **Mô hình**. Các cách:
 
 | Cách | Hợp khi | Chữ trong tài liệu đi đâu |
 |---|---|---|
 | Kết nối một chạm | Muốn dùng ngay Claude, ChatGPT hoặc Gemini, không muốn chép khóa | Gửi tới OpenRouter rồi tới hãng của mô hình bạn chọn |
 | Claude Code trên máy | Bạn đã có gói Claude (Pro, Max…), không muốn trả thêm theo lượng dùng | Gửi tới Anthropic qua Claude Code, tính vào hạn mức gói của bạn |
+| Gói ChatGPT của bạn | Bạn đã có gói ChatGPT Plus hoặc Pro, không muốn tạo khóa API | Gửi tới OpenAI, tính vào hạn mức gói của bạn |
 | Mô hình trên máy | Tài liệu có thông tin riêng tư, hoặc máy không có mạng | Không rời khỏi máy |
 | Khóa API của bạn | Cần câu trả lời tốt hơn, chấp nhận trả tiền cho nhà cung cấp | Gửi tới nhà cung cấp bạn chọn |
 | Agent bên ngoài | Bạn đã dùng sẵn một ứng dụng AI có hỗ trợ MCP | Ứng dụng đó đọc qua VietWord, xem mục 5 |
@@ -38,6 +39,18 @@ Cách này dành cho người đã trả gói Claude (Pro, Max…) và không mu
 4. Chọn mô hình (`sonnet` hợp với hầu hết việc viết; `opus` tốt hơn nhưng tốn hạn mức hơn; `haiku` nhanh nhất), bấm **Dùng mô hình này**.
 
 Yêu cầu tính vào hạn mức gói Claude của bạn, không tính tiền theo lượng dùng. VietWord không thấy mật khẩu và không giữ thông tin đăng nhập: Claude Code tự giữ. Mỗi lần trợ lý hỏi, VietWord chạy Claude Code trong một thư mục tạm rỗng rồi xóa đi; Claude Code không được đọc tệp hay chạy lệnh trên máy bạn, và không lưu lại cuộc trò chuyện. Chữ trong tài liệu vẫn đi tới Anthropic, nên lần đầu VietWord vẫn hỏi bạn đồng ý, và vẫn che số điện thoại, số căn cước như với nhà cung cấp khác.
+
+### Gói ChatGPT của bạn
+
+Cách này dành cho người đã trả gói ChatGPT Plus hoặc Pro. Không cần cài gì thêm và không cần khóa API.
+
+1. Bấm thẻ **Gói ChatGPT của bạn**, rồi bấm **Tiếp tục với ChatGPT**.
+2. Trình duyệt mở trang của OpenAI. Đăng nhập tài khoản ChatGPT của bạn ở đó và bấm cho phép VietWord. Lần đầu, trang ghi tên ứng dụng là "VietWord".
+3. Quay lại VietWord: danh sách mô hình của gói hiện ra. Chọn một mô hình, bấm **Dùng mô hình này**.
+
+Ngăn trợ lý ghi **Đang dùng gói ChatGPT** cạnh tên mô hình. Yêu cầu tính vào hạn mức gói ChatGPT của bạn, không tính tiền theo lượt; xem và chỉnh hạn mức bằng liên kết **Quản lý hạn mức** (trang cài đặt của ChatGPT). VietWord không thấy mật khẩu của bạn: trang đăng nhập là của OpenAI, và VietWord chỉ giữ phiên đăng nhập trong kho mật khẩu của hệ điều hành. Phiên tự gia hạn khi bạn dùng; bỏ không dùng khoảng một tháng thì phải đăng nhập lại. Muốn thu hồi, bấm **Gỡ** trong **Cài đặt AI**. Như với nhà cung cấp khác, lần đầu VietWord hỏi bạn đồng ý gửi chữ đi, và vẫn che số điện thoại, số căn cước.
+
+Gemini không có cách tương tự: Google không cho ứng dụng khác dùng đăng nhập của Gemini CLI. Muốn dùng Gemini, tạo khóa miễn phí trong Google AI Studio rồi dùng thẻ **Google Gemini**, hoặc dùng kết nối một chạm.
 
 ### Mô hình trên máy
 
@@ -132,6 +145,9 @@ Cổng chỉ nhận kết nối từ chính máy bạn và cần mã truy cập.
 | "Khóa không hợp lệ hoặc đã bị thu hồi" | Dán lại khóa, kiểm tra không thiếu ký tự; tạo khóa mới nếu cần |
 | "Chưa tìm thấy Claude Code trên máy" | Cài Claude Code theo hướng dẫn trong thẻ; cài xong, đóng rồi mở lại VietWord nếu bấm **Kiểm tra lại** vẫn không thấy |
 | "Claude Code chưa đăng nhập" | Bấm **Đăng nhập**, vào tài khoản Claude trên trang mở ra, rồi bấm **Kiểm tra lại** |
+| "Phiên đăng nhập ChatGPT đã hết" | Bấm **Tiếp tục với ChatGPT** và đăng nhập lại trên trang của OpenAI |
+| "Đã dùng hết hạn mức gói ChatGPT cho lúc này" | Chờ hạn mức mở lại, hoặc bấm **Quản lý hạn mức** để xem và chỉnh; trong lúc chờ có thể chuyển sang tài khoản AI khác |
+| "Tài khoản ChatGPT này chưa dùng được gói trong ứng dụng khác" | Cần gói Plus hoặc Pro. Tài khoản do trường hay công ty cấp thì hỏi người quản lý xem tổ chức có cho phép không |
 | Không thấy mô hình trên máy | Mở Ollama hoặc LM Studio, tải ít nhất một mô hình, bấm **Tìm lại** |
 | Tài liệu quá dài | Tóm tắt từng chương, hoặc chọn mô hình đọc được nhiều hơn |
 | "Tổ chức của bạn đã tắt tính năng AI" | Máy do trường quản lý; hỏi người quản lý máy |

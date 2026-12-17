@@ -22,9 +22,10 @@ pub(super) enum Pick {
 }
 
 impl Pick {
-    pub(super) const ALL: [Pick; 9] = [
+    pub(super) const ALL: [Pick; 10] = [
         Pick::Gateway,
         Pick::Key(Kind::ClaudeCode),
+        Pick::Key(Kind::ChatGpt),
         Pick::Key(Kind::Anthropic),
         Pick::Key(Kind::OpenAi),
         Pick::Key(Kind::Gemini),
