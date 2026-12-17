@@ -69,6 +69,17 @@ fn core() -> Vec<CommandInfo> {
             batchable: true,
         },
         CommandInfo {
+            id: "merge.insert_field",
+            description_vi: "Chèn trường trộn thư (ví dụ HoTen) vào đoạn, tại vị trí `at` (mặc định: cuối đoạn). Trường `<cột>_BangChu` đọc số tiền của cột thành chữ.",
+            description_en: "Insert a mail merge field (for example HoTen) into a paragraph at position `at` (default: the end). A field `<column>_BangChu` reads the column's amount in words.",
+            params: vec![
+                param("target", ParamKind::Target, true),
+                param("name", ParamKind::String, true),
+                param("at", ParamKind::Integer, false),
+            ],
+            batchable: true,
+        },
+        CommandInfo {
             id: "text.delete",
             description_vi: "Xóa chữ trong đoạn, từ vị trí `start` tới `end`. Khi theo dõi thay đổi, chữ được đánh dấu xóa và giữ lại tới khi duyệt.",
             description_en: "Delete text in a paragraph from position `start` to `end`. While tracking, the text is marked deleted and stays until reviewed.",
@@ -260,6 +271,43 @@ pub(crate) fn execute(
             }
             format.ai = writer(origin);
             doc.insert_text_with(id, at, text, format)?;
+            record(
+                doc,
+                RevisionKind::Insert {
+                    start: at,
+                    end: at + text.len(),
+                },
+            )?;
+            Ok(vec![Change {
+                target: reference,
+                property: "text".into(),
+                old: json!(old),
+                new: json!(doc.paragraph(id)?.text()),
+            }])
+        }
+        "merge.insert_field" => {
+            let raw = p.get("name").and_then(Value::as_str).unwrap_or_default();
+            let name = raw.trim();
+            let usable = !name.is_empty()
+                && name.chars().count() <= 40
+                && !name
+                    .chars()
+                    .any(|c| c.is_control() || matches!(c, '"' | '«' | '»' | '\\'));
+            if !usable {
+                return Err(CmdError::InvalidParams(format!(
+                    "Tên trường trộn \"{raw}\" không dùng được: cần 1 đến 40 ký tự, không có dấu ngoặc kép hay «»."
+                )));
+            }
+            let old = doc.paragraph(id)?.text().to_owned();
+            let at = match p.get("at").and_then(Value::as_u64) {
+                Some(at) => usize::try_from(at).map_err(|_| vw_doc::DocError::NotACharBoundary)?,
+                None => old.len(),
+            };
+            let mut format = doc.paragraph(id)?.format_at(at);
+            format.merge = Some(name.to_owned());
+            format.ai = writer(origin);
+            let text = format!("«{name}»");
+            doc.insert_text_with(id, at, &text, format)?;
             record(
                 doc,
                 RevisionKind::Insert {

@@ -651,6 +651,21 @@ impl Field {
         )
     }
 
+    /// The column a `MERGEFIELD` stands for: `MERGEFIELD HoTen` or `MERGEFIELD "Họ tên"`,
+    /// switches after it left out.
+    fn merge(&self) -> Option<String> {
+        if first_word(&self.instr) != "MERGEFIELD" {
+            return None;
+        }
+        let rest = self.instr.trim_start();
+        let rest = rest.get("MERGEFIELD".len()..)?.trim_start();
+        let name = match rest.strip_prefix('"') {
+            Some(quoted) => quoted.split('"').next()?,
+            None => rest.split_whitespace().next()?,
+        };
+        (!name.trim().is_empty()).then(|| name.trim().to_owned())
+    }
+
     fn link(&self) -> Option<String> {
         if first_word(&self.instr) != "HYPERLINK" {
             return None;
@@ -776,6 +791,14 @@ impl At {
                 .filter(|f| f.result)
                 .find_map(Field::link)
         })
+    }
+
+    fn current_merge(&self) -> Option<String> {
+        self.fields
+            .iter()
+            .rev()
+            .filter(|f| f.result)
+            .find_map(Field::merge)
     }
 
     fn push_text(&mut self, s: &str) {
@@ -977,6 +1000,7 @@ fn element(
             at.run_start = at.pos();
             at.run = Some(TextFormat {
                 link: at.current_link(),
+                merge: at.current_merge(),
                 ..TextFormat::default()
             });
         }
@@ -1662,4 +1686,43 @@ fn seed() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(1, |d| d.as_nanos() as u64)
+}
+
+/// The list a mail merge takes its rows from, as `settings.xml` names it: the data source
+/// relationship's target, else the `Data Source` of the connection string. `rels` are the
+/// settings part's relationships.
+pub(crate) fn merge_source(settings: &str, rels: &[Rel]) -> Result<Option<String>, DocxError> {
+    let mut reader = Reader::from_str(settings);
+    let (mut in_merge, mut source, mut connect) = (false, None, None);
+    loop {
+        match reader.read_event().map_err(|e| bad(&e))? {
+            Event::Start(e) if e.name().as_ref() == "w:mailMerge" => in_merge = true,
+            Event::End(e) if e.name().as_ref() == "w:mailMerge" => in_merge = false,
+            Event::Start(e) | Event::Empty(e) if in_merge => match e.name().as_ref() {
+                "w:dataSource" => source = attr(&e, "r:id")?,
+                "w:connectString" => connect = val(&e)?,
+                _ => {}
+            },
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    let by_rel = source
+        .and_then(|id| rels.iter().find(|r| r.id == id))
+        .map(|r| {
+            let t = r.target.as_str();
+            t.strip_prefix("file:///")
+                .or_else(|| t.strip_prefix("file://"))
+                .unwrap_or(t)
+                .to_owned()
+        });
+    let by_connect = connect.and_then(|c| {
+        c.split(';').find_map(|kv| {
+            let (k, v) = kv.split_once('=')?;
+            k.trim()
+                .eq_ignore_ascii_case("Data Source")
+                .then(|| v.trim().to_owned())
+        })
+    });
+    Ok(by_rel.or(by_connect).filter(|s| !s.is_empty()))
 }

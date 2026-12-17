@@ -16,8 +16,12 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use unicode_normalization::UnicodeNormalization as _;
 use vs_text_vi::Region;
 use vw_doc::Document;
+
+mod text;
+mod xlsx;
 
 /// The end of a field name that reads the amount of the column before it in words.
 pub const WORDS_SUFFIX: &str = "_BangChu";
@@ -79,8 +83,19 @@ impl ListError {
 /// Reads a list from a file by its extension: .csv, .txt or .tsv as text, .xlsx or .xlsm as
 /// a workbook.
 pub fn read_list(path: &Path) -> Result<List, ListError> {
-    let _ = path;
-    Err(ListError::Empty)
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_lowercase();
+    if !matches!(ext.as_str(), "csv" | "txt" | "tsv" | "xlsx" | "xlsm") {
+        return Err(ListError::Unsupported(ext));
+    }
+    let bytes = std::fs::read(path).map_err(|e| ListError::Unreadable(e.to_string()))?;
+    match ext.as_str() {
+        "xlsx" | "xlsm" => read_xlsx(&bytes),
+        _ => read_csv(&bytes, None),
+    }
 }
 
 /// Reads a text list. With no `encoding`, a byte order mark decides; else valid UTF-8 is
@@ -88,27 +103,76 @@ pub fn read_list(path: &Path) -> Result<List, ListError> {
 /// user can check it. Commas, semicolons or tabs separate the values, whichever the first line
 /// uses most.
 pub fn read_csv(bytes: &[u8], encoding: Option<Encoding>) -> Result<List, ListError> {
-    let _ = (bytes, encoding);
-    Err(ListError::Empty)
+    text::read_csv(bytes, encoding)
 }
 
 /// Reads the first sheet of an .xlsx workbook.
 pub fn read_xlsx(bytes: &[u8]) -> Result<List, ListError> {
-    let _ = bytes;
-    Err(ListError::Empty)
+    xlsx::read_xlsx(bytes)
 }
 
 /// The merge fields of a document, each once, in the order they first appear.
 pub fn fields(doc: &Document) -> Vec<String> {
-    let _ = doc;
-    Vec::new()
+    let mut out: Vec<String> = Vec::new();
+    for p in doc.paragraphs() {
+        for r in p.runs() {
+            if let Some(f) = &r.format.merge
+                && !out.contains(f)
+            {
+                out.push(f.clone());
+            }
+        }
+    }
+    out
+}
+
+/// A name as compared: precomposed and lower case.
+fn key(name: &str) -> String {
+    name.trim().nfc().collect::<String>().to_lowercase()
+}
+
+/// Where a field's text comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Column(usize),
+    /// The amount in a column, in words.
+    Words(usize),
+    Blank,
+    Missing,
+}
+
+fn column_of(list: &List, name: &str) -> Option<usize> {
+    let k = key(name);
+    list.columns.iter().position(|c| key(c) == k)
+}
+
+fn source(field: &str, list: &List, options: &Options) -> Source {
+    if let Some(mapped) = options.map.get(field) {
+        return match mapped {
+            Some(c) => column_of(list, c).map_or(Source::Missing, Source::Column),
+            None => Source::Blank,
+        };
+    }
+    if let Some(c) = column_of(list, field) {
+        return Source::Column(c);
+    }
+    let k = key(field);
+    let suffix = WORDS_SUFFIX.to_lowercase();
+    if let Some(base) = k.strip_suffix(&suffix)
+        && let Some(c) = list.columns.iter().position(|c| key(c) == base)
+    {
+        return Source::Words(c);
+    }
+    Source::Missing
 }
 
 /// The fields of `doc` the list has no column for (by name, ignoring case), and that
 /// `options` does not map.
 pub fn unmatched(doc: &Document, list: &List, options: &Options) -> Vec<String> {
-    let _ = (doc, list, options);
-    Vec::new()
+    fields(doc)
+        .into_iter()
+        .filter(|f| source(f, list, options) == Source::Missing)
+        .collect()
 }
 
 /// How to merge.
@@ -139,16 +203,56 @@ pub struct Merged {
 
 /// One copy of `doc` per row of `list`, each from a new page.
 pub fn merge(doc: &Document, list: &List, options: &Options) -> Merged {
-    let _ = (list, options);
+    let mut blanks = Vec::new();
+    let merged = fill(doc, list, options, &list.rows, 0, &mut blanks);
     Merged {
-        doc: doc.clone(),
-        records: 0,
-        blanks: Vec::new(),
+        doc: merged,
+        records: list.rows.len(),
+        blanks,
     }
+}
+
+/// `doc` once per row of `rows`, which start at row `first` of the list.
+fn fill(
+    doc: &Document,
+    list: &List,
+    options: &Options,
+    rows: &[Vec<String>],
+    first: usize,
+    blanks: &mut Vec<Blank>,
+) -> Document {
+    let sources: BTreeMap<String, Source> = fields(doc)
+        .into_iter()
+        .map(|f| {
+            let s = source(&f, list, options);
+            (f, s)
+        })
+        .collect();
+    doc.merged(rows.len(), |copy, field| {
+        let row = rows.get(copy);
+        let cell = |c: usize| row.and_then(|r| r.get(c)).cloned().unwrap_or_default();
+        match sources.get(field).copied().unwrap_or(Source::Missing) {
+            Source::Column(c) => cell(c),
+            Source::Words(c) => match vs_text_vi::parse_amount(&cell(c)) {
+                Some(n) => vs_text_vi::money_words(n, options.region),
+                None => {
+                    let blank = Blank {
+                        row: first + copy + 1,
+                        field: field.to_owned(),
+                    };
+                    if !blanks.contains(&blank) {
+                        blanks.push(blank);
+                    }
+                    String::new()
+                }
+            },
+            Source::Blank | Source::Missing => String::new(),
+        }
+    })
 }
 
 /// `doc` filled from row `row` (0 for the first), or None past the end of the list.
 pub fn preview(doc: &Document, list: &List, row: usize, options: &Options) -> Option<Document> {
-    let _ = (doc, list, row, options);
-    None
+    let rows = list.rows.get(row..=row)?;
+    Some(fill(doc, list, options, rows, row, &mut Vec::new()))
 }

@@ -23,7 +23,11 @@ const HELP: &str = "Cách dùng:
   vietword-cli apply <tệp.docx> <lô.json> --dry-run
       Chạy một lô lệnh, đúng hết hoặc không gì cả. Lô là một mảng JSON các
       {\"command\": …, \"params\": {…}}; vị trí trong đoạn tính bằng ký tự.
-      Kết quả ghi ra tệp --out, không bao giờ ghi đè tệp gốc.";
+      Kết quả ghi ra tệp --out, không bao giờ ghi đè tệp gốc.
+  vietword-cli merge <mẫu.docx> <danh sách.xlsx|.csv> <tệp ra.docx> [--mien-nam] [--map Trường=Cột]…
+      Trộn thư: mỗi dòng của danh sách thành một bản, mỗi bản một trang.
+      Trường <cột>_BangChu đọc số tiền thành chữ (--mien-nam: lẻ, ngàn).
+      --map Trường=Cột lấy trường từ cột khác; --map Trường= để trống trường đó.";
 
 /// Why the program stops: the person asked for something it does not take, or the work failed.
 enum Failure {
@@ -62,6 +66,7 @@ fn run(args: &[OsString]) -> Result<Value> {
         "outline" => outline(&file_arg(rest)?),
         "check" => check(&file_arg(rest)?, rest.get(1..).unwrap_or_default()),
         "apply" => apply(rest),
+        "merge" => merge(rest),
         "" | "help" | "--help" | "-h" => Err(Failure::Usage("VietWord không cửa sổ.".into())),
         other => Err(Failure::Usage(format!("Không có việc '{other}'."))),
     }
@@ -253,6 +258,64 @@ fn apply(rest: &[OsString]) -> Result<Value> {
         "applied": !dry_run,
         "changes": changes,
         "out": written,
+    }))
+}
+
+fn merge(rest: &[OsString]) -> Result<Value> {
+    let mut files = Vec::new();
+    let mut options = vw_mailmerge::Options::default();
+    let mut it = rest.iter();
+    while let Some(a) = it.next() {
+        match a.to_str() {
+            Some("--mien-nam") => options.region = vs_text_vi::Region::South,
+            Some("--map") => {
+                let pair = it.next().and_then(|m| m.to_str()).unwrap_or_default();
+                let (field, column) = pair.split_once('=').ok_or_else(|| {
+                    Failure::Usage("Sau --map cần Trường=Cột, hoặc Trường= để để trống.".into())
+                })?;
+                let column = column.trim();
+                options.map.insert(
+                    field.trim().to_owned(),
+                    (!column.is_empty()).then(|| column.to_owned()),
+                );
+            }
+            _ => files.push(PathBuf::from(a)),
+        }
+    }
+    let [template, list, out] = files.as_slice() else {
+        return Err(Failure::Usage(
+            "merge cần tệp mẫu .docx, tệp danh sách và tệp ra .docx.".into(),
+        ));
+    };
+    if same_file(out, template) {
+        return Err(Failure::Usage(
+            "Tệp ra trùng tệp mẫu. Hãy chọn tên khác; tệp mẫu không bị ghi đè.".into(),
+        ));
+    }
+    let doc = open(template)?.doc().clone();
+    let list = vw_mailmerge::read_list(list).map_err(|e| Failure::Failed(e.message_vi()))?;
+    let missing = vw_mailmerge::unmatched(&doc, &list, &options);
+    if !missing.is_empty() {
+        return Err(Failure::Failed(format!(
+            "Danh sách không có cột cho trường: {}. Các cột có: {}. Dùng --map Trường=Cột, hoặc --map Trường= để để trống. Chưa ghi tệp nào.",
+            missing.join(", "),
+            list.columns.join(", ")
+        )));
+    }
+    let merged = vw_mailmerge::merge(&doc, &list, &options);
+    let bytes = vw_docx::write(&merged.doc).map_err(|e| Failure::Failed(e.message_vi()))?;
+    std::fs::write(out, bytes)
+        .map_err(|e| Failure::Failed(format!("Không ghi được {}: {e}", out.display())))?;
+    let blanks: Vec<Value> = merged
+        .blanks
+        .iter()
+        .map(|b| json!({"row": b.row, "field": b.field}))
+        .collect();
+    Ok(json!({
+        "records": merged.records,
+        "blanks": blanks,
+        "encoding": list.encoding.map(vw_mailmerge::Encoding::label),
+        "out": out.display().to_string(),
     }))
 }
 
