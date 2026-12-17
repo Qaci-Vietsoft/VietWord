@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use vs_ai_client::{Ai, Allowed, KeyStore, Kind, Policy, Provider, Secret};
 use vw_app::app::{Setup, VietWordApp};
 use vw_app::assistant::{Assistant, Stage};
-use vw_doc::{BorderLine, Document, Image, ImageKind, ParaProps, TextFormat, Wrap};
+use vw_doc::{BorderLine, BorderPages, Document, Image, ImageKind, ParaProps, TextFormat, Wrap};
 use vw_mcp::stdio::{self, Door};
 use vw_mcp::{KEY_ACCOUNT, ToolCall, announced, tools};
 
@@ -1648,4 +1648,43 @@ fn an_answer_undone_is_not_offered_to_replace() {
     w.click("Gửi đi");
     w.wait("the second answer", |w| w.has("Chèn vào tài liệu"));
     assert!(!w.has("Thay bản đã chèn"));
+}
+
+// WRD-F4.4, Scenario: Viền trang tùy chỉnh; Scenario: Màu trang tự chọn
+#[test]
+fn a_page_border_and_page_colour_of_ones_own_are_chosen_in_dialogs() {
+    let desk = Desk::new();
+    let mut w = desk.open(Some(&desk.file(&[PLAIN])));
+    w.click("Thiết kế");
+    w.click("Viền trang");
+    w.click("Tùy chỉnh viền trang…");
+    assert!(
+        w.has("Xem trước viền trang"),
+        "the dialog shows the border as it will be"
+    );
+    for choice in [
+        "Lượn sóng",
+        "Xanh đậm",
+        "1,5 pt",
+        "Đổ bóng",
+        "18 pt",
+        "Chỉ trang đầu",
+    ] {
+        w.click(choice);
+    }
+    w.click("Đồng ý");
+    let design = w.app().session().doc().settings().design.clone();
+    let b = design.border.expect("a border");
+    assert_eq!(
+        (b.line, b.width_pt, b.shadow, b.space_pt, b.pages),
+        (BorderLine::Wave, 1.5, true, 18.0, BorderPages::FirstOnly)
+    );
+    assert_eq!(b.color, [0x1F, 0x38, 0x64]);
+
+    w.click("Màu trang");
+    w.click("Màu khác…");
+    w.type_in("Mã màu", "#E8F4EA");
+    w.click("Đồng ý");
+    let paper = w.app().session().doc().settings().design.page_color;
+    assert_eq!(paper, Some([0xE8, 0xF4, 0xEA]));
 }

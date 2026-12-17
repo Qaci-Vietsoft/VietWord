@@ -715,8 +715,8 @@ impl<'a> Out<'a> {
         );
         if let Some(b) = s.design.border {
             let line = match b.line {
-                BorderLine::Single => "single",
                 BorderLine::Double => "double",
+                _ => "single",
             };
             // Eighths of a point, within what Word takes.
             let size = (b.width_pt * 8.0).round().clamp(2.0, 48.0) as u32;

@@ -535,7 +535,7 @@ fn design_json(s: &vw_doc::Settings) -> Value {
         })),
         "page_color": d.page_color.map(hex),
         "border": d.border.map(|b| json!({
-            "line": match b.line { BorderLine::Single => "single", BorderLine::Double => "double" },
+            "line": match b.line { BorderLine::Double => "double", _ => "single" },
             "color": hex(b.color),
             "width": b.width_pt,
         })),
@@ -607,11 +607,7 @@ fn design_set(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
     match line {
         Some(None) => d.border = None,
         Some(Some(line)) => {
-            let b = d.border.get_or_insert(PageBorder {
-                line,
-                color: [0, 0, 0],
-                width_pt: 0.5,
-            });
+            let b = d.border.get_or_insert(PageBorder::default());
             b.line = line;
         }
         None => {}

@@ -1304,6 +1304,7 @@ fn section_property(name: &str, e: &BytesStart<'_>, s: &mut Sect) -> Result<(), 
                     .and_then(hex)
                     .unwrap_or([0, 0, 0]),
                 width_pt: eighths as f32 / 8.0,
+                ..PageBorder::default()
             });
         }
         "w:headerReference" | "w:footerReference"

@@ -6,7 +6,7 @@
 //! openspec/specs/vietword (WRD-F7.1 Chú thích cuối trang).
 
 use serde_json::{Value, json};
-use vw_doc::{Block, BlockId, BorderLine, Document, NumberPlace, RevisionKind};
+use vw_doc::{Block, BlockId, BorderLine, BorderPages, Document, NumberPlace, RevisionKind};
 use vw_engine::{Origin, Session, encode_base64};
 
 fn agent() -> Origin {
@@ -757,4 +757,61 @@ fn an_agents_deletion_is_tracked_and_keeps_the_text() {
             .revisions()
             .is_empty()
     );
+}
+
+// WRD-F4.4, Scenario: Viền trang tùy chỉnh: every kind of line, the shadow, the space from the
+// edge and the pages are set by one command; values it does not know change nothing.
+#[test]
+fn a_custom_page_border_takes_every_choice() {
+    let (mut s, _) = doc_of(&[("Khóa luận tốt nghiệp", None)]);
+    run(
+        &mut s,
+        "design.set",
+        json!({"border": "wave", "border_color": "#1F3864", "border_width": 1.5,
+               "border_shadow": true, "border_space": 18, "border_pages": "first"}),
+    );
+    let b = s.doc().settings().design.border.expect("a border");
+    assert_eq!(
+        (b.line, b.color, b.width_pt, b.shadow, b.space_pt, b.pages),
+        (
+            BorderLine::Wave,
+            [0x1F, 0x38, 0x64],
+            1.5,
+            true,
+            18.0,
+            BorderPages::FirstOnly
+        )
+    );
+    let names = [
+        "single",
+        "dotted",
+        "dashed",
+        "double",
+        "triple",
+        "thick_thin",
+        "thin_thick",
+        "wave",
+    ];
+    for (name, line) in names.into_iter().zip(BorderLine::ALL) {
+        run(&mut s, "design.set", json!({"border": name}));
+        let b = s.doc().settings().design.border.expect("a border");
+        assert_eq!(b.line, line, "{name}");
+        assert_eq!(b.pages, BorderPages::FirstOnly, "the rest stays as it was");
+    }
+    run(&mut s, "design.set", json!({"border_pages": "not_first"}));
+    let b = s.doc().settings().design.border.expect("a border");
+    assert_eq!(b.pages, BorderPages::AllButFirst);
+
+    let before = s.doc().settings().clone();
+    for bad in [
+        json!({"border_pages": "odd"}),
+        json!({"border_space": 40}),
+        json!({"border_shadow": "có"}),
+    ] {
+        let err = s
+            .run("design.set", &bad, &Origin::User)
+            .expect_err("refused");
+        assert_eq!(err.code(), "invalid_params", "{bad}");
+        assert_eq!(s.doc().settings(), &before, "nothing changed by {bad}");
+    }
 }
