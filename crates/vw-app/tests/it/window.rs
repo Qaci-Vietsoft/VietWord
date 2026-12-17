@@ -1391,6 +1391,11 @@ fn a_signed_in_claude_code_is_used_with_no_key_to_paste() {
     );
     let key = w.app().assistant().ai().key(&provider);
     assert!(matches!(key, Ok(None)), "no key kept");
+    // Where the text goes, said plainly: to Anthropic, through the program.
+    w.click("Đóng");
+    w.wait("where the text goes", |w| {
+        w.shows("gửi tới Anthropic qua Claude Code")
+    });
 }
 
 // platform-ai-gateway, Scenario: Chưa đăng nhập Claude Code

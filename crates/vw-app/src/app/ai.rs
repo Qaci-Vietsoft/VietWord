@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Color32, Id, Margin, Response, RichText, Stroke, Ui, vec2};
 use serde_json::json;
-use vs_ai_client::{Provider, Status, Stop, group as thousands};
+use vs_ai_client::{Kind, Provider, Status, Stop, group as thousands};
 use vw_agent::PageFacts;
 use vw_agent::assist::{Scope, Selection, Task, Tone};
 use vw_doc::{BlockId, Document};
@@ -712,6 +712,8 @@ impl VietWordApp {
         };
         let place = if provider.is_local() {
             "chạy trên máy, không gửi đi đâu".to_owned()
+        } else if provider.kind == Kind::ClaudeCode {
+            "gửi tới Anthropic qua Claude Code".to_owned()
         } else {
             format!("gửi tới {}", provider.host())
         };
