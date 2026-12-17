@@ -20,6 +20,9 @@ pub enum Kind {
     Gateway,
     Ollama,
     LmStudio,
+    /// Claude Code installed on this computer and signed in by the person with their own Claude
+    /// plan; run as a program for each request (ADR-0012, decision 9).
+    ClaudeCode,
 }
 
 /// How to talk to it.
@@ -35,7 +38,7 @@ pub(crate) enum Protocol {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 9] = [
         Kind::Anthropic,
         Kind::OpenAi,
         Kind::Gemini,
@@ -44,6 +47,7 @@ impl Kind {
         Kind::Gateway,
         Kind::Ollama,
         Kind::LmStudio,
+        Kind::ClaudeCode,
     ];
 
     /// The name in settings, policies and the key store.
@@ -57,6 +61,7 @@ impl Kind {
             Kind::Gateway => "gateway",
             Kind::Ollama => "ollama",
             Kind::LmStudio => "lm_studio",
+            Kind::ClaudeCode => "claude_code",
         }
     }
 
@@ -74,6 +79,7 @@ impl Kind {
             Kind::Gateway => "Cổng AI của tổ chức",
             Kind::Ollama => "Ollama (trên máy)",
             Kind::LmStudio => "LM Studio (trên máy)",
+            Kind::ClaudeCode => "Claude Code trên máy (gói Claude của bạn)",
         }
     }
 
@@ -86,6 +92,7 @@ impl Kind {
             Kind::Custom | Kind::Gateway => "",
             Kind::Ollama => "http://localhost:11434",
             Kind::LmStudio => "http://127.0.0.1:1234/v1",
+            Kind::ClaudeCode => "program://claude",
         }
     }
 
@@ -105,7 +112,7 @@ impl Kind {
     /// The country data is processed in, for the consent dialog.
     pub fn country(self) -> &'static str {
         match self {
-            Kind::Anthropic | Kind::OpenAi | Kind::Gemini => {
+            Kind::Anthropic | Kind::OpenAi | Kind::Gemini | Kind::ClaudeCode => {
                 "Hoa Kỳ (và nước khác theo điều khoản của nhà cung cấp)"
             }
             Kind::OpenRouter => "Hoa Kỳ, rồi chuyển tiếp tới nơi chạy mô hình bạn chọn",
@@ -137,6 +144,9 @@ impl Kind {
             Kind::Custom | Kind::Ollama | Kind::LmStudio => {
                 "Không rõ: hãy hỏi người quản lý máy chủ này."
             }
+            Kind::ClaudeCode => {
+                "Theo điều khoản gói Claude của bạn: với gói cá nhân, Anthropic chỉ dùng dữ liệu để huấn luyện khi bạn bật tùy chọn đó trong phần quyền riêng tư của tài khoản Claude."
+            }
         }
     }
 
@@ -147,6 +157,7 @@ impl Kind {
             Kind::OpenAi => Some("https://openai.com/policies/"),
             Kind::Gemini => Some("https://ai.google.dev/gemini-api/terms"),
             Kind::OpenRouter => Some("https://openrouter.ai/privacy"),
+            Kind::ClaudeCode => Some("https://www.anthropic.com/legal/consumer-terms"),
             _ => None,
         }
     }
@@ -186,6 +197,14 @@ impl Provider {
             Ok(provider)
         } else {
             Err(AiError::BadUrl)
+        }
+    }
+
+    /// A program at a known place on this computer, instead of looking for it by name.
+    pub fn program(kind: Kind, path: &std::path::Path) -> Provider {
+        Provider {
+            kind,
+            url: format!("program://{}", path.display()),
         }
     }
 
@@ -242,7 +261,7 @@ impl Kind {
     /// The context length to assume when the provider does not say.
     pub(crate) fn usual_context(self) -> u32 {
         match self {
-            Kind::Anthropic => 200_000,
+            Kind::Anthropic | Kind::ClaudeCode => 200_000,
             Kind::OpenAi => 128_000,
             Kind::Gemini => 1_000_000,
             Kind::OpenRouter | Kind::Custom | Kind::Gateway => 32_000,
@@ -263,6 +282,8 @@ impl Kind {
             Kind::OpenRouter => Some("https://openrouter.ai/settings/keys"),
             Kind::Ollama => Some("https://ollama.com/download"),
             Kind::LmStudio => Some("https://lmstudio.ai"),
+            // How to install Claude Code; signing in happens in Claude Code itself.
+            Kind::ClaudeCode => Some("https://code.claude.com/docs/en/setup"),
             Kind::Custom | Kind::Gateway => None,
         }
     }

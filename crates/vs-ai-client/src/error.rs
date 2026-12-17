@@ -53,6 +53,12 @@ pub enum AiError {
     Storage(String),
     /// Connecting in one step did not finish; says why.
     SignIn(String),
+    /// The program is not on this computer.
+    NoProgram(Kind),
+    /// The program is there but not signed in.
+    SignedOut(Kind),
+    /// The program said why it could not answer.
+    Program(String),
 }
 
 impl AiError {
@@ -78,6 +84,9 @@ impl AiError {
             AiError::BadAnswer(_) => "bad_answer",
             AiError::Storage(_) => "storage",
             AiError::SignIn(_) => "sign_in",
+            AiError::NoProgram(_) => "no_program",
+            AiError::SignedOut(_) => "signed_out",
+            AiError::Program(_) => "program_error",
         }
     }
 
@@ -144,6 +153,9 @@ impl AiError {
             }
             AiError::BadAnswer(m) => format!("Câu trả lời của mô hình không đọc được ({m})."),
             AiError::Storage(m) | AiError::SignIn(m) => m.clone(),
+            AiError::NoProgram(_) => "Chưa tìm thấy Claude Code trên máy. Cài Claude Code theo hướng dẫn, rồi bấm Kiểm tra lại.".into(),
+            AiError::SignedOut(_) => "Claude Code chưa đăng nhập. Bấm Đăng nhập, vào tài khoản Claude của bạn trên trang mở ra, rồi bấm Kiểm tra lại.".into(),
+            AiError::Program(m) => format!("Claude Code báo lỗi: {m}"),
         }
     }
 }
