@@ -1102,10 +1102,14 @@ fn call_and(
     client.join().expect("an answer").map_err(|e| e.code)
 }
 
+/// The pane's sign that outside agents may come in.
+const GATE_ON: &str = "Cổng cho agent đang bật";
+
 /// The person opens the gate and lets the agent into the document.
 fn let_in(w: &mut Window<'_>, desk: &Desk) {
     w.open_assistant();
-    w.click("Cổng: tắt");
+    w.click("Cài đặt AI");
+    w.click("Agent bên ngoài");
     w.click("Cho phép AI điều khiển VietSoft");
     w.click("Đóng");
     call_and(w, desk, tools::OUTLINE, &json!({}), |w| {
@@ -1120,11 +1124,13 @@ fn an_agent_waits_for_the_person_to_allow_it() {
     let desk = Desk::new();
     let mut w = desk.open(Some(&desk.file(&[PLAIN])));
     w.open_assistant();
-    w.click("Cổng: tắt");
+    assert!(!w.has(GATE_ON), "nothing about the gate while it is closed");
+    w.click("Cài đặt AI");
+    w.click("Agent bên ngoài");
     w.click("Cho phép AI điều khiển VietSoft");
     assert!(announced(&desk.dir).is_some());
     w.click("Đóng");
-    assert!(w.has("Cổng: bật"));
+    assert!(w.has(GATE_ON));
 
     // The agent's call waits for the answer, and goes through with it.
     let outline = json!({});
@@ -1176,7 +1182,7 @@ fn what_an_agent_did_is_listed_and_undone_as_one() {
     assert!(!w.shows("đang chờ bạn duyệt"));
 
     // Cut off by hand: the next call is refused.
-    w.click("Cổng: bật");
+    w.click(GATE_ON);
     w.click("Ngắt kết nối");
     let refused = call(&mut w, &desk, tools::OUTLINE, &json!({})).expect_err("cut off");
     assert_eq!(refused, "disconnected");
@@ -1534,4 +1540,32 @@ fn signing_in_with_chatgpt_then_the_assistant_uses_the_plan() {
     w.click("Đóng");
     w.wait("the plan named", |w| w.shows("Đang dùng gói ChatGPT"));
     assert!(w.has("Quản lý hạn mức"));
+}
+
+// AI-F01, AI-F04: the pane and the settings say what is needed and no more: the request box
+// is named for screen readers without a caption, a placed answer is not explained at length,
+// and no paragraph introduces the cards or the task packs.
+#[test]
+fn the_assistant_says_only_what_is_needed() {
+    let server = Server::start(reply("- Ý chính của bài"));
+    let desk = Desk::with_model(Kind::OpenAi, &server);
+    let mut w = desk.open(Some(&desk.file(&[PLAIN])));
+    w.open_assistant();
+    assert!(w.has("Yêu cầu cho trợ lý"), "the box has a name");
+    let words = w.everything();
+    for long in ["Shift+Enter", "Trợ lý chỉ sửa tài liệu khi", "Cổng: tắt"] {
+        assert!(!words.contains(long), "{long}");
+    }
+    w.click("Tóm tắt bài");
+    w.click("Cả tài liệu");
+    w.click("Đồng ý");
+    w.click("Gửi đi");
+    w.click("Chèn vào tài liệu");
+    assert!(w.texts().iter().any(|t| t.contains("Ý chính")));
+    assert!(!w.shows("để hoàn tác") && !w.shows("có nhãn"), "{}", w.everything());
+    w.click("Cài đặt AI");
+    assert!(w.has("Mô hình trên máy"));
+    assert!(!w.shows("Nhanh nhất"), "no paragraph above the cards");
+    w.click("Gói tác vụ");
+    assert!(!w.shows("Gói tác vụ là"), "no paragraph above the packs");
 }
