@@ -32,6 +32,8 @@ pub(crate) struct Desk {
     policy: Policy,
     /// The gateway for connecting in one step, at this address.
     gateway: Option<String>,
+    /// Claude Code at this place, instead of looking for it.
+    claude_code: Option<PathBuf>,
 }
 
 impl Desk {
@@ -41,6 +43,7 @@ impl Desk {
             keys: Shared::default(),
             policy: Policy::default(),
             gateway: None,
+            claude_code: None,
         }
     }
 
@@ -85,6 +88,8 @@ impl Desk {
                 let provider = Provider::at(Kind::OpenRouter, url).expect("an address");
                 (provider, format!("{url}/auth"))
             }),
+            claude_code: (self.claude_code.as_deref())
+                .map(|path| Provider::program(Kind::ClaudeCode, path)),
         };
         let file = file.map(Path::to_owned);
         let mut window = Harness::builder()
@@ -1335,4 +1340,80 @@ fn every_tab_and_dialog_names_its_controls() {
     for name in ["Chân trang", "Số trang", "Canh số trang"] {
         assert!(w.has(name), "{name}");
     }
+}
+
+/// A stand-in `claude` that answers whether it is signed in with `auth`, as Claude Code does.
+fn claude_code(desk: &mut Desk, auth: &str) {
+    let dir = desk.dir.join("chuong-trinh");
+    std::fs::create_dir_all(&dir).expect("a folder");
+    std::fs::write(dir.join("auth.json"), auth).expect("written");
+    let d = dir.display();
+    #[cfg(windows)]
+    let (program, script) = (
+        dir.join("claude.cmd"),
+        format!("@echo off\r\ntype \"{d}\\auth.json\"\r\n"),
+    );
+    #[cfg(not(windows))]
+    let (program, script) = (
+        dir.join("claude"),
+        format!("#!/bin/sh\ncat '{d}/auth.json'\n"),
+    );
+    std::fs::write(&program, script).expect("written");
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(&program, mode).expect("set");
+    }
+    desk.claude_code = Some(program);
+}
+
+// platform-ai-gateway, Scenario: Đã đăng nhập Claude Code
+#[test]
+fn a_signed_in_claude_code_is_used_with_no_key_to_paste() {
+    let mut desk = Desk::new();
+    claude_code(&mut desk, r#"{"loggedIn":true,"authMethod":"claude.ai"}"#);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Claude Code trên máy");
+    w.wait("its models", |w| w.has("sonnet"));
+    assert!(!w.has("Khóa API"), "nothing to paste");
+    w.click("sonnet");
+    w.click("Dùng mô hình này");
+    let ready = match w.app().assistant().ai().status() {
+        vs_ai_client::Status::Ready { model, provider } => Some((provider, model.id)),
+        _ => None,
+    };
+    let (provider, model) = ready.expect("the assistant is ready");
+    assert_eq!(
+        (provider.kind, model.as_str()),
+        (Kind::ClaudeCode, "sonnet")
+    );
+    let key = w.app().assistant().ai().key(&provider);
+    assert!(matches!(key, Ok(None)), "no key kept");
+}
+
+// platform-ai-gateway, Scenario: Chưa đăng nhập Claude Code
+#[test]
+fn a_signed_out_claude_code_offers_to_sign_in() {
+    let mut desk = Desk::new();
+    claude_code(&mut desk, r#"{"loggedIn":false}"#);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Claude Code trên máy");
+    w.wait("the reason", |w| w.shows("Claude Code chưa đăng nhập"));
+    assert!(w.has("Đăng nhập") && w.has("Kiểm tra lại"));
+}
+
+// platform-ai-gateway, Scenario: Chưa cài Claude Code
+#[test]
+fn without_claude_code_the_way_to_install_it_is_shown() {
+    let mut desk = Desk::new();
+    desk.claude_code = Some(desk.dir.join("không-có").join("claude.cmd"));
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Claude Code trên máy");
+    w.wait("the reason", |w| w.shows("Chưa tìm thấy Claude Code"));
+    assert!(w.has("Hướng dẫn cài Claude Code") && w.has("Kiểm tra lại"));
+    assert!(!w.has("Đăng nhập"));
 }

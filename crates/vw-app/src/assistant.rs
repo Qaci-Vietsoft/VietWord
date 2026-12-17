@@ -110,6 +110,8 @@ pub struct Assistant {
     sign_in: Option<(Cancel, String)>,
     /// The gateway for one-step connections, when not OpenRouter's own.
     gateway: Option<(Provider, String)>,
+    /// Where Claude Code is looked for.
+    claude_code: Provider,
 }
 
 /// How long a one-step connection waits for the person in the browser.
@@ -192,6 +194,7 @@ impl Assistant {
             found: None,
             sign_in: None,
             gateway: None,
+            claude_code: Provider::new(Kind::ClaudeCode),
         };
         a.read_packs();
         a
@@ -458,6 +461,11 @@ impl Assistant {
     /// Looks for a model on this computer, on another thread.
     pub fn find_local(&mut self) {
         self.probe_with(vs_ai_client::find_local);
+    }
+
+    /// Uses Claude Code at a known place instead of looking for it by name.
+    pub fn set_claude_code(&mut self, at: Option<Provider>) {
+        self.claude_code = at.unwrap_or_else(|| Provider::new(Kind::ClaudeCode));
     }
 
     /// Uses another gateway for one-step connections, such as an organization's own.

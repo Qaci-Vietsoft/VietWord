@@ -384,6 +384,8 @@ pub struct Setup {
     /// Where connecting in one step goes: the gateway and its page for allowing the app.
     /// `None` is OpenRouter's own.
     pub gateway: Option<(Provider, String)>,
+    /// Claude Code at a known place; `None` looks for it by name.
+    pub claude_code: Option<Provider>,
 }
 
 impl Setup {
@@ -394,6 +396,7 @@ impl Setup {
             policy: Policy::load(),
             keys: Box::new(|| Box::new(OsKeys::new(vw_mcp::KEY_SERVICE))),
             gateway: None,
+            claude_code: None,
         }
     }
 }
@@ -482,6 +485,7 @@ impl VietWordApp {
             assistant: {
                 let mut a = Assistant::new(ai, setup.dir.join("packs"), wake);
                 a.set_gateway(setup.gateway);
+                a.set_claude_code(setup.claude_code);
                 a
             },
             agents: Some(agents),

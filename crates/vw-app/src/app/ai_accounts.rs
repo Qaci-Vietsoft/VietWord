@@ -42,6 +42,7 @@ impl Pick {
             Pick::Key(Kind::OpenRouter) => "OpenRouter",
             Pick::Key(Kind::Custom) => "Máy chủ khác",
             Pick::Key(Kind::Gateway) => "Tài khoản tổ chức",
+            Pick::Key(Kind::ClaudeCode) => "Claude Code trên máy",
             Pick::Key(Kind::Ollama | Kind::LmStudio) | Pick::Local => "Mô hình trên máy",
             Pick::Agents => "Ứng dụng AI bạn đang dùng",
         }
@@ -63,6 +64,9 @@ impl Pick {
             Pick::Key(Kind::Ollama | Kind::LmStudio) | Pick::Local => {
                 "Ollama hoặc LM Studio. Miễn phí, không gửi đi đâu."
             }
+            Pick::Key(Kind::ClaudeCode) => {
+                "Dùng gói Claude (Pro, Max…) bạn đang có, không cần khóa API. Cần cài Claude Code."
+            }
             Pick::Agents => "Claude Desktop, Cursor… làm việc trong VietWord bằng gói của bạn.",
         }
     }
@@ -77,6 +81,7 @@ impl Pick {
             Pick::Key(Kind::OpenRouter) => ("R", Color32::from_rgb(0x5B, 0x4B, 0xC4)),
             Pick::Key(Kind::Custom) => ("…", theme::MUTED_FG),
             Pick::Key(Kind::Gateway) => ("T", Color32::from_rgb(0x0F, 0x76, 0x6E)),
+            Pick::Key(Kind::ClaudeCode) => ("C", Color32::from_rgb(0x8A, 0x45, 0x2A)),
             Pick::Key(Kind::Ollama | Kind::LmStudio) | Pick::Local => {
                 ("M", Color32::from_rgb(0x16, 0x65, 0x34))
             }
