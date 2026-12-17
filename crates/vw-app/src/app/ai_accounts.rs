@@ -53,27 +53,17 @@ impl Pick {
 
     pub(super) fn about(self) -> &'static str {
         match self {
-            Pick::Gateway => {
-                "Nhanh nhất: vào tài khoản trên trình duyệt, bấm cho phép là dùng được. Không phải dán khóa."
-            }
-            Pick::Key(Kind::Anthropic) => "Khóa API từ Claude Console. Trả theo lượng dùng.",
-            Pick::Key(Kind::OpenAi) => "Khóa API từ OpenAI Platform. Trả theo lượng dùng.",
-            Pick::Key(Kind::Gemini) => "Khóa từ Google AI Studio. Có gói miễn phí.",
-            Pick::Key(Kind::OpenRouter) => "Một khóa dùng được mô hình của nhiều hãng.",
-            Pick::Key(Kind::Custom) => "Địa chỉ tương thích OpenAI, ví dụ máy chủ của trường.",
-            Pick::Key(Kind::Gateway) => {
-                "Đăng nhập bằng tài khoản trường hoặc công ty là dùng được. Tổ chức lo khóa và chi phí."
-            }
-            Pick::Key(Kind::Ollama | Kind::LmStudio) | Pick::Local => {
-                "Ollama hoặc LM Studio. Miễn phí, không gửi đi đâu."
-            }
-            Pick::Key(Kind::ChatGpt) => {
-                "Dùng gói ChatGPT Plus hoặc Pro bạn đang có, không cần khóa API. Đăng nhập trên trang của OpenAI."
-            }
-            Pick::Key(Kind::ClaudeCode) => {
-                "Dùng gói Claude (Pro, Max…) bạn đang có, không cần khóa API. Cần cài Claude Code."
-            }
-            Pick::Agents => "Claude Desktop, Cursor… làm việc trong VietWord bằng gói của bạn.",
+            Pick::Gateway => "Một chạm qua OpenRouter",
+            Pick::Key(Kind::Anthropic) => "Khóa API Claude",
+            Pick::Key(Kind::OpenAi) => "Khóa API OpenAI",
+            Pick::Key(Kind::Gemini) => "Khóa API Gemini",
+            Pick::Key(Kind::OpenRouter) => "Khóa API OpenRouter",
+            Pick::Key(Kind::Custom) => "Máy chủ tương thích OpenAI",
+            Pick::Key(Kind::Gateway) => "Tài khoản trường, công ty",
+            Pick::Key(Kind::Ollama | Kind::LmStudio) | Pick::Local => "Ollama, LM Studio",
+            Pick::Key(Kind::ChatGpt) => "Gói Plus, Pro",
+            Pick::Key(Kind::ClaudeCode) => "Gói Claude Pro, Max",
+            Pick::Agents => "Claude Desktop, Cursor qua MCP",
         }
     }
 

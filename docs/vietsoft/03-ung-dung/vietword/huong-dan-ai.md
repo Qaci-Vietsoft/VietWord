@@ -136,7 +136,7 @@ VietWord giữ cho bạn các quyền sau:
 - Tên agent do ứng dụng tự khai. VietWord không xác minh được tên này.
 - Xong việc thì tắt cổng, hoặc bấm **Ngắt kết nối** cạnh tên agent.
 
-Cổng chỉ nhận kết nối từ chính máy bạn và cần mã truy cập. Đừng gửi mã này cho ai. Lỡ lộ thì bấm **Đổi mã truy cập**.
+Khi cổng đang bật, đầu ngăn trợ lý có biểu tượng phích cắm; bấm vào để xem agent nào đang kết nối, hoặc tắt cổng. Cổng chỉ nhận kết nối từ chính máy bạn và cần mã truy cập. Đừng gửi mã này cho ai. Lỡ lộ thì bấm **Đổi mã truy cập**.
 
 ## 6. Khi gặp trục trặc
 

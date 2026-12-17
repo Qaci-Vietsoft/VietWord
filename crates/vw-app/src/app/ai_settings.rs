@@ -248,10 +248,6 @@ impl VietWordApp {
         }
         self.connected(ui, st, &status);
         section(ui, "Thêm tài khoản AI");
-        ui.label(muted(
-            "Nhanh nhất là thẻ đầu tiên: vào tài khoản trên trình duyệt rồi bấm cho phép. Các thẻ khác dùng khóa API của chính bạn, hoặc mô hình chạy trên máy.",
-        ));
-        ui.add_space(2.0);
         let picks = self.picks();
         if let Some(pick) = ai_accounts::cards(ui, &picks, None, 2) {
             self.pick(st, pick);
@@ -1171,7 +1167,6 @@ impl VietWordApp {
     // ---- packs and the log
 
     fn packs_tab(&mut self, ui: &mut Ui, st: &mut Settings) {
-        ui.label("Gói tác vụ là các câu lệnh soạn sẵn do khoa, trường hoặc VietSoft chia sẻ. Gói chỉ chứa chữ, và bạn luôn đọc được cả câu lệnh trước khi gửi.");
         let mut remove = None;
         for pack in self.assistant.packs() {
             ui.add_space(6.0);
