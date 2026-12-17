@@ -6,11 +6,12 @@ VietWord cài xong thì AI đang tắt. Khi chưa kết nối mô hình nào, Vi
 
 ## 1. Kết nối một mô hình AI
 
-Bấm **Trợ lý AI** ở cạnh phải cửa sổ. Khi chưa kết nối, ngăn trợ lý hiện danh sách tài khoản AI để chọn: **Claude, ChatGPT, Gemini** (kết nối một chạm), Claude, OpenAI, Google Gemini, OpenRouter, mô hình trên máy, máy chủ khác, và ứng dụng AI bạn đang dùng. Danh sách này cũng có trong **Cài đặt AI**, mục **Mô hình**. Các cách:
+Bấm **Trợ lý AI** ở cạnh phải cửa sổ. Khi chưa kết nối, ngăn trợ lý hiện danh sách tài khoản AI để chọn: **Claude, ChatGPT, Gemini** (kết nối một chạm), **Claude Code trên máy**, Claude, OpenAI, Google Gemini, OpenRouter, mô hình trên máy, máy chủ khác, và ứng dụng AI bạn đang dùng. Danh sách này cũng có trong **Cài đặt AI**, mục **Mô hình**. Các cách:
 
 | Cách | Hợp khi | Chữ trong tài liệu đi đâu |
 |---|---|---|
 | Kết nối một chạm | Muốn dùng ngay Claude, ChatGPT hoặc Gemini, không muốn chép khóa | Gửi tới OpenRouter rồi tới hãng của mô hình bạn chọn |
+| Claude Code trên máy | Bạn đã có gói Claude (Pro, Max…), không muốn trả thêm theo lượng dùng | Gửi tới Anthropic qua Claude Code, tính vào hạn mức gói của bạn |
 | Mô hình trên máy | Tài liệu có thông tin riêng tư, hoặc máy không có mạng | Không rời khỏi máy |
 | Khóa API của bạn | Cần câu trả lời tốt hơn, chấp nhận trả tiền cho nhà cung cấp | Gửi tới nhà cung cấp bạn chọn |
 | Agent bên ngoài | Bạn đã dùng sẵn một ứng dụng AI có hỗ trợ MCP | Ứng dụng đó đọc qua VietWord, xem mục 5 |
@@ -26,6 +27,17 @@ Nếu trường hoặc công ty của bạn có cổng AI riêng, thẻ đầu t
 3. Quay lại VietWord: đã kết nối, không phải chép hay dán khóa. Bấm **Dùng Claude**, **Dùng ChatGPT** hoặc **Dùng Gemini** là dùng được ngay. Muốn mô hình khác, mở **Mô hình khác**.
 
 Chi phí tính vào tài khoản OpenRouter của bạn theo lượng dùng; nạp tiền tại openrouter.ai. VietWord không thấy mật khẩu của bạn: trang cho phép là của OpenRouter, và VietWord chỉ nhận một khóa của tài khoản bạn, cất trong kho mật khẩu của hệ điều hành. Muốn thu hồi, xóa khóa "VietWord" trong trang Keys của OpenRouter, hoặc bấm **Gỡ** trong **Cài đặt AI**.
+
+### Claude Code trên máy: dùng gói Claude bạn đang có
+
+Cách này dành cho người đã trả gói Claude (Pro, Max…) và không muốn tạo khóa API.
+
+1. Cài Claude Code theo [hướng dẫn của Anthropic](https://code.claude.com/docs/en/setup). Bạn chỉ cài một lần.
+2. Trong VietWord, bấm thẻ **Claude Code trên máy**. VietWord tự tìm Claude Code và hỏi nó đã đăng nhập chưa.
+3. Nếu VietWord báo **Claude Code chưa đăng nhập**, bấm **Đăng nhập**. Một cửa sổ dòng lệnh mở ra và trình duyệt mở trang đăng nhập của Anthropic. Vào tài khoản Claude của bạn ở đó, rồi quay lại VietWord bấm **Kiểm tra lại**.
+4. Chọn mô hình (`sonnet` hợp với hầu hết việc viết; `opus` tốt hơn nhưng tốn hạn mức hơn; `haiku` nhanh nhất), bấm **Dùng mô hình này**.
+
+Yêu cầu tính vào hạn mức gói Claude của bạn, không tính tiền theo lượng dùng. VietWord không thấy mật khẩu và không giữ thông tin đăng nhập: Claude Code tự giữ. Mỗi lần trợ lý hỏi, VietWord chạy Claude Code trong một thư mục tạm rỗng rồi xóa đi; Claude Code không được đọc tệp hay chạy lệnh trên máy bạn, và không lưu lại cuộc trò chuyện. Chữ trong tài liệu vẫn đi tới Anthropic, nên lần đầu VietWord vẫn hỏi bạn đồng ý, và vẫn che số điện thoại, số căn cước như với nhà cung cấp khác.
 
 ### Mô hình trên máy
 
@@ -118,6 +130,8 @@ Cổng chỉ nhận kết nối từ chính máy bạn và cần mã truy cập.
 | Bạn thấy | Cách xử lý |
 |---|---|
 | "Khóa không hợp lệ hoặc đã bị thu hồi" | Dán lại khóa, kiểm tra không thiếu ký tự; tạo khóa mới nếu cần |
+| "Chưa tìm thấy Claude Code trên máy" | Cài Claude Code theo hướng dẫn trong thẻ; cài xong, đóng rồi mở lại VietWord nếu bấm **Kiểm tra lại** vẫn không thấy |
+| "Claude Code chưa đăng nhập" | Bấm **Đăng nhập**, vào tài khoản Claude trên trang mở ra, rồi bấm **Kiểm tra lại** |
 | Không thấy mô hình trên máy | Mở Ollama hoặc LM Studio, tải ít nhất một mô hình, bấm **Tìm lại** |
 | Tài liệu quá dài | Tóm tắt từng chương, hoặc chọn mô hình đọc được nhiều hơn |
 | "Tổ chức của bạn đã tắt tính năng AI" | Máy do trường quản lý; hỏi người quản lý máy |

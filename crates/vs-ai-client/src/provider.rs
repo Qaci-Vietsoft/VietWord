@@ -215,6 +215,10 @@ impl Provider {
     /// Host and port, as written in the address.
     pub fn host(&self) -> &str {
         let rest = self.url.split_once("://").map_or("", |(_, r)| r);
+        if self.kind.runs_program() {
+            // The program's name, not the folder it is in.
+            return rest.rsplit(['/', '\\']).next().unwrap_or_default();
+        }
         rest.split('/').next().unwrap_or_default()
     }
 
@@ -236,7 +240,13 @@ impl Provider {
 
     /// Own servers and programs may not ask for a key; the named providers do.
     pub(crate) fn works_without_key(&self) -> bool {
-        self.kind.is_program() || self.kind == Kind::Custom
+        self.kind.is_program() || matches!(self.kind, Kind::Custom | Kind::ClaudeCode)
+    }
+
+    /// Whether requests are paid by the token. A model on this computer costs nothing more, and
+    /// a plan run through a program is paid by the month.
+    pub(crate) fn is_metered(&self) -> bool {
+        !self.is_local() && !self.kind.runs_program()
     }
 
     /// The name of its key in the key store. With the host in it, so a key is never sent to

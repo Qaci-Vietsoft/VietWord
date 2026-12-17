@@ -463,6 +463,17 @@ impl Assistant {
         self.probe_with(vs_ai_client::find_local);
     }
 
+    /// Looks for Claude Code and asks whether it is signed in, on another thread.
+    pub fn find_claude_code(&mut self) {
+        self.probe(self.claude_code.clone(), None);
+    }
+
+    /// Opens Claude Code's own sign-in in a terminal window: the person signs in on
+    /// Anthropic's page, and Claude Code keeps it. The error is in Vietnamese.
+    pub fn sign_in_claude_code(&self) -> Result<(), String> {
+        vs_ai_client::open_sign_in(&self.claude_code).map_err(|e| e.message_vi())
+    }
+
     /// Uses Claude Code at a known place instead of looking for it by name.
     pub fn set_claude_code(&mut self, at: Option<Provider>) {
         self.claude_code = at.unwrap_or_else(|| Provider::new(Kind::ClaudeCode));

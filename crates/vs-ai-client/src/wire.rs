@@ -245,6 +245,9 @@ fn tokens(v: &Value) -> Option<u32> {
 
 /// The models a provider offers with this key. Also how a key is tested.
 pub(crate) fn models(provider: &Provider, key: Option<&Secret>) -> Result<Vec<Model>, AiError> {
+    if provider.kind.runs_program() {
+        return crate::program::models(provider);
+    }
     let base = provider.url();
     let usual = provider.kind.usual_context();
     let get = |url: &str| call(provider, key, url, None, true).and_then(json_of);
@@ -410,6 +413,9 @@ pub(crate) fn chat(
     cancel: &Cancel,
     on_text: &mut dyn FnMut(&str),
 ) -> Result<Answer, AiError> {
+    if chat.provider.kind.runs_program() {
+        return crate::program::chat(chat, cancel, on_text);
+    }
     let protocol = chat.provider.kind.protocol();
     let path = match protocol {
         Protocol::Messages => "/v1/messages",

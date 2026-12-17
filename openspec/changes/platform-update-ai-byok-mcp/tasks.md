@@ -17,7 +17,7 @@
 - [x] 1.11 Nút "Thêm vào Claude Desktop", "Thêm vào Cursor" trong mục Agent bên ngoài; test các scenario của "Thêm VietSoft vào ứng dụng AI bằng một nút" (3). Requirement mới, cần BA duyệt
 - [x] 1.12 Thẻ "Tài khoản tổ chức": cổng AI của tổ chức trong chính sách, đăng nhập qua trình duyệt, tự chọn mô hình mặc định; test các scenario của "Đăng nhập tài khoản tổ chức" (3). Requirement mới, cần BA duyệt; phía cổng (ADR-0005) do đội nền tảng làm
 
-- [ ] 1.13 Thẻ "Claude Code trên máy": tìm chương trình, kiểm tra đăng nhập, gọi không tương tác trong thư mục tạm rỗng, nút Đăng nhập mở luồng của Anthropic; test các scenario của "Dùng Claude Code đã đăng nhập trên máy" (5). Requirement mới, cần BA duyệt; trước khi phát hành, VietSoft cần chấp nhận Commercial Terms của Anthropic (điều kiện của mục "Can customers offer Claude Code in their products?")
+- [x] 1.13 Thẻ "Claude Code trên máy": tìm chương trình, kiểm tra đăng nhập, gọi không tương tác trong thư mục tạm rỗng, nút Đăng nhập mở luồng của Anthropic; test các scenario của "Dùng Claude Code đã đăng nhập trên máy" (5). Requirement mới, cần BA duyệt; trước khi phát hành, VietSoft cần chấp nhận Commercial Terms của Anthropic (điều kiện của mục "Can customers offer Claude Code in their products?") — *nhánh `feat/claude-code-cli`*
 
 ## 2. `vs-mcp`
 

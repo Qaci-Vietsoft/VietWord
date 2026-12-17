@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use eframe::egui::{self, Id, Margin, RichText, Stroke, Ui, vec2};
-use vs_ai_client::{Allowed, Kind, Price, Provider, Secret, Status, group as thousands};
+use vs_ai_client::{AiError, Allowed, Kind, Price, Provider, Secret, Status, group as thousands};
 
 use super::ai::{OFF_BY_POLICY, bold, modal, muted, primary, primary_if};
 use super::ai_accounts::{self, Ask, Pick};
@@ -67,6 +67,8 @@ enum Way {
     Gateway,
     Key,
     Local,
+    /// Claude Code on this computer, signed in with the person's own plan.
+    ClaudeCode,
 }
 
 pub(super) struct Settings {
@@ -236,6 +238,7 @@ impl VietWordApp {
                 Some(Way::Gateway) => self.gateway_form(ui, st),
                 Some(Way::Key) => self.key_form(ui, st),
                 Some(Way::Local) => self.local_form(ui, st),
+                Some(Way::ClaudeCode) => self.claude_code_form(ui, st),
                 None => {}
             }
             return;
@@ -276,6 +279,10 @@ impl VietWordApp {
                 } else {
                     self.assistant.forget_found();
                 }
+            }
+            Pick::Key(Kind::ClaudeCode) => {
+                st.way = Some(Way::ClaudeCode);
+                self.assistant.find_claude_code();
             }
             Pick::Key(kind) => {
                 if st.way != Some(Way::Key) || st.kind != kind {
@@ -430,7 +437,7 @@ impl VietWordApp {
                     }
                 }
                 ui.label(muted(
-                    "Gói chat trả theo tháng (Claude Pro, ChatGPT Plus…) không dùng được ở đây; muốn dùng gói đó, chọn thẻ \"Ứng dụng AI bạn đang dùng\". Khóa được cất trong kho khóa của hệ điều hành, không ghi vào tệp nào của VietWord.",
+                    "Gói chat trả theo tháng không dùng được ở đây. Có gói Claude (Pro, Max…) thì chọn thẻ \"Claude Code trên máy\"; gói khác thì chọn thẻ \"Ứng dụng AI bạn đang dùng\". Khóa được cất trong kho khóa của hệ điều hành, không ghi vào tệp nào của VietWord.",
                 ));
                 let step = if st.kind.sign_in_url().is_some() {
                     "Bước 3. Kết nối"
@@ -624,6 +631,63 @@ impl VietWordApp {
         egui::CollapsingHeader::new(RichText::new("Mô hình khác").size(13.0))
             .id_salt("ai-gateway-more")
             .show(ui, |ui| self.found_models(ui, st));
+    }
+
+    /// Claude Code on this computer: where it is, whether it is signed in, then its models.
+    fn claude_code_form(&mut self, ui: &mut Ui, st: &mut Settings) {
+        let probe = vs_ai_client::Provider::new(Kind::ClaudeCode);
+        if !self.assistant.ai().policy().allows(&probe) {
+            danger(ui, "Tổ chức của bạn không cho dùng nhà cung cấp này.");
+            return;
+        }
+        let missing = AiError::NoProgram(Kind::ClaudeCode).message_vi();
+        let signed_out = AiError::SignedOut(Kind::ClaudeCode).message_vi();
+        egui::Frame::new()
+            .fill(theme::BG)
+            .corner_radius(10)
+            .inner_margin(Margin::same(12))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(bold("Dùng gói Claude của bạn qua Claude Code"));
+                let why = match self.assistant.found() {
+                    Some(Err(why)) => Some(why.clone()),
+                    _ => None,
+                };
+                if self.assistant.is_probing() {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Đang tìm Claude Code trên máy…");
+                    });
+                } else if let Some(why) = why {
+                    danger(ui, &why);
+                    if why == missing {
+                        ui.label("Cài Claude Code theo hướng dẫn của Anthropic, đăng nhập bằng tài khoản Claude của bạn, rồi bấm Kiểm tra lại.");
+                        if let Some(url) = Kind::ClaudeCode.sign_in_url() {
+                            ui.hyperlink_to("Hướng dẫn cài Claude Code", url);
+                        }
+                    } else if why == signed_out && primary(ui, "Đăng nhập") {
+                        st.message = Some(match self.assistant.sign_in_claude_code() {
+                            Ok(()) => (
+                                "Cửa sổ đăng nhập của Claude Code đã mở. Đăng nhập xong thì bấm Kiểm tra lại.".to_owned(),
+                                false,
+                            ),
+                            Err(e) => (e, true),
+                        });
+                    }
+                } else {
+                    self.found_models(ui, st);
+                }
+                if !self.assistant.is_probing()
+                    && !matches!(self.assistant.found(), Some(Ok(_)))
+                    && ui.button("Kiểm tra lại").clicked()
+                {
+                    st.message = None;
+                    self.assistant.find_claude_code();
+                }
+                ui.label(muted(
+                    "VietWord chạy Claude Code bạn đã cài; yêu cầu tính vào hạn mức gói Claude của bạn. VietWord không thấy và không giữ thông tin đăng nhập. Mỗi yêu cầu chạy trong một thư mục tạm rỗng, Claude Code không được đọc tệp hay chạy lệnh.",
+                ));
+            });
     }
 
     fn local_form(&mut self, ui: &mut Ui, st: &mut Settings) {

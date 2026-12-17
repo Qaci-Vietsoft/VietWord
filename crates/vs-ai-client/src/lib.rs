@@ -14,6 +14,7 @@ mod files;
 mod keys;
 mod log;
 mod policy;
+mod program;
 mod provider;
 mod settings;
 mod shield;
@@ -28,6 +29,7 @@ pub use error::{AiError, group};
 pub use keys::{KeyStore, MemoryKeys, OsKeys, Secret};
 pub use log::{EXCERPT_CHARS, LOG_CAP, LogEntry};
 pub use policy::{Allowed, OrgGateway, Policy};
+pub use program::open_sign_in;
 pub use provider::{Kind, Model, Provider};
 pub use settings::{Consent, Price, Settings};
 pub use shield::{Restorer, Shield};
@@ -352,9 +354,13 @@ impl Ai {
                 model: model.id,
             });
         }
-        let price = self.settings.price(&provider, &model.id).filter(|_| !local);
+        let metered = provider.is_metered();
+        let price = self
+            .settings
+            .price(&provider, &model.id)
+            .filter(|_| metered);
         let cost = price.map(|p| cost_of(p, input_tokens, output_tokens));
-        if let Some(cap) = self.settings.daily_cap.filter(|_| !local) {
+        if let Some(cap) = self.settings.daily_cap.filter(|_| metered) {
             let Some(cost) = cost else {
                 return Err(AiError::NoPrice { model: model.id });
             };
