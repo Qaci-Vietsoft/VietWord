@@ -10,8 +10,8 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 use unicode_normalization::UnicodeNormalization;
 use vw_doc::{
-    Align, Block, BlockId, BorderLine, Document, FromTop, Image, NumberPlace, PageBorder,
-    PageSetup, Watermark, Wrap, sniff_image,
+    Align, Block, BlockId, BorderLine, BorderPages, Document, FromTop, Image, NumberPlace,
+    PageBorder, PageSetup, Watermark, Wrap, sniff_image,
 };
 
 use crate::commands::{Track, index, param, refuse_agents};
@@ -71,8 +71,8 @@ pub(crate) fn infos() -> Vec<CommandInfo> {
         ),
         info(
             "design.set",
-            "Thiết kế trang cho cả tài liệu: watermark (chữ; rỗng để bỏ), watermark_layout (diagonal, horizontal), watermark_color, page_color (#RRGGBB hoặc null), border (none, single, double), border_color, border_width (pt), font và size của thân bài, heading_color (#RRGGBB hoặc null) của đề mục.",
-            "Design the pages of the whole document: watermark (text; empty to remove), watermark_layout (diagonal, horizontal), watermark_color, page_color (#RRGGBB or null), border (none, single, double), border_color, border_width (pt), body font and size, heading_color (#RRGGBB or null).",
+            "Thiết kế trang cho cả tài liệu: watermark (chữ; rỗng để bỏ), watermark_layout (diagonal, horizontal), watermark_color, page_color (#RRGGBB hoặc null), border (none, single, dotted, dashed, double, triple, thick_thin, thin_thick, wave), border_color, border_width (pt), border_shadow, border_space (pt từ mép giấy, 0–31), border_pages (all, first, not_first), font và size của thân bài, heading_color (#RRGGBB hoặc null) của đề mục.",
+            "Design the pages of the whole document: watermark (text; empty to remove), watermark_layout (diagonal, horizontal), watermark_color, page_color (#RRGGBB or null), border (none, single, dotted, dashed, double, triple, thick_thin, thin_thick, wave), border_color, border_width (pt), border_shadow, border_space (pt from the paper's edge, 0–31), border_pages (all, first, not_first), body font and size, heading_color (#RRGGBB or null).",
             vec![
                 param("watermark", Str, false),
                 param("watermark_layout", Str, false),
@@ -81,6 +81,9 @@ pub(crate) fn infos() -> Vec<CommandInfo> {
                 param("border", Str, false),
                 param("border_color", Str, false),
                 param("border_width", Number, false),
+                param("border_shadow", Bool, false),
+                param("border_space", Number, false),
+                param("border_pages", Str, false),
                 param("font", OptionalString, false),
                 param("size", Number, false),
                 param("heading_color", OptionalString, false),
@@ -524,6 +527,25 @@ fn color_param(p: &Map<String, Value>, name: &str) -> Result<Option<Option<[u8; 
     }
 }
 
+/// The page border lines by their names in `design.set`.
+const LINES: [(&str, BorderLine); 8] = [
+    ("single", BorderLine::Single),
+    ("dotted", BorderLine::Dotted),
+    ("dashed", BorderLine::Dashed),
+    ("double", BorderLine::Double),
+    ("triple", BorderLine::Triple),
+    ("thick_thin", BorderLine::ThickThin),
+    ("thin_thick", BorderLine::ThinThick),
+    ("wave", BorderLine::Wave),
+];
+
+fn line_name(line: BorderLine) -> &'static str {
+    LINES
+        .iter()
+        .find(|(_, l)| *l == line)
+        .map_or("single", |(n, _)| n)
+}
+
 fn design_json(s: &vw_doc::Settings) -> Value {
     let hex = |c: [u8; 3]| format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2]);
     let d = &s.design;
@@ -535,9 +557,16 @@ fn design_json(s: &vw_doc::Settings) -> Value {
         })),
         "page_color": d.page_color.map(hex),
         "border": d.border.map(|b| json!({
-            "line": match b.line { BorderLine::Double => "double", _ => "single" },
+            "line": line_name(b.line),
             "color": hex(b.color),
             "width": b.width_pt,
+            "shadow": b.shadow,
+            "space": b.space_pt,
+            "pages": match b.pages {
+                BorderPages::All => "all",
+                BorderPages::FirstOnly => "first",
+                BorderPages::AllButFirst => "not_first",
+            },
         })),
         "font": s.base.font,
         "size": s.base.size_pt,
@@ -591,10 +620,38 @@ fn design_set(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
     let line = match p.get("border").and_then(Value::as_str) {
         None => None,
         Some("none") => Some(None),
-        Some("single") => Some(Some(BorderLine::Single)),
-        Some("double") => Some(Some(BorderLine::Double)),
+        Some(name) => match LINES.iter().find(|(n, _)| *n == name) {
+            Some((_, line)) => Some(Some(*line)),
+            None => {
+                return Err(bad(
+                    "Tham số 'border' phải là none, single, dotted, dashed, double, triple, thick_thin, thin_thick hoặc wave.",
+                ));
+            }
+        },
+    };
+    let shadow = match p.get("border_shadow") {
+        None => None,
+        Some(Value::Bool(b)) => Some(*b),
+        Some(_) => return Err(bad("Tham số 'border_shadow' phải là true hoặc false.")),
+    };
+    let space = match p.get("border_space").and_then(Value::as_f64) {
+        Some(v) if !(0.0..=31.0).contains(&v) => {
+            return Err(bad("Khoảng cách viền tới mép trang phải từ 0 đến 31 pt."));
+        }
+        v => v.map(|v| v as f32),
+    };
+    if p.get("border_space").is_some_and(|v| !v.is_number()) {
+        return Err(bad("Tham số 'border_space' phải là một số."));
+    }
+    let pages = match p.get("border_pages").and_then(Value::as_str) {
+        None => None,
+        Some("all") => Some(BorderPages::All),
+        Some("first") => Some(BorderPages::FirstOnly),
+        Some("not_first") => Some(BorderPages::AllButFirst),
         Some(_) => {
-            return Err(bad("Tham số 'border' phải là none, single hoặc double."));
+            return Err(bad(
+                "Tham số 'border_pages' phải là all, first hoặc not_first.",
+            ));
         }
     };
     let width = match p.get("border_width").and_then(Value::as_f64) {
@@ -618,6 +675,15 @@ fn design_set(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
         }
         if let Some(c) = border_color {
             b.color = c;
+        }
+        if let Some(on) = shadow {
+            b.shadow = on;
+        }
+        if let Some(v) = space {
+            b.space_pt = v;
+        }
+        if let Some(v) = pages {
+            b.pages = v;
         }
     }
 

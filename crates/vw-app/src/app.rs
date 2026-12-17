@@ -18,8 +18,8 @@ use serde_json::json;
 use vs_ai_client::{Ai, KeyStore, OsKeys, Policy, Provider};
 use vs_text_vi::Marks;
 use vw_doc::{
-    Align as ParaAlign, BlockId, BorderLine, Image, ListKind, NumberPlace, TextFormat, VertAlign,
-    Wrap,
+    Align as ParaAlign, BlockId, BorderLine, BorderPages, Image, ListKind, NumberPlace, PageBorder,
+    TextFormat, VertAlign, Wrap,
 };
 use vw_docx::{BUILTIN_STYLES, DEFAULT_FONT};
 use vw_engine::{Origin, Session};
@@ -135,6 +135,10 @@ enum Action {
     Design(serde_json::Value),
     /// Asks for a watermark of one's own.
     Watermark,
+    /// Asks for a page border of one's own.
+    PageBorder,
+    /// Asks for a page colour of one's own.
+    PageColor,
     ParaSpacing(Option<f32>, Option<f32>),
     // References
     Toc,
@@ -222,6 +226,243 @@ enum Dialog {
         text: String,
         diagonal: bool,
     },
+    /// A page border of one's own, with a preview.
+    PageBorder(PageBorder),
+    /// A page colour of one's own: as `#RRGGBB` and as picked.
+    PageColor(String, [u8; 3]),
+}
+
+/// The colours a page border is offered in.
+const BORDER_COLORS: [(&str, [u8; 3]); 8] = [
+    ("Đen", [0, 0, 0]),
+    ("Xanh đậm", [0x1F, 0x38, 0x64]),
+    ("Xanh dương", [0x2F, 0x54, 0x96]),
+    ("Đỏ sẫm", [0xC0, 0x00, 0x00]),
+    ("Xanh lá", [0x38, 0x76, 0x1D]),
+    ("Cam", [0xC5, 0x5A, 0x11]),
+    ("Tím", [0x70, 0x30, 0xA0]),
+    ("Xám", [0x7F, 0x7F, 0x7F]),
+];
+
+/// The widths a page border is offered in, in points, and how they are written.
+const BORDER_WIDTHS: [(f32, &str); 8] = [
+    (0.5, "0,5 pt"),
+    (0.75, "0,75 pt"),
+    (1.0, "1 pt"),
+    (1.5, "1,5 pt"),
+    (2.25, "2,25 pt"),
+    (3.0, "3 pt"),
+    (4.5, "4,5 pt"),
+    (6.0, "6 pt"),
+];
+
+/// How far in from the edge of the paper a page border is offered, in points.
+const BORDER_SPACES: [(f32, &str); 4] = [
+    (12.0, "12 pt"),
+    (18.0, "18 pt"),
+    (24.0, "24 pt"),
+    (31.0, "31 pt"),
+];
+
+fn line_label(line: BorderLine) -> &'static str {
+    match line {
+        BorderLine::Single => "Nét liền",
+        BorderLine::Dotted => "Chấm",
+        BorderLine::Dashed => "Gạch",
+        BorderLine::Double => "Đôi",
+        BorderLine::Triple => "Ba nét",
+        BorderLine::ThickThin => "Dày – mỏng",
+        BorderLine::ThinThick => "Mỏng – dày",
+        BorderLine::Wave => "Lượn sóng",
+    }
+}
+
+/// `#RRGGBB` (the `#` may be left out) as a colour.
+fn parse_hex(text: &str) -> Option<[u8; 3]> {
+    let t = text.trim().trim_start_matches('#');
+    if t.len() != 6 || !t.is_ascii() {
+        return None;
+    }
+    let byte = |k: usize| u8::from_str_radix(&t[k..k + 2], 16).ok();
+    Some([byte(0)?, byte(2)?, byte(4)?])
+}
+
+/// The page border lines by their names in `design.set`.
+const BORDER_LINE_NAMES: [(BorderLine, &str); 8] = [
+    (BorderLine::Single, "single"),
+    (BorderLine::Dotted, "dotted"),
+    (BorderLine::Dashed, "dashed"),
+    (BorderLine::Double, "double"),
+    (BorderLine::Triple, "triple"),
+    (BorderLine::ThickThin, "thick_thin"),
+    (BorderLine::ThinThick, "thin_thick"),
+    (BorderLine::Wave, "wave"),
+];
+
+/// The choices of a page border on the left, the pages as they will look on the right.
+fn page_border_form(ui: &mut Ui, b: &mut PageBorder, paper: Color32) {
+    let caption = |ui: &mut Ui, t: &str| {
+        ui.label(RichText::new(t).strong().size(12.5));
+    };
+    ui.horizontal_top(|ui| {
+        ui.allocate_ui_with_layout(
+            vec2(400.0, 0.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_max_width(400.0);
+                caption(ui, "Kiểu nét");
+                egui::Grid::new("border-lines")
+                    .num_columns(2)
+                    .spacing(vec2(10.0, 4.0))
+                    .show(ui, |ui| {
+                        for (k, line) in BorderLine::ALL.into_iter().enumerate() {
+                            ui.horizontal(|ui| {
+                                let sample = PageBorder {
+                                    line,
+                                    shadow: false,
+                                    width_pt: b.width_pt.min(3.0),
+                                    space_pt: 0.0,
+                                    ..*b
+                                };
+                                let (r, _) =
+                                    ui.allocate_exact_size(vec2(44.0, 14.0), Sense::hover());
+                                // Only the top edge of a frame, as a sample of the line.
+                                let p = ui.painter_at(r);
+                                let frame = Rect::from_min_size(
+                                    r.min + vec2(0.0, 3.0),
+                                    vec2(r.width(), 40.0),
+                                );
+                                crate::page::paint_border(&p, &sample, frame, 1.0);
+                                if ui
+                                    .selectable_label(b.line == line, line_label(line))
+                                    .clicked()
+                                {
+                                    b.line = line;
+                                }
+                            });
+                            if k % 2 == 1 {
+                                ui.end_row();
+                            }
+                        }
+                    });
+                ui.add_space(4.0);
+                caption(ui, "Màu");
+                ui.horizontal_wrapped(|ui| {
+                    for (name, c) in BORDER_COLORS {
+                        if color_chip(ui, c, name, b.color == c).clicked() {
+                            b.color = c;
+                        }
+                    }
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Màu khác").size(12.5));
+                    ui.color_edit_button_srgb(&mut b.color);
+                });
+                ui.add_space(4.0);
+                caption(ui, "Độ dày");
+                ui.horizontal_wrapped(|ui| {
+                    for (w, label) in BORDER_WIDTHS {
+                        if ui.selectable_label(b.width_pt == w, label).clicked() {
+                            b.width_pt = w;
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+                caption(ui, "Cách mép trang");
+                ui.horizontal_wrapped(|ui| {
+                    for (v, label) in BORDER_SPACES {
+                        if ui.selectable_label(b.space_pt == v, label).clicked() {
+                            b.space_pt = v;
+                        }
+                    }
+                });
+                ui.checkbox(&mut b.shadow, "Đổ bóng");
+                ui.add_space(4.0);
+                caption(ui, "Áp dụng cho");
+                ui.horizontal_wrapped(|ui| {
+                    for (pages, label) in [
+                        (BorderPages::All, "Mọi trang"),
+                        (BorderPages::FirstOnly, "Chỉ trang đầu"),
+                        (BorderPages::AllButFirst, "Trừ trang đầu"),
+                    ] {
+                        if ui.selectable_label(b.pages == pages, label).clicked() {
+                            b.pages = pages;
+                        }
+                    }
+                });
+            },
+        );
+        ui.allocate_ui_with_layout(
+            vec2(220.0, 0.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                caption(ui, "Xem trước");
+                let r = ui
+                    .horizontal(|ui| {
+                        for k in 0..2 {
+                            ui.vertical(|ui| {
+                                let shown = PageBorder {
+                                    width_pt: b.width_pt.max(1.0),
+                                    ..*b
+                                };
+                                let on = b.on_page(k).then_some(&shown);
+                                border_sample(ui, on, vec2(100.0, 141.0), paper);
+                                ui.label(
+                                    RichText::new(format!("Trang {}", k + 1))
+                                        .size(11.5)
+                                        .color(theme::MUTED_FG),
+                                );
+                            });
+                        }
+                    })
+                    .response;
+                r.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Image, true, "Xem trước viền trang")
+                });
+            },
+        );
+    });
+}
+
+/// A colour to pick, as a small square named for screen readers and on hover.
+fn color_chip(ui: &mut Ui, c: [u8; 3], name: &str, on: bool) -> Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+    let p = ui.painter();
+    p.rect_filled(r.shrink(3.0), 3, theme::rgb(c));
+    if on {
+        p.rect_stroke(
+            r,
+            4,
+            Stroke::new(2.0, theme::PRIMARY),
+            egui::StrokeKind::Inside,
+        );
+    } else if resp.hovered() {
+        p.rect_stroke(
+            r,
+            4,
+            Stroke::new(1.0, theme::BORDER),
+            egui::StrokeKind::Inside,
+        );
+    }
+    resp.on_hover_text(name)
+}
+
+/// A small sheet of paper with the border on it, as the page will look.
+fn border_sample(ui: &mut Ui, b: Option<&PageBorder>, size: Vec2, paper: Color32) -> Response {
+    let (r, resp) = ui.allocate_exact_size(size, Sense::hover());
+    let p = ui.painter_at(r.expand(4.0));
+    p.rect_filled(r, 2, paper);
+    p.rect_stroke(
+        r,
+        2,
+        Stroke::new(1.0, theme::BORDER),
+        egui::StrokeKind::Inside,
+    );
+    // A4 is 595 pt wide.
+    if let Some(b) = b {
+        crate::page::paint_border(&p, b, r, r.width() / 595.0);
+    }
+    resp
 }
 
 /// Themes of the Design tab: name, body font, size, heading colour.
@@ -964,6 +1205,22 @@ impl VietWordApp {
                 .map(|_| ()),
             Action::Page(params) => s.run("page.setup", &params, &Origin::User).map(|_| ()),
             Action::Design(params) => s.run("design.set", &params, &Origin::User).map(|_| ()),
+            Action::PageBorder => {
+                let doc = s.doc().settings();
+                let ink = doc.base.heading_color.unwrap_or([0, 0, 0]);
+                let b = doc.design.border.unwrap_or(PageBorder {
+                    color: ink,
+                    width_pt: 0.75,
+                    ..PageBorder::default()
+                });
+                self.dialog = Some(Dialog::PageBorder(b));
+                return;
+            }
+            Action::PageColor => {
+                let c = s.doc().settings().design.page_color.unwrap_or([0xFF; 3]);
+                self.dialog = Some(Dialog::PageColor(crate::editor::hex(c), c));
+                return;
+            }
             Action::Watermark => {
                 let (text, diagonal) = s
                     .doc()
@@ -1829,6 +2086,11 @@ impl VietWordApp {
                                     ui.close();
                                 }
                             }
+                            ui.separator();
+                            if ui.button("Màu khác…").clicked() {
+                                acts.push(Action::PageColor);
+                                ui.close();
+                            }
                         });
                     let r = big(ui, Icon::Margins, "Viền trang", true)
                         .on_hover_text("Đường viền quanh mỗi trang");
@@ -1859,6 +2121,11 @@ impl VietWordApp {
                                     })));
                                     ui.close();
                                 }
+                            }
+                            ui.separator();
+                            if ui.button("Tùy chỉnh viền trang…").clicked() {
+                                acts.push(Action::PageBorder);
+                                ui.close();
                             }
                             if ui
                                 .add_enabled(line.is_some(), egui::Button::new("Không viền"))
@@ -2581,13 +2848,18 @@ impl VietWordApp {
             Dialog::WordCount => "Đếm từ",
             Dialog::Alt(_) => "Văn bản thay thế",
             Dialog::Watermark { .. } => "Hình mờ tùy chỉnh",
+            Dialog::PageBorder(_) => "Viền trang tùy chỉnh",
+            Dialog::PageColor(..) => "Màu trang",
         };
+        let wide = matches!(d, Dialog::PageBorder(_));
+        let paper =
+            (self.session.doc().settings().design.page_color).map_or(theme::CARD, theme::rgb);
         let stats = word_stats(self.session.doc());
         let pages = self.pages;
         let sel_empty = self.editor.sel.is_empty();
         let author = self.session.user_name().to_owned();
         egui::Modal::new(Id::unique("vw-dialog")).show(ctx, |ui| {
-            ui.set_width(440.0);
+            ui.set_width(if wide { 640.0 } else { 440.0 });
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             ui.heading(title);
             ui.add_space(4.0);
@@ -2691,6 +2963,36 @@ impl VietWordApp {
                                 }
                             }
                         });
+                }
+                Dialog::PageBorder(b) => page_border_form(ui, b, paper),
+                Dialog::PageColor(text, picked) => {
+                    ui.horizontal(|ui| {
+                        let name = ui.label("Mã màu").id;
+                        let field = egui::TextEdit::singleline(text)
+                            .desired_width(120.0)
+                            .hint_text("#E8F4EA");
+                        let r = ui.add(field).labelled_by(name);
+                        if r.changed()
+                            && let Some(c) = parse_hex(text)
+                        {
+                            *picked = c;
+                        }
+                        first_field = Some(r);
+                        if ui
+                            .color_edit_button_srgb(picked)
+                            .on_hover_text("Chọn trên bảng màu")
+                            .changed()
+                        {
+                            *text = crate::editor::hex(*picked);
+                        }
+                    });
+                    if parse_hex(text).is_none() {
+                        ui.label(
+                            RichText::new("Nhập mã màu dạng #RRGGBB, ví dụ #E8F4EA.")
+                                .size(12.5)
+                                .color(theme::UNSAVED_FG),
+                        );
+                    }
                 }
                 Dialog::Watermark { text, diagonal } => {
                     let name = ui.label("Chữ hình mờ").id;
@@ -2849,6 +3151,43 @@ impl VietWordApp {
                     .picture(s, id, "image.set", json!({"alt": text}))
                     .map(|_| ()),
                 None => Ok(()),
+            },
+            Dialog::PageBorder(b) => {
+                let line = BORDER_LINE_NAMES
+                    .iter()
+                    .find(|(l, _)| *l == b.line)
+                    .map_or("single", |(_, n)| n);
+                let pages = match b.pages {
+                    BorderPages::All => "all",
+                    BorderPages::FirstOnly => "first",
+                    BorderPages::AllButFirst => "not_first",
+                };
+                s.run(
+                    "design.set",
+                    &json!({
+                        "border": line,
+                        "border_color": crate::editor::hex(b.color),
+                        "border_width": b.width_pt,
+                        "border_shadow": b.shadow,
+                        "border_space": b.space_pt,
+                        "border_pages": pages,
+                    }),
+                    &Origin::User,
+                )
+                .map(|_| ())
+            }
+            Dialog::PageColor(text, _) => match parse_hex(&text) {
+                Some(c) => s
+                    .run(
+                        "design.set",
+                        &json!({"page_color": crate::editor::hex(c)}),
+                        &Origin::User,
+                    )
+                    .map(|_| ()),
+                None => {
+                    self.say(ctx, "Mã màu phải có dạng #RRGGBB, ví dụ #E8F4EA.", true);
+                    return;
+                }
             },
             Dialog::Watermark { text, diagonal } => {
                 let layout = if diagonal { "diagonal" } else { "horizontal" };

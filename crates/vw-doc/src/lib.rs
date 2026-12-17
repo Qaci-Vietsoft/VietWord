@@ -800,8 +800,11 @@ impl Default for PageBorder {
 impl PageBorder {
     /// Whether the page at `index` (the first is 0) has the border.
     pub fn on_page(&self, index: usize) -> bool {
-        let _ = index;
-        true
+        match self.pages {
+            BorderPages::All => true,
+            BorderPages::FirstOnly => index == 0,
+            BorderPages::AllButFirst => index > 0,
+        }
     }
 }
 
