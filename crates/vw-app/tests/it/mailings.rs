@@ -61,8 +61,11 @@ impl Window<'_> {
         self.0.run_ok();
     }
 
-    fn page_text(&self) -> String {
-        self.painted().join(" ")
+    /// Whether the page shows the invitation to `name`: the merged line, not the ribbon's
+    /// look at the list's first row.
+    fn page_invites(&self, name: &str) -> bool {
+        let line = format!("{name}Kính mời");
+        self.painted().iter().any(|t| t.contains(&line))
     }
 }
 
@@ -87,11 +90,10 @@ fn invitations_are_merged_from_a_dropped_list_one_a_page() {
     w.click("HoTen");
     assert_eq!(w.texts(), ["«HoTen»Kính mời tới dự lễ khai giảng."]);
     w.click("Xem kết quả");
-    assert!(w.page_text().contains("Trần Thị Hằng"));
+    assert!(w.page_invites("Trần Thị Hằng"));
     assert!(w.shows("Bản 1/2"));
     w.click("Bản sau");
-    let page = w.page_text();
-    assert!(page.contains("Lê Văn Đức") && !page.contains("Trần Thị Hằng"));
+    assert!(w.page_invites("Lê Văn Đức") && !w.page_invites("Trần Thị Hằng"));
     assert_eq!(
         w.texts(),
         ["«HoTen»Kính mời tới dự lễ khai giảng."],

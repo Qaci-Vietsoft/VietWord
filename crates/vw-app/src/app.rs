@@ -5,6 +5,7 @@
 mod ai;
 mod ai_accounts;
 mod ai_settings;
+mod mailings;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -38,6 +39,7 @@ enum Tab {
     Design,
     Layout,
     References,
+    Mailings,
     Review,
     View,
     /// The picked picture's own tab, there only while a picture is picked.
@@ -45,13 +47,14 @@ enum Tab {
 }
 
 impl Tab {
-    const ALL: [Tab; 8] = [
+    const ALL: [Tab; 9] = [
         Tab::File,
         Tab::Home,
         Tab::Insert,
         Tab::Design,
         Tab::Layout,
         Tab::References,
+        Tab::Mailings,
         Tab::Review,
         Tab::View,
     ];
@@ -64,6 +67,7 @@ impl Tab {
             Tab::Design => "Thiết kế",
             Tab::Layout => "Bố cục",
             Tab::References => "Tham chiếu",
+            Tab::Mailings => "Gửi thư",
             Tab::Review => "Xem lại",
             Tab::View => "Xem",
             Tab::Picture => "Định dạng ảnh",
@@ -151,6 +155,8 @@ enum Action {
     Comments,
     ShowMarks,
     Ai(ai::Act),
+    /// The "Gửi thư" tab.
+    Mail(mailings::MailAct),
     /// Something done to the picked picture.
     Pic(PicAct),
 }
@@ -303,6 +309,8 @@ enum Then {
     New,
     Open,
     Exit,
+    /// Back from a merge result to its template.
+    Template,
 }
 
 struct Note {
@@ -425,6 +433,8 @@ pub struct VietWordApp {
     opened: u64,
     /// The document as the page last laid it out: its number and version.
     laid_out: (u64, u64),
+    /// The "Gửi thư" tab: the list, the preview, the merge result's template.
+    mail: mailings::Mail,
 }
 
 impl VietWordApp {
@@ -479,6 +489,7 @@ impl VietWordApp {
             settings: None,
             opened: 1,
             laid_out: (0, 0),
+            mail: mailings::Mail::default(),
         };
         if let Some(p) = path {
             app.open_path(&p, ctx.input(|i| i.time));
@@ -527,6 +538,12 @@ impl VietWordApp {
         // A proposal for the old document has no place in this one.
         self.assistant.discard();
         self.page.reveal_caret();
+        // Nor a merge result's template, a preview or a list named in the old one.
+        self.mail.template = None;
+        self.mail.row = None;
+        self.mail.preview = None;
+        self.mail.mapping = None;
+        self.mail.named = None;
     }
 
     /// Which document is open, and how it is now.
@@ -536,7 +553,11 @@ impl VietWordApp {
 
     /// Whether something waits for the person over the page.
     fn is_asking(&self) -> bool {
-        self.confirm.is_some() || self.dialog.is_some() || self.settings.is_some() || self.ai_asks()
+        self.confirm.is_some()
+            || self.dialog.is_some()
+            || self.settings.is_some()
+            || self.mail.mapping.is_some()
+            || self.ai_asks()
     }
 
     fn open_dialog(&mut self, ctx: &egui::Context) {
@@ -565,11 +586,14 @@ impl VietWordApp {
     /// then nothing changed.
     fn load(&mut self, p: &Path) -> Result<(), String> {
         let bytes = std::fs::read(p).map_err(|e| format!("Không đọc được tệp: {e}"))?;
-        let mut doc = vw_docx::read(&bytes).map_err(|e| e.message_vi())?.doc;
+        let loaded = vw_docx::read(&bytes).map_err(|e| e.message_vi())?;
+        let mut doc = loaded.doc;
         if doc.paragraphs().next().is_none() {
             doc.push_paragraph("", None);
         }
         self.set_document(doc, Some(p.to_owned()));
+        // Asked about, never read here (WRD-SEC-08).
+        self.mail.named = loaded.merge_source;
         Ok(())
     }
 
@@ -627,6 +651,7 @@ impl VietWordApp {
         match then {
             Then::New => self.new_document(),
             Then::Open => self.open_dialog(ctx),
+            Then::Template => self.back_to_template(),
             Then::Exit => {
                 self.allow_close = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -639,6 +664,10 @@ impl VietWordApp {
     fn act(&mut self, ctx: &egui::Context, a: Action) {
         if let Action::Ai(act) = a {
             self.ai_act(ctx, act);
+            return;
+        }
+        if let Action::Mail(act) = a {
+            self.mail_act(ctx, act);
             return;
         }
         let s = &mut self.session;
@@ -989,7 +1018,7 @@ impl VietWordApp {
                 Ok(())
             }
             // Done above: it needs the whole window.
-            Action::Ai(_) => return,
+            Action::Ai(_) | Action::Mail(_) => return,
             Action::Nav => {
                 self.show_nav = !self.show_nav;
                 return;
@@ -1136,6 +1165,7 @@ impl VietWordApp {
             Tab::Design => self.design_ribbon(ui, &mut acts),
             Tab::Layout => self.layout_ribbon(ui, &mut acts),
             Tab::References => self.references_ribbon(ui, &mut acts),
+            Tab::Mailings => self.mailings_ribbon(ui, &mut acts),
             Tab::Review => self.review_ribbon(ui, &mut acts),
             Tab::View => self.view_ribbon(ui, &mut acts),
             Tab::Picture => self.picture_ribbon(ui, &mut acts),
@@ -3048,6 +3078,7 @@ impl VietWordApp {
             Then::New => "tạo tài liệu mới",
             Then::Open => "mở tài liệu khác",
             Then::Exit => "đóng VietWord",
+            Then::Template => "quay lại mẫu",
         };
         let name = self.doc_name();
         let mut choice = None;
@@ -3156,6 +3187,8 @@ impl eframe::App for VietWordApp {
         for a in acts {
             self.act(&ctx, a);
         }
+        self.take_dropped_lists(&ctx);
+        self.mail_bar(ui);
         let mut side_acts = Vec::new();
         if self.show_nav {
             egui::Panel::left("nav")
@@ -3230,14 +3263,22 @@ impl eframe::App for VietWordApp {
         let out = egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme::CANVAS))
             .show(ui, |ui| {
-                self.page.show(
-                    ui,
-                    &mut self.session,
-                    &mut self.editor,
-                    &self.fonts,
-                    &mut self.zoom,
-                    interactive,
-                )
+                let fonts = &self.fonts;
+                let zoom = &mut self.zoom;
+                let page = &mut self.page;
+                // A copy previewed from the "Gửi thư" tab shows in place of the template.
+                if let Some(p) = Self::preview_of(&mut self.mail, &self.session, self.opened) {
+                    page.show(ui, &mut p.session, &mut p.editor, fonts, zoom, false)
+                } else {
+                    page.show(
+                        ui,
+                        &mut self.session,
+                        &mut self.editor,
+                        fonts,
+                        zoom,
+                        interactive,
+                    )
+                }
             })
             .inner;
         self.laid_out = self.version();
@@ -3282,6 +3323,7 @@ impl eframe::App for VietWordApp {
         self.dialogs(&ctx);
         self.settings_modal(&ctx);
         self.confirm_modal(&ctx);
+        self.mapping_modal(&ctx);
         if self.confirm.is_none() {
             self.ai_modals(&ctx);
         }
