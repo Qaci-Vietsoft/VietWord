@@ -257,7 +257,7 @@ impl Provider {
     /// Whether requests are paid by the token. A model on this computer costs nothing more, and
     /// a plan run through a program is paid by the month.
     pub(crate) fn is_metered(&self) -> bool {
-        !self.is_local() && !self.kind.runs_program()
+        !self.is_local() && !self.kind.runs_program() && self.kind != Kind::ChatGpt
     }
 
     /// The name of its key in the key store. With the host in it, so a key is never sent to

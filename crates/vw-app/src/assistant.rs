@@ -112,6 +112,8 @@ pub struct Assistant {
     gateway: Option<(Provider, String)>,
     /// Where Claude Code is looked for.
     claude_code: Provider,
+    /// OpenAI's API and sign-in for the ChatGPT plan.
+    chatgpt: (Provider, String),
 }
 
 /// How long a one-step connection waits for the person in the browser.
@@ -195,6 +197,10 @@ impl Assistant {
             sign_in: None,
             gateway: None,
             claude_code: Provider::new(Kind::ClaudeCode),
+            chatgpt: (
+                Provider::new(Kind::ChatGpt),
+                vs_ai_client::CHATGPT_AUTH.to_owned(),
+            ),
         };
         a.read_packs();
         a
@@ -472,6 +478,13 @@ impl Assistant {
     /// Anthropic's page, and Claude Code keeps it. The error is in Vietnamese.
     pub fn sign_in_claude_code(&self) -> Result<(), String> {
         vs_ai_client::open_sign_in(&self.claude_code).map_err(|e| e.message_vi())
+    }
+
+    /// Uses OpenAI's API and sign-in at other addresses, for the ChatGPT plan.
+    pub fn set_chatgpt(&mut self, at: Option<(Provider, String)>) {
+        if let Some(at) = at {
+            self.chatgpt = at;
+        }
     }
 
     /// Uses Claude Code at a known place instead of looking for it by name.

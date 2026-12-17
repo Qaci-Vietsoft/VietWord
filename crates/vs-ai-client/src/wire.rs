@@ -21,7 +21,7 @@ const ANTHROPIC_VERSION: &str = "2026-10-21";
 /// What to let a model write when the provider does not say how much it can.
 const MAX_OUTPUT: u32 = 16_000;
 /// No line of a stream and no other answer is read past this size.
-const MAX_LINE: u64 = 4 * 1024 * 1024;
+pub(crate) const MAX_LINE: u64 = 4 * 1024 * 1024;
 /// Ollama is asked for at least this much context, and for more in steps that double.
 const MIN_OLLAMA_CONTEXT: u32 = 4_096;
 
@@ -118,7 +118,7 @@ fn agent(provider: &Provider, quick: bool) -> ureq::Agent {
     config.build().into()
 }
 
-type Response = ureq::http::Response<ureq::Body>;
+pub(crate) type Response = ureq::http::Response<ureq::Body>;
 
 fn headers(kind: Kind, key: Option<&Secret>) -> Vec<(&'static str, String)> {
     let mut out = vec![("accept", "application/json, text/event-stream".to_owned())];
@@ -142,23 +142,45 @@ fn unreachable(provider: &Provider) -> AiError {
     }
 }
 
-fn call(
+/// What a request carries.
+pub(crate) enum Send<'a> {
+    Get,
+    Json(&'a Value),
+    /// `application/x-www-form-urlencoded`, as OAuth takes it.
+    Form(&'a [(&'a str, &'a str)]),
+}
+
+/// Sends a request and returns the answer whatever its status.
+pub(crate) fn exchange(
     provider: &Provider,
     key: Option<&Secret>,
     url: &str,
-    body: Option<&Value>,
+    send: Send<'_>,
     quick: bool,
 ) -> Result<Response, AiError> {
     let agent = agent(provider, quick);
-    let sent = match body {
-        Some(body) => {
+    let sent = match send {
+        Send::Json(body) => {
             let mut req = agent.post(url).header("content-type", "application/json");
             for (name, value) in headers(provider.kind, key) {
                 req = req.header(name, value);
             }
             req.send(body.to_string())
         }
-        None => {
+        Send::Form(fields) => {
+            let text: Vec<String> = fields
+                .iter()
+                .map(|(k, v)| format!("{}={}", encode(k), encode(v)))
+                .collect();
+            let mut req = agent
+                .post(url)
+                .header("content-type", "application/x-www-form-urlencoded");
+            for (name, value) in headers(provider.kind, key) {
+                req = req.header(name, value);
+            }
+            req.send(text.join("&"))
+        }
+        Send::Get => {
             let mut req = agent.get(url);
             for (name, value) in headers(provider.kind, key) {
                 req = req.header(name, value);
@@ -166,11 +188,35 @@ fn call(
             req.call()
         }
     };
-    let response = sent.map_err(|e| match e {
+    sent.map_err(|e| match e {
         // A key with a line break or an accent in it cannot be a header, nor a key.
         ureq::Error::Http(_) if key.is_some() => AiError::BadKey,
         _ => unreachable(provider),
-    })?;
+    })
+}
+
+/// Percent-encodes a value for a query string or a form.
+pub(crate) fn encode(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                char::from(b).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn call(
+    provider: &Provider,
+    key: Option<&Secret>,
+    url: &str,
+    body: Option<&Value>,
+    quick: bool,
+) -> Result<Response, AiError> {
+    let send = body.map_or(Send::Get, Send::Json);
+    let response = exchange(provider, key, url, send, quick)?;
     if response.status().is_success() {
         Ok(response)
     } else {
@@ -178,7 +224,7 @@ fn call(
     }
 }
 
-fn body_text(response: Response) -> String {
+pub(crate) fn body_text(response: Response) -> String {
     let mut raw = Vec::new();
     let reader = response.into_body().into_reader();
     let _ = reader.take(MAX_LINE).read_to_end(&mut raw);

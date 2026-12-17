@@ -44,6 +44,7 @@ impl Pick {
             Pick::Key(Kind::Custom) => "Máy chủ khác",
             Pick::Key(Kind::Gateway) => "Tài khoản tổ chức",
             Pick::Key(Kind::ClaudeCode) => "Claude Code trên máy",
+            Pick::Key(Kind::ChatGpt) => "Gói ChatGPT của bạn",
             Pick::Key(Kind::Ollama | Kind::LmStudio) | Pick::Local => "Mô hình trên máy",
             Pick::Agents => "Ứng dụng AI bạn đang dùng",
         }
@@ -65,6 +66,9 @@ impl Pick {
             Pick::Key(Kind::Ollama | Kind::LmStudio) | Pick::Local => {
                 "Ollama hoặc LM Studio. Miễn phí, không gửi đi đâu."
             }
+            Pick::Key(Kind::ChatGpt) => {
+                "Dùng gói ChatGPT Plus hoặc Pro bạn đang có, không cần khóa API. Đăng nhập trên trang của OpenAI."
+            }
             Pick::Key(Kind::ClaudeCode) => {
                 "Dùng gói Claude (Pro, Max…) bạn đang có, không cần khóa API. Cần cài Claude Code."
             }
@@ -83,6 +87,7 @@ impl Pick {
             Pick::Key(Kind::Custom) => ("…", theme::MUTED_FG),
             Pick::Key(Kind::Gateway) => ("T", Color32::from_rgb(0x0F, 0x76, 0x6E)),
             Pick::Key(Kind::ClaudeCode) => ("C", Color32::from_rgb(0x8A, 0x45, 0x2A)),
+            Pick::Key(Kind::ChatGpt) => ("G", Color32::from_rgb(0x10, 0x7C, 0x5E)),
             Pick::Key(Kind::Ollama | Kind::LmStudio) | Pick::Local => {
                 ("M", Color32::from_rgb(0x16, 0x65, 0x34))
             }

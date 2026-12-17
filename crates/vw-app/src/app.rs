@@ -386,6 +386,8 @@ pub struct Setup {
     pub gateway: Option<(Provider, String)>,
     /// Claude Code at a known place; `None` looks for it by name.
     pub claude_code: Option<Provider>,
+    /// OpenAI's API and sign-in for the ChatGPT plan; `None` is OpenAI's own.
+    pub chatgpt: Option<(Provider, String)>,
 }
 
 impl Setup {
@@ -397,6 +399,7 @@ impl Setup {
             keys: Box::new(|| Box::new(OsKeys::new(vw_mcp::KEY_SERVICE))),
             gateway: None,
             claude_code: None,
+            chatgpt: None,
         }
     }
 }
@@ -486,6 +489,7 @@ impl VietWordApp {
                 let mut a = Assistant::new(ai, setup.dir.join("packs"), wake);
                 a.set_gateway(setup.gateway);
                 a.set_claude_code(setup.claude_code);
+                a.set_chatgpt(setup.chatgpt);
                 a
             },
             agents: Some(agents),

@@ -157,6 +157,7 @@ impl AiError {
             AiError::BadAnswer(m) => format!("Câu trả lời của mô hình không đọc được ({m})."),
             AiError::Storage(m) | AiError::SignIn(m) => m.clone(),
             AiError::NoProgram(_) => "Chưa tìm thấy Claude Code trên máy. Cài Claude Code theo hướng dẫn, rồi bấm Kiểm tra lại.".into(),
+            AiError::SignedOut(Kind::ChatGpt) => "Phiên đăng nhập ChatGPT đã hết. Bấm Tiếp tục với ChatGPT để đăng nhập lại.".into(),
             AiError::SignedOut(_) => "Claude Code chưa đăng nhập. Bấm Đăng nhập, vào tài khoản Claude của bạn trên trang mở ra, rồi bấm Kiểm tra lại.".into(),
             AiError::Program(m) => format!("Claude Code báo lỗi: {m}"),
             AiError::NotEligible(_) => "Tài khoản ChatGPT này chưa dùng được gói trong ứng dụng khác. Cần gói Plus hoặc Pro, và tổ chức (nếu có) phải cho phép.".into(),

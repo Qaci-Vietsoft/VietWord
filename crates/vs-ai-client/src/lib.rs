@@ -9,6 +9,7 @@
 //!
 //! Keys live in the operating system's key store, never in a file.
 
+mod chatgpt;
 mod error;
 mod files;
 mod keys;
@@ -22,6 +23,7 @@ mod sign_in;
 mod wire;
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
@@ -84,6 +86,8 @@ pub struct Prepared {
     shield: Shield,
     task: String,
     price: Option<Price>,
+    /// A session renewed while sending, for [`Ai::keep_session`].
+    renewed: Arc<Mutex<Option<Secret>>>,
 }
 
 impl Prepared {
@@ -105,7 +109,11 @@ impl Prepared {
                 on_text(&ready);
             }
         };
-        let mut answer = wire::chat(&chat, cancel, &mut show)?;
+        let mut answer = if self.provider.kind == Kind::ChatGpt {
+            chatgpt::chat(&chat, cancel, &mut show, &self.renewed)?
+        } else {
+            wire::chat(&chat, cancel, &mut show)?
+        };
         let rest = restorer.finish();
         if !rest.is_empty() {
             on_text(&rest);
@@ -133,6 +141,14 @@ pub struct Checked {
 /// UI thread. Nothing is saved.
 pub fn check(provider: &Provider, key: Option<Secret>) -> Result<Checked, AiError> {
     let key = key.filter(|k| !k.is_empty());
+    if provider.kind == Kind::ChatGpt {
+        let (models, renewed) = chatgpt::models(provider, key.as_ref())?;
+        return Ok(Checked {
+            models,
+            provider: provider.clone(),
+            key: renewed.or(key),
+        });
+    }
     if key.is_none() && !provider.works_without_key() {
         return Err(AiError::NoKey(provider.kind));
     }
@@ -375,6 +391,9 @@ impl Ai {
             }
         }
         let key = self.key(&provider)?;
+        if key.is_none() && provider.kind == Kind::ChatGpt {
+            return Err(AiError::SignedOut(Kind::ChatGpt));
+        }
         if key.is_none() && !provider.works_without_key() {
             return Err(AiError::NoKey(provider.kind));
         }
@@ -393,12 +412,44 @@ impl Ai {
             shield,
             task: request.task,
             price,
+            renewed: Arc::default(),
         })
     }
 
     /// This computer's lasting, opaque name for OpenAI's sign-in (`urn:uuid:`), made once.
     pub fn host_id(&mut self) -> Result<String, AiError> {
-        Err(AiError::Storage("Chưa làm.".into()))
+        if let Some(id) = &self.settings.host_id {
+            return Ok(id.clone());
+        }
+        let mut b = [0u8; 16];
+        getrandom::fill(&mut b)
+            .map_err(|_| AiError::Storage("Máy không tạo được mã ngẫu nhiên.".into()))?;
+        // A random (version 4) UUID: nothing about the person or the computer in it.
+        b[6] = (b[6] & 0x0f) | 0x40;
+        b[8] = (b[8] & 0x3f) | 0x80;
+        let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+        let id = format!(
+            "urn:uuid:{}-{}-{}-{}-{}",
+            &hex[..8],
+            &hex[8..12],
+            &hex[12..16],
+            &hex[16..20],
+            &hex[20..]
+        );
+        self.update(|s| s.host_id = Some(id.clone()))?;
+        Ok(id)
+    }
+
+    /// Keeps a session renewed while sending, in place of the old one, which no longer works.
+    pub fn keep_session(&mut self, p: &Prepared) -> Result<(), AiError> {
+        let renewed = p.renewed.lock().ok().and_then(|mut slot| slot.take());
+        match renewed {
+            Some(session) => {
+                let account = p.provider.account();
+                self.keys.set(&account, &session).map_err(AiError::Storage)
+            }
+            None => Ok(()),
+        }
     }
 
     /// What was spent on `day`, in đồng.
@@ -447,6 +498,7 @@ impl Ai {
         result: &Result<Answer, AiError>,
         day: &str,
     ) -> Result<(), AiError> {
+        self.keep_session(p)?;
         let (input, output, estimated, outcome) = match result {
             Ok(a) => (
                 a.input_tokens.unwrap_or(p.estimate.input_tokens),

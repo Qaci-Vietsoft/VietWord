@@ -42,6 +42,8 @@ pub struct Settings {
     pub prices: BTreeMap<String, Price>,
     /// The most to spend in a day, in đồng.
     pub daily_cap: Option<f64>,
+    /// This computer's opaque name for OpenAI's sign-in, made once (ADR-0012, decision 10).
+    pub host_id: Option<String>,
 }
 
 impl Default for Settings {
@@ -57,6 +59,7 @@ impl Default for Settings {
             consents: Vec::new(),
             prices: BTreeMap::new(),
             daily_cap: None,
+            host_id: None,
         }
     }
 }
