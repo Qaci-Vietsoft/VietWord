@@ -575,7 +575,7 @@ fn file_names_come_from_a_column_and_are_safe_and_distinct() {
 }
 
 // WRD-F8.1 "Nhập danh sách mới": a list typed in is saved as CSV and reads back the same,
-// commas, quotes and marks included.
+// commas, quotes and marks included (precomposed, as every list is read).
 #[test]
 fn a_typed_list_is_saved_as_csv_and_reads_back_the_same() {
     let typed = list(
@@ -587,6 +587,11 @@ fn a_typed_list_is_saved_as_csv_and_reads_back_the_same() {
     );
     let back = read_csv(&write_csv(&typed), None).expect("a list");
     assert_eq!(back.columns, typed.columns);
-    assert_eq!(back.rows, typed.rows);
+    let precomposed: Vec<Vec<String>> = typed
+        .rows
+        .iter()
+        .map(|r| r.iter().map(|v| v.nfc().collect()).collect())
+        .collect();
+    assert_eq!(back.rows, precomposed);
     assert_eq!(back.encoding, Some(Encoding::Utf8));
 }

@@ -187,6 +187,14 @@ fn placeholder_id() -> BlockId {
     Document::with_seed(1).push_paragraph("", None)
 }
 
+/// A part of what [`Editor::insert_pieces`] puts in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Piece<'a> {
+    Text(&'a str),
+    /// A merge field, by its name.
+    Field(&'a str),
+}
+
 /// The caret and selection over one document, and what edits do to them.
 #[derive(Debug, Clone)]
 pub struct Editor {
@@ -1458,23 +1466,39 @@ impl Editor {
     /// A mail merge field at the caret, in place of the selection; the caret goes after it.
     /// One undo step.
     pub fn insert_merge_field(&mut self, s: &mut Session, name: &str) -> Result<(), CmdError> {
+        self.insert_pieces(s, &[Piece::Field(name)])
+    }
+
+    /// Text and merge fields at the caret, replacing the selection, as one undo step: a
+    /// greeting line such as "Kính gửi Ông/Bà «HoTen»,".
+    pub fn insert_pieces(&mut self, s: &mut Session, pieces: &[Piece<'_>]) -> Result<(), CmdError> {
         self.fix(s.doc());
         let group = self.new_group();
         self.delete_selection_in(s, &group)?;
+        for piece in pieces {
+            match piece {
+                Piece::Text(text) => self.insert_in(s, text, &group)?,
+                Piece::Field(name) => self.field_in(s, name, &group)?,
+            }
+        }
+        self.burst = None;
+        Ok(())
+    }
+
+    fn field_in(&mut self, s: &mut Session, name: &str, group: &str) -> Result<(), CmdError> {
         let head = self.sel.head;
         let target = reference(s.doc(), head.para)?;
         Self::run(
             s,
             "merge.insert_field",
             json!({"target": target, "at": head.offset, "name": name}),
-            &group,
+            group,
         )?;
         let len = format!("«{}»", name.trim()).len();
         self.sel = Selection::caret(Pos {
             offset: head.offset + len,
             ..head
         });
-        self.burst = None;
         Ok(())
     }
 
