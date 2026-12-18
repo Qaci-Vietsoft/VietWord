@@ -418,16 +418,34 @@ pub fn calls(doc: &Document, theme: &Theme) -> Result<Vec<Call>, AssistError> {
             len -= end + start;
         }
         if let Some(c) = ornament.filter(|_| len > 0) {
+            // The title's own emoji like the ornament counts as the ornament on its side.
+            let from = if paired { start } else { 0 };
+            let left = &text[from..from + len];
+            let has = |at_end: bool| {
+                let n = ornament_len(left, at_end);
+                let part = if at_end {
+                    &left[left.len() - n..]
+                } else {
+                    &left[..n]
+                };
+                n > 0 && part.trim().trim_end_matches(['\u{FE0E}', '\u{FE0F}']) == c.to_string()
+            };
             let (before, after) = (format!("{c} "), format!(" {c}"));
-            calls.push(call(
-                "text.insert",
-                json!({"target": target, "at": len, "text": after}),
-            ));
-            calls.push(call(
-                "text.insert",
-                json!({"target": target, "at": 0, "text": before}),
-            ));
-            len += before.len() + after.len();
+            let (at_end, at_start) = (has(true), has(false));
+            if !at_end {
+                calls.push(call(
+                    "text.insert",
+                    json!({"target": target, "at": len, "text": after}),
+                ));
+                len += after.len();
+            }
+            if !at_start {
+                calls.push(call(
+                    "text.insert",
+                    json!({"target": target, "at": 0, "text": before}),
+                ));
+                len += before.len();
+            }
         }
     }
     if len > 0 && (t.title_color.is_some() || t.heading_color.is_some()) {
