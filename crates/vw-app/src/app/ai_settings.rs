@@ -244,7 +244,11 @@ impl VietWordApp {
                 ui.add_space(4.0);
                 self.check_row(ui, &mut st);
                 ui.separator();
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // As tall as its buttons: a layout given the rest of the window would keep the
+                // dialog at its tallest height after a section closes.
+                let row = vec2(ui.available_width(), 36.0);
+                let right = egui::Layout::right_to_left(egui::Align::Center);
+                ui.allocate_ui_with_layout(row, right, |ui| {
                     let wide = |text: &str, fill: Option<Color32>| {
                         let text = match fill {
                             Some(_) => bold(text).color(Color32::WHITE),
@@ -1868,6 +1872,8 @@ fn disclosure(ui: &mut Ui, open: &mut bool, text: &str) {
             egui::Button::new(RichText::new(text).size(13.5).color(theme::HEADING)).frame(false);
         if ui.add(head).clicked() {
             *open = !*open;
+            // The dialog fits its new height on the next frame; draw it now, not on the next input.
+            ui.ctx().request_repaint();
         }
     });
 }
