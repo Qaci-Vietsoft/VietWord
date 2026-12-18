@@ -6,9 +6,9 @@ use std::io::{Cursor, Write};
 use std::sync::Arc;
 
 use vw_doc::{
-    Align, Block, BlockId, BorderLine, Comment, Document, Footnote, FromTop, Image, ImageKind,
-    ListKind, NumberPlace, ParaProps, Paragraph, RevisionKind, Table, TextFormat, VertAlign,
-    Watermark, Wrap,
+    Align, Block, BlockId, BorderLine, BorderPages, Comment, Document, Footnote, FromTop, Image,
+    ImageKind, ListKind, NumberPlace, ParaProps, Paragraph, RevisionKind, Table, TextFormat,
+    VertAlign, Watermark, Wrap,
 };
 use zip::write::SimpleFileOptions;
 
@@ -716,15 +716,28 @@ impl<'a> Out<'a> {
         if let Some(b) = s.design.border {
             let line = match b.line {
                 BorderLine::Single => "single",
+                BorderLine::Dotted => "dotted",
+                BorderLine::Dashed => "dashed",
                 BorderLine::Double => "double",
+                BorderLine::Triple => "triple",
+                BorderLine::ThickThin => "thickThinSmallGap",
+                BorderLine::ThinThick => "thinThickSmallGap",
+                BorderLine::Wave => "wave",
             };
             // Eighths of a point, within what Word takes.
             let size = (b.width_pt * 8.0).round().clamp(2.0, 48.0) as u32;
-            xml.push_str(r#"<w:pgBorders w:offsetFrom="page">"#);
+            let display = match b.pages {
+                BorderPages::All => "",
+                BorderPages::FirstOnly => r#" w:display="firstPage""#,
+                BorderPages::AllButFirst => r#" w:display="notFirstPage""#,
+            };
+            let space = b.space_pt.round().clamp(0.0, 31.0) as u32;
+            let shadow = if b.shadow { r#" w:shadow="1""# } else { "" };
+            let _ = write!(xml, r#"<w:pgBorders w:offsetFrom="page"{display}>"#);
             for side in ["top", "left", "bottom", "right"] {
                 let _ = write!(
                     xml,
-                    r#"<w:{side} w:val="{line}" w:sz="{size}" w:space="24" w:color="{}"/>"#,
+                    r#"<w:{side} w:val="{line}" w:sz="{size}" w:space="{space}" w:color="{}"{shadow}/>"#,
                     rgb(b.color)
                 );
             }

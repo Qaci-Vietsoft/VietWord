@@ -73,6 +73,16 @@ Hệ thống SHALL áp theme (bộ màu, bộ phông), watermark chữ hoặc �
 - **WHEN** người dùng chọn phần nội dung chính và chia 2 cột có đường kẻ giữa
 - **THEN** chỉ phần nội dung chính chia 2 cột, phần tóm tắt vẫn một cột
 
+#### Scenario: Viền trang tùy chỉnh
+- **GIVEN** sinh viên làm trang bìa khóa luận
+- **WHEN** người dùng mở Viền trang › Tùy chỉnh, chọn nét lượn sóng, màu xanh đậm, 1,5 pt, có bóng, cách mép trang 18 pt, chỉ trang đầu, và xem trước trong hộp thoại
+- **THEN** chỉ trang đầu có viền lượn sóng xanh đậm có bóng; các trang sau không có viền
+- **AND** lưu .docx rồi mở lại, hoặc mở bằng Microsoft Word, vẫn đúng kiểu nét, màu, độ dày, bóng, khoảng cách và trang áp dụng
+
+#### Scenario: Màu trang tự chọn
+- **WHEN** người dùng chọn Màu trang › Màu khác và chọn màu #E8F4EA
+- **THEN** nền mọi trang có màu đó, và lưu rồi mở lại vẫn giữ màu đó
+
 ### Requirement: Liên kết và bookmark (WRD-F7.5)
 Hệ thống SHALL chèn liên kết tới trang web, địa chỉ email, đề mục hoặc bookmark trong tài liệu; Ctrl+bấm SHALL mở liên kết; liên kết web SHALL hiện địa chỉ thật khi rê chuột; liên kết nội bộ SHALL hoạt động trong tệp PDF xuất ra.
 

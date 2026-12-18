@@ -10,8 +10,9 @@ use quick_xml::events::{BytesStart, Event};
 use std::sync::Arc;
 
 use vw_doc::{
-    Align, Base, BlockId, BorderLine, Document, FromTop, Image, ListKind, NumberPlace, PageBorder,
-    ParaProps, Revision, RevisionKind, Run, TextFormat, VertAlign, Watermark, Wrap, sniff_image,
+    Align, Base, BlockId, BorderLine, BorderPages, Document, FromTop, Image, ListKind, NumberPlace,
+    PageBorder, ParaProps, Revision, RevisionKind, Run, TextFormat, VertAlign, Watermark, Wrap,
+    sniff_image,
 };
 
 use crate::{DocxError, Loaded};
@@ -698,6 +699,10 @@ struct Sect {
     header: Option<String>,
     footer: Option<String>,
     border: Option<PageBorder>,
+    /// From `w:pgBorders`: the pages the border is on, and whether its space counts from the
+    /// edge of the paper (otherwise from the text, which VietWord does not keep).
+    border_pages: BorderPages,
+    border_from_page: bool,
 }
 
 /// Where in the XML the reader is.
@@ -1272,6 +1277,20 @@ fn end(at: &mut At, name: &str, doc: &mut Document, placing: &mut Placing, parts
     }
 }
 
+/// A page border line from Word's name for it; the kinds VietWord has not, as the nearest.
+fn border_line(val: &str) -> BorderLine {
+    match val {
+        "dotted" | "dotDash" | "dotDotDash" => BorderLine::Dotted,
+        "dashed" | "dashSmallGap" | "dashDotStroked" => BorderLine::Dashed,
+        "triple" => BorderLine::Triple,
+        "wave" | "doubleWave" => BorderLine::Wave,
+        v if v.starts_with("thickThin") => BorderLine::ThickThin,
+        v if v.starts_with("thinThick") => BorderLine::ThinThick,
+        v if v.starts_with("double") => BorderLine::Double,
+        _ => BorderLine::Single,
+    }
+}
+
 fn section_property(name: &str, e: &BytesStart<'_>, s: &mut Sect) -> Result<(), DocxError> {
     match name {
         "w:pgSz" => {
@@ -1289,14 +1308,22 @@ fn section_property(name: &str, e: &BytesStart<'_>, s: &mut Sect) -> Result<(), 
             }
         }
         "w:titlePg" => s.title_page = on(e)?,
+        "w:pgBorders" => {
+            s.border_pages = match attr(e, "w:display")?.as_deref() {
+                Some("firstPage") => BorderPages::FirstOnly,
+                Some("notFirstPage") => BorderPages::AllButFirst,
+                _ => BorderPages::All,
+            };
+            s.border_from_page = attr(e, "w:offsetFrom")?.as_deref() == Some("page");
+        }
         // The sides of a page border; VietWord keeps one line for all four, the first one met.
         "w:top" | "w:left" | "w:bottom" | "w:right" if s.border.is_none() => {
             let line = match attr(e, "w:val")?.as_deref() {
                 None | Some("none" | "nil") => return Ok(()),
-                Some(v) if v.starts_with("double") => BorderLine::Double,
-                Some(_) => BorderLine::Single,
+                Some(v) => border_line(v),
             };
             let eighths = num_attr(e, "w:sz")?.unwrap_or(4).clamp(2, 96);
+            let space = num_attr(e, "w:space")?.filter(|_| s.border_from_page);
             s.border = Some(PageBorder {
                 line,
                 color: attr(e, "w:color")?
@@ -1304,6 +1331,9 @@ fn section_property(name: &str, e: &BytesStart<'_>, s: &mut Sect) -> Result<(), 
                     .and_then(hex)
                     .unwrap_or([0, 0, 0]),
                 width_pt: eighths as f32 / 8.0,
+                shadow: attr(e, "w:shadow")?.is_some_and(|v| v == "1" || v == "true" || v == "on"),
+                pages: s.border_pages,
+                space_pt: space.map_or(24.0, |v| v.clamp(0, 31) as f32),
             });
         }
         "w:headerReference" | "w:footerReference"

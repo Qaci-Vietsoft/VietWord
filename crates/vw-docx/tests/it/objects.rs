@@ -8,8 +8,8 @@ use std::io::Read;
 use std::sync::Arc;
 
 use vw_doc::{
-    Align, Base, Block, BlockId, BorderLine, Design, Document, Image, ImageKind, NumberPlace,
-    PageBorder, Revision, RevisionKind, Watermark,
+    Align, Base, Block, BlockId, BorderLine, BorderPages, Design, Document, Image, ImageKind,
+    NumberPlace, PageBorder, Revision, RevisionKind, Watermark,
 };
 use vw_docx::WriteOptions;
 
@@ -421,6 +421,7 @@ fn a_watermark_page_colour_border_and_theme_come_back_the_same() {
             line: BorderLine::Double,
             color: [0x1F, 0x38, 0x64],
             width_pt: 1.5,
+            ..PageBorder::default()
         }),
     };
     s.base = Base {
@@ -502,4 +503,66 @@ fn a_watermark_and_page_border_made_in_word_are_read() {
         (BorderLine::Double, [0, 0, 0], 0.5)
     );
     assert_eq!(doc.settings().header, "");
+}
+
+// WRD-F4.4, Scenario: Viền trang tùy chỉnh: every kind of line, with or without a shadow, at
+// some space from the edge, on some pages, comes back the same.
+#[test]
+fn a_custom_page_border_comes_back_the_same() {
+    let pages = [
+        BorderPages::All,
+        BorderPages::FirstOnly,
+        BorderPages::AllButFirst,
+    ];
+    for (k, line) in BorderLine::ALL.into_iter().enumerate() {
+        let mut doc = Document::with_seed(5);
+        doc.push_paragraph("Khóa luận tốt nghiệp", Some("Title"));
+        let mut s = doc.settings().clone();
+        s.design.border = Some(PageBorder {
+            line,
+            color: [0x1F, 0x38, 0x64],
+            width_pt: 1.5,
+            shadow: k % 2 == 0,
+            pages: pages[k % 3],
+            space_pt: 18.0,
+        });
+        doc.set_settings(s.clone());
+        assert_eq!(
+            reopen(&doc).settings().design.border,
+            s.design.border,
+            "{line:?}"
+        );
+    }
+}
+
+// WRD-F4.4, Scenario: Viền trang tùy chỉnh: a border as Word writes it, thin outside thick, with
+// a shadow, on every page but the first, keeps all of that.
+#[test]
+fn a_page_border_made_in_word_keeps_its_kind_and_pages() {
+    let side = |s: &str| {
+        format!(
+            r#"<w:{s} w:val="thinThickSmallGap" w:sz="24" w:space="20" w:color="C00000" w:shadow="1"/>"#
+        )
+    };
+    let body = format!(
+        r#"{}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgBorders w:offsetFrom="page" w:display="notFirstPage">{}{}{}{}</w:pgBorders></w:sectPr>"#,
+        para("00000A02", None, &["Lời cảm ơn"]),
+        side("top"),
+        side("left"),
+        side("bottom"),
+        side("right"),
+    );
+    let doc = vw_docx::read(&docx_with(&body, &[])).expect("reads").doc;
+    let b = doc.settings().design.border.expect("the page border");
+    assert_eq!(
+        (b.line, b.color, b.width_pt, b.shadow, b.pages, b.space_pt),
+        (
+            BorderLine::ThinThick,
+            [0xC0, 0, 0],
+            3.0,
+            true,
+            BorderPages::AllButFirst,
+            20.0
+        )
+    );
 }

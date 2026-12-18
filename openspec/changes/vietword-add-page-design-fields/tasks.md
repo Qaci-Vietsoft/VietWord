@@ -32,6 +32,7 @@
 
 ## 6. Thiết kế trang: theme, watermark, màu và viền trang, cột, trang bìa (WRD-F4.4)
 
+- [x] 6.2 Hộp thoại Viền trang tùy chỉnh (8 kiểu nét, màu, độ dày, bóng, cách mép trang, mọi trang / chỉ trang đầu / trừ trang đầu, xem trước) và Màu trang › Màu khác; test "Viền trang tùy chỉnh", "Màu trang tự chọn" — *nhánh `feat/page-border-dialog`: khứ hồi docx đã kiểm bằng test; chưa mở bằng Microsoft Word thật*
 - [ ] 6.1 Test "Watermark "BẢN NHÁP"", "Hai cột chỉ cho một phần" — *một phần, nhánh `feat/mvp-release`: thẻ Thiết kế có chủ đề, bộ màu đề mục, bộ phông, watermark chữ (có sẵn và tự gõ, chéo hoặc ngang), màu trang, viền trang; khứ hồi với Word đã kiểm bằng `tools/interop/check-in-word.ps1`; chưa có bước "xuất PDF vẫn có watermark" vì chưa có xuất PDF; chưa có watermark ảnh, chia cột, trang bìa*
 
 ## 7. Liên kết và bookmark (WRD-F7.5)

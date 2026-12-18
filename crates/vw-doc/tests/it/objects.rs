@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use vw_doc::{
-    Block, BlockId, DocError, Document, Image, ImageKind, NumberPlace, Revision, RevisionKind,
-    Settings, sniff_image,
+    Block, BlockId, BorderPages, DocError, Document, Image, ImageKind, NumberPlace, PageBorder,
+    Revision, RevisionKind, Settings, sniff_image,
 };
 
 fn texts(doc: &Document) -> Vec<String> {
@@ -327,4 +327,20 @@ fn footnotes_are_numbered_in_reading_order_and_move_with_their_text() {
     assert_eq!(doc.remove_note(first), Err(DocError::NoSuchNote(first)));
     doc.set_note_text(second, "Trần, 2021.").expect("edits");
     assert_eq!(doc.notes()[0].text, "Trần, 2021.");
+}
+
+// WRD-F4.4, Scenario: Viền trang tùy chỉnh: a border for the first page only is on no other,
+// one for all but the first is on every other.
+#[test]
+fn a_page_border_is_on_the_pages_it_is_for() {
+    let on = |pages| {
+        let b = PageBorder {
+            pages,
+            ..PageBorder::default()
+        };
+        (0..4).map(|k| b.on_page(k)).collect::<Vec<_>>()
+    };
+    assert_eq!(on(BorderPages::All), [true; 4]);
+    assert_eq!(on(BorderPages::FirstOnly), [true, false, false, false]);
+    assert_eq!(on(BorderPages::AllButFirst), [false, true, true, true]);
 }

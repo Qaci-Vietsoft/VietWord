@@ -738,7 +738,37 @@ pub struct Watermark {
 pub enum BorderLine {
     #[default]
     Single,
+    Dotted,
+    Dashed,
     Double,
+    Triple,
+    /// A thick line outside a thin one.
+    ThickThin,
+    /// A thin line outside a thick one.
+    ThinThick,
+    Wave,
+}
+
+impl BorderLine {
+    pub const ALL: [BorderLine; 8] = [
+        BorderLine::Single,
+        BorderLine::Dotted,
+        BorderLine::Dashed,
+        BorderLine::Double,
+        BorderLine::Triple,
+        BorderLine::ThickThin,
+        BorderLine::ThinThick,
+        BorderLine::Wave,
+    ];
+}
+
+/// Which pages a page border is on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum BorderPages {
+    #[default]
+    All,
+    FirstOnly,
+    AllButFirst,
 }
 
 /// A line around each page, a little inside its edge.
@@ -747,6 +777,35 @@ pub struct PageBorder {
     pub line: BorderLine,
     pub color: [u8; 3],
     pub width_pt: f32,
+    /// A shadow below and to the right.
+    pub shadow: bool,
+    pub pages: BorderPages,
+    /// How far in from the edge of the paper, in points.
+    pub space_pt: f32,
+}
+
+impl Default for PageBorder {
+    fn default() -> PageBorder {
+        PageBorder {
+            line: BorderLine::Single,
+            color: [0, 0, 0],
+            width_pt: 0.5,
+            shadow: false,
+            pages: BorderPages::All,
+            space_pt: 24.0,
+        }
+    }
+}
+
+impl PageBorder {
+    /// Whether the page at `index` (the first is 0) has the border.
+    pub fn on_page(&self, index: usize) -> bool {
+        match self.pages {
+            BorderPages::All => true,
+            BorderPages::FirstOnly => index == 0,
+            BorderPages::AllButFirst => index > 0,
+        }
+    }
 }
 
 /// How the pages look as a whole: watermark, page colour and page border (WRD-F4.4).

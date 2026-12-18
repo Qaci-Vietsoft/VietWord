@@ -11,7 +11,7 @@ use eframe::egui::{
     Painter, Pos2, Rect, Response, Sense, Shadow, Stroke, StrokeKind, TextureHandle, Ui, Vec2,
     pos2, text::LayoutJob, vec2,
 };
-use vw_doc::{Align as ParaAlign, BlockId, BorderLine, Document, NumberPlace, Wrap};
+use vw_doc::{Align as ParaAlign, BlockId, BorderLine, Document, NumberPlace, PageBorder, Wrap};
 use vw_engine::{CmdError, Session};
 
 use crate::editor::{Editor, Move, Pos, ai_spans, effective_format, effective_format_in};
@@ -24,19 +24,116 @@ use vw_layout::page::{
     Layout, MARKS, MM, PAD, ParaView, PicView, text_format,
 };
 
-/// The page's own look from the Design tab: its border and its watermark, under the text.
-fn paint_design(painter: &Painter, fonts: &Fonts, st: &vw_doc::Settings, page: Rect, z: f32) {
-    let d = &st.design;
-    if let Some(b) = d.border {
-        // As Word draws it: 24 pt in from the edge of the paper.
-        let inset = 24.0 * PX_PER_PT * z;
-        let w = (b.width_pt * PX_PER_PT * z).max(1.0);
-        let ink = Stroke::new(w, theme::rgb(b.color));
-        let r = page.shrink(inset);
-        painter.rect_stroke(r, 0, ink, StrokeKind::Inside);
-        if b.line == BorderLine::Double {
-            painter.rect_stroke(r.shrink(w * 3.0), 0, ink, StrokeKind::Inside);
+/// The corners of a rectangle, round from the top left, back to the start.
+fn corners(r: Rect) -> [Pos2; 5] {
+    [
+        r.left_top(),
+        r.right_top(),
+        r.right_bottom(),
+        r.left_bottom(),
+        r.left_top(),
+    ]
+}
+
+/// A page border on the paper `page`, `px` pixels to the point: the line it is drawn with, its
+/// shadow, at its space from the edge (WRD-F4.4).
+pub fn paint_border(painter: &Painter, b: &PageBorder, page: Rect, px: f32) {
+    let r = page.shrink(b.space_pt * px);
+    let w = (b.width_pt * px).max(1.0);
+    let color = theme::rgb(b.color);
+    let ink = Stroke::new(w, color);
+    let thin = Stroke::new((w / 3.0).max(1.0), color);
+    let frame = |r: Rect, s: Stroke| {
+        painter.rect_stroke(r, 0, s, StrokeKind::Inside);
+    };
+    match b.line {
+        BorderLine::Single => frame(r, ink),
+        BorderLine::Dotted => {
+            let spacing = (w * 2.5).max(3.0);
+            painter.extend(egui::Shape::dotted_line(
+                &corners(r.shrink(w / 2.0)),
+                color,
+                spacing,
+                w / 2.0,
+            ));
         }
+        BorderLine::Dashed => {
+            painter.extend(egui::Shape::dashed_line(
+                &corners(r.shrink(w / 2.0)),
+                ink,
+                (w * 4.0).max(4.0),
+                (w * 2.0).max(2.0),
+            ));
+        }
+        BorderLine::Double => {
+            frame(r, ink);
+            frame(r.shrink(w * 3.0), ink);
+        }
+        BorderLine::Triple => {
+            for k in 0..3 {
+                frame(r.shrink(w * 2.0 * k as f32), ink);
+            }
+        }
+        BorderLine::ThickThin => {
+            frame(r, ink);
+            frame(r.shrink(w * 1.6), thin);
+        }
+        BorderLine::ThinThick => {
+            frame(r, thin);
+            frame(r.shrink(thin.width + w * 0.6), ink);
+        }
+        BorderLine::Wave => {
+            // Along each side in turn, the line swings out and in.
+            let amp = (w * 1.2).max(1.5);
+            let period = (w * 7.0).max(8.0);
+            let r = r.shrink(amp + w / 2.0);
+            let mut points = Vec::new();
+            let c = corners(r);
+            for side in c.windows(2) {
+                let (a, z) = (side[0], side[1]);
+                let len = (z - a).length();
+                let along = (z - a) / len.max(1.0);
+                let out = vec2(along.y, -along.x);
+                let steps = (len / 2.0).ceil().max(1.0) as usize;
+                for s in 0..steps {
+                    let t = s as f32 * len / steps as f32;
+                    let swing = (t / period * std::f32::consts::TAU).sin() * amp;
+                    points.push(a + along * t + out * swing);
+                }
+            }
+            points.push(c[0]);
+            painter.add(egui::Shape::line(points, ink));
+        }
+    }
+    if b.shadow {
+        // Below and to the right, as if the frame stood off the paper.
+        let sh = (w * 2.0).max(2.0);
+        let right = Rect::from_min_max(
+            pos2(r.right(), r.top() + sh),
+            pos2(r.right() + sh, r.bottom() + sh),
+        );
+        let bottom = Rect::from_min_max(
+            pos2(r.left() + sh, r.bottom()),
+            pos2(r.right() + sh, r.bottom() + sh),
+        );
+        painter.rect_filled(right, 0, color);
+        painter.rect_filled(bottom, 0, color);
+    }
+}
+
+/// The page's own look from the Design tab: its border and its watermark, under the text.
+/// `index`: which page it is, the first being 0.
+fn paint_design(
+    painter: &Painter,
+    fonts: &Fonts,
+    st: &vw_doc::Settings,
+    page: Rect,
+    z: f32,
+    index: usize,
+) {
+    let d = &st.design;
+    if let Some(b) = d.border.filter(|b| b.on_page(index)) {
+        paint_border(painter, &b, page, PX_PER_PT * z);
     }
     if let Some(wm) = &d.watermark {
         let e = effective_format_in(&st.base, None, &vw_doc::TextFormat::default());
@@ -649,7 +746,7 @@ impl PageView {
                     let paper = settings.design.page_color.map_or(theme::CARD, theme::rgb);
                     painter.rect_filled(r, 4, paper);
                     painter.rect_stroke(r, 4, Stroke::new(1.0, theme::BORDER), StrokeKind::Inside);
-                    paint_design(&painter, fonts, &settings, r, z);
+                    paint_design(&painter, fonts, &settings, r, z, k);
                     self.paint_header_footer(
                         &painter,
                         fonts,
