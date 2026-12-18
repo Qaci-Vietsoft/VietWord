@@ -17,7 +17,7 @@ Các nhóm trong tab **Gửi thư** đánh số theo thứ tự làm việc, đi
 
 - Bấm **Chọn người nhận**, chọn **Dùng danh sách có sẵn…** để mở tệp .xlsx hoặc .csv. Cũng có thể kéo tệp danh sách thả vào cửa sổ VietWord.
 - Chưa có tệp thì chọn **Nhập danh sách mới…**, gõ tên cột và từng người. **Thêm người**, **Thêm cột** để mở rộng bảng; **Lưu thành tệp .csv…** để lần sau dùng lại. Bấm **Xong** để dùng danh sách.
-- Bấm **Sửa danh sách người nhận** để chọn ai nhận thư: bỏ dấu chọn ở người không gửi, bấm tên cột để xếp theo vần (cột số tiền xếp theo giá trị), gõ vào ô tìm để lọc. **Bỏ chọn tất cả** chỉ bỏ những người đang hiện, nên có thể tìm "K19" rồi bỏ cả lớp đó. Bên cạnh nút ghi số người được chọn, ví dụ "2/3 người nhận được chọn".
+- Bấm **Sửa danh sách** để chọn ai nhận thư: bỏ dấu chọn ở người không gửi, bấm tên cột để xếp theo vần (cột số tiền xếp theo giá trị), gõ vào ô tìm để lọc. **Bỏ chọn tất cả** chỉ bỏ những người đang hiện, nên có thể tìm "K19" rồi bỏ cả lớp đó. Bên cạnh nút ghi số người được chọn, ví dụ "2/3 người nhận được chọn", rồi tên tệp và người đầu danh sách.
 
 ### 2. Soạn thư
 
@@ -25,7 +25,7 @@ Các nhóm trong tab **Gửi thư** đánh số theo thứ tự làm việc, đi
 2. **Dòng chào** chèn một dòng như "Kính gửi Ông/Bà «HoTen»,". Chọn lời chào, danh xưng (cố định, hoặc lấy từ một cột), cột tên và dấu câu; ô **Xem trước** cho thấy dòng đó với người đầu tiên.
 3. **Chèn trường** chèn một cột của danh sách. Trong mẫu, trường hiện dạng `«HoTen»`.
 4. Với cột số tiền, menu có thêm mục **SoTien bằng chữ**. Trường này viết số tiền thành chữ, kèm "đồng": 12500000 thành "Mười hai triệu năm trăm nghìn đồng".
-5. Khi mẫu có trường bằng chữ, nhóm này hiện thêm **Số bằng chữ đọc kiểu**: **Miền Bắc** (nghìn, linh: "một trăm linh năm nghìn") hoặc **Miền Nam** (ngàn, lẻ: "một trăm lẻ năm ngàn"). Mẫu không có trường bằng chữ thì không cần chọn gì.
+5. Khi mẫu có trường bằng chữ, nhóm này hiện thêm **Đọc số bằng chữ**: **nghìn, linh** (cách đọc miền Bắc: "một trăm linh năm nghìn") hoặc **ngàn, lẻ** (cách đọc miền Nam: "một trăm lẻ năm ngàn"). Mẫu không có trường bằng chữ thì không cần chọn gì.
 6. Lưu mẫu như một tài liệu bình thường.
 
 ### 3. Xem trước
@@ -38,7 +38,7 @@ Các nhóm trong tab **Gửi thư** đánh số theo thứ tự làm việc, đi
 ### 4. Hoàn tất
 
 - **Trộn ra tài liệu mới**: mỗi người được chọn một bản, mỗi bản bắt đầu một trang mới. Kết quả hiện trong cửa sổ; bấm **Lưu** để lưu thành tệp mới, **Quay lại mẫu** để về mẫu (nếu kết quả có sửa mà chưa lưu, VietWord hỏi trước).
-- **Lưu mỗi người một tệp**: mỗi người một tệp .docx riêng, đặt tên theo một cột (thường là họ tên). Thư mục mặc định nằm cạnh mẫu, tên "<tên mẫu> - từng người". Ký tự không dùng được trong tên tệp bị bỏ; tên trùng được thêm "(2)"; tệp đã có trong thư mục không bị ghi đè.
+- **Mỗi người một tệp**: mỗi người một tệp .docx riêng, đặt tên theo một cột (thường là họ tên). Thư mục mặc định nằm cạnh mẫu, tên "<tên mẫu> - từng người". Ký tự không dùng được trong tên tệp bị bỏ; tên trùng được thêm "(2)"; tệp đã có trong thư mục không bị ghi đè.
 - Nếu mẫu có trường mà danh sách không có cột trùng tên, VietWord hỏi trước khi trộn: chọn cột thay thế, hoặc **Để trống**.
 - Dòng có số tiền trống hoặc không phải số thì phần bằng chữ để trống. Số thứ tự các dòng đó hiện ngay sau khi trộn.
 

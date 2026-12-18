@@ -19,7 +19,7 @@ use vs_text_vi::Region;
 use vw_engine::Session;
 use vw_mailmerge::{Encoding, List, Options};
 
-use super::{Action, VietWordApp, big, big_on, group, push, theme};
+use super::{Action, VietWordApp, big, group, push, theme};
 use crate::editor::{Editor, Piece};
 use crate::icons::Icon;
 
@@ -541,40 +541,48 @@ impl VietWordApp {
                     });
                     push(
                         acts,
-                        big(ui, Icon::Outline, "Sửa danh sách người nhận", has_list)
-                            .on_hover_text("Chọn ai nhận thư, xếp theo cột, tìm trong danh sách")
+                        named(
+                            big(ui, Icon::Outline, "Sửa danh sách", has_list),
+                            "Sửa danh sách người nhận",
+                            has_list,
+                        )
+                        .on_hover_text("Chọn ai nhận thư, xếp theo cột, tìm trong danh sách")
                             .on_disabled_hover_text(need_list)
                             .clicked(),
                         m(MailAct::EditList),
                     );
                     ui.vertical(|ui| {
-                        ui.set_max_width(260.0);
+                        ui.set_max_width(190.0);
+                        ui.spacing_mut().item_spacing.y = 2.0;
                         match &list {
                             None => {
                                 ui.label(RichText::new("Chưa chọn danh sách").color(theme::MUTED_FG));
                             }
                             Some((path, l)) => {
-                                let name = path
-                                    .file_name()
-                                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
                                 let count = if chosen.len() == l.rows.len() {
                                     format!("{} người nhận", l.rows.len())
                                 } else {
                                     format!("{}/{} người nhận được chọn", chosen.len(), l.rows.len())
                                 };
-                                ui.add(egui::Label::new(format!("{name}: {count}")).truncate());
-                                if let Some(first) = l.rows.first() {
-                                    let shown: Vec<&str> =
-                                        first.iter().map(String::as_str).take(3).collect();
-                                    ui.add(
-                                        egui::Label::new(
-                                            RichText::new(format!("Dòng đầu: {}", shown.join(" · ")))
-                                                .size(11.5)
-                                                .color(theme::MUTED_FG),
-                                        )
-                                        .truncate(),
-                                    );
-                                }
+                                ui.add(egui::Label::new(count).truncate())
+                                    .on_hover_text(path.display().to_string());
+                                let name = path
+                                    .file_name()
+                                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                                let first: Vec<&str> = l
+                                    .rows
+                                    .first()
+                                    .map(|r| r.iter().map(String::as_str).take(3).collect())
+                                    .unwrap_or_default();
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(format!("{name}: {}", first.join(" · ")))
+                                            .size(11.5)
+                                            .color(theme::MUTED_FG),
+                                    )
+                                    .truncate(),
+                                )
+                                .on_hover_text("Tên tệp và người đầu danh sách");
                                 if let Some(e) = l.encoding {
                                     self.encoding_menu(ui, e, acts);
                                 }
@@ -630,19 +638,36 @@ impl VietWordApp {
                     if self.has_words_field() {
                         ui.vertical(|ui| {
                             ui.label(
-                                RichText::new("Số bằng chữ đọc kiểu")
+                                RichText::new("Đọc số bằng chữ")
                                     .size(11.5)
                                     .color(theme::MUTED_FG),
                             );
                             let now = self.mail.options.region;
-                            for (r, label, tip) in [
-                                (Region::North, "Miền Bắc", "nghìn, linh: một trăm linh năm nghìn đồng"),
-                                (Region::South, "Miền Nam", "ngàn, lẻ: một trăm lẻ năm ngàn đồng"),
-                            ] {
-                                if ui.selectable_label(now == r, label).on_hover_text(tip).clicked() {
-                                    acts.push(m(MailAct::Region(r)));
+                            ui.horizontal(|ui| {
+                                for (r, shown, name, tip) in [
+                                    (
+                                        Region::North,
+                                        "nghìn, linh",
+                                        "Miền Bắc",
+                                        "Miền Bắc: một trăm linh năm nghìn đồng",
+                                    ),
+                                    (
+                                        Region::South,
+                                        "ngàn, lẻ",
+                                        "Miền Nam",
+                                        "Miền Nam: một trăm lẻ năm ngàn đồng",
+                                    ),
+                                ] {
+                                    let on = now == r;
+                                    let chip = ui.selectable_label(on, shown).on_hover_text(tip);
+                                    chip.widget_info(|| {
+                                        egui::WidgetInfo::selected(egui::Role::Button, true, on, name)
+                                    });
+                                    if chip.clicked() {
+                                        acts.push(m(MailAct::Region(r)));
+                                    }
                                 }
-                            }
+                            });
                         });
                     }
                 });
@@ -650,8 +675,9 @@ impl VietWordApp {
             group(ui, "3. Xem trước", |ui| {
                 ui.horizontal(|ui| {
                     let on = self.mail.row.is_some();
-                    let r = big_on(ui, Icon::OnePage, "Xem kết quả", on)
-                        .on_hover_text("Xem từng bản với dữ liệu của danh sách; mẫu không đổi");
+                    let r = super::tall(ui, Icon::OnePage, "Xem kết quả", has_list, Some(on))
+                        .on_hover_text("Xem từng bản với dữ liệu của danh sách; mẫu không đổi")
+                        .on_disabled_hover_text(need_list);
                     push(acts, has_list && r.clicked(), m(MailAct::Preview));
                     ui.vertical(|ui| {
                         let at = self
@@ -667,35 +693,40 @@ impl VietWordApp {
                                 Some(i) => format!("Bản {}/{}", i + 1, chosen.len()),
                                 None => "Bản –".to_owned(),
                             };
-                            ui.label(shown);
+                            // A fixed width, so the buttons after it stay put from copy to copy.
+                            ui.add_sized(egui::vec2(64.0, 20.0), egui::Label::new(shown));
                             push(acts, nav(ui, "›", "Bản sau", last), m(MailAct::Step(1)));
                             push(acts, nav(ui, "»", "Bản cuối", last), m(MailAct::Ends(true)));
                         });
-                        let mut text = self.mail.find.clone();
-                        let field = ui
-                            .add_enabled(
-                                has_list,
-                                egui::TextEdit::singleline(&mut text)
-                                    .hint_text("Tìm người nhận")
-                                    .desired_width(150.0),
-                            )
-                            .accessible_name("Tìm người nhận")
-                            .on_hover_text("Gõ tên hay bất cứ chữ nào trong danh sách; Enter tìm tiếp");
-                        if field.changed() {
-                            acts.push(m(MailAct::Find(text, false)));
-                        } else if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                            acts.push(m(MailAct::Find(text, true)));
-                            field.request_focus();
-                        }
+                        ui.horizontal(|ui| {
+                            let mut text = self.mail.find.clone();
+                            let field = ui
+                                .add_enabled(
+                                    has_list,
+                                    egui::TextEdit::singleline(&mut text)
+                                        .hint_text("Tìm tên…")
+                                        .desired_width(100.0),
+                                )
+                                .accessible_name("Tìm người nhận")
+                                .on_hover_text("Gõ tên hay chữ bất kỳ trong danh sách; Enter tìm tiếp");
+                            if field.changed() {
+                                acts.push(m(MailAct::Find(text, false)));
+                            } else if field.lost_focus()
+                                && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                            {
+                                acts.push(m(MailAct::Find(text, true)));
+                                field.request_focus();
+                            }
+                            push(
+                                acts,
+                                ui.add_enabled(has_list, egui::Button::new("Kiểm tra lỗi"))
+                                    .on_hover_text("Tìm trường không có cột và số tiền trống, chưa trộn gì")
+                                    .on_disabled_hover_text(need_list)
+                                    .clicked(),
+                                m(MailAct::Check),
+                            );
+                        });
                     });
-                    push(
-                        acts,
-                        big(ui, Icon::Accept, "Kiểm tra lỗi", has_list)
-                            .on_hover_text("Tìm trường không có cột và số tiền trống, chưa trộn gì")
-                            .on_disabled_hover_text(need_list)
-                            .clicked(),
-                        m(MailAct::Check),
-                    );
                 });
             });
             group(ui, "4. Hoàn tất", |ui| {
@@ -710,8 +741,12 @@ impl VietWordApp {
                     );
                     push(
                         acts,
-                        big(ui, Icon::Save, "Lưu mỗi người một tệp", has_list)
-                            .on_hover_text("Mỗi người nhận một tệp .docx riêng, đặt tên theo một cột")
+                        named(
+                            big(ui, Icon::Save, "Mỗi người một tệp", has_list),
+                            "Lưu mỗi người một tệp",
+                            has_list,
+                        )
+                        .on_hover_text("Lưu mỗi người nhận một tệp .docx riêng, đặt tên theo một cột")
                             .on_disabled_hover_text(need_list)
                             .clicked(),
                         m(MailAct::SaveEach),
@@ -1246,7 +1281,7 @@ fn nav(ui: &mut Ui, arrow: &str, name: &str, enabled: bool) -> bool {
     let r = ui
         .add_enabled(
             enabled,
-            egui::Button::new(arrow).min_size(egui::vec2(22.0, 20.0)),
+            egui::Button::new(arrow).min_size(egui::vec2(20.0, 20.0)),
         )
         .on_hover_text(name);
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
@@ -1388,4 +1423,10 @@ fn sort_arrow(ui: &mut Ui, up: bool) {
         theme::MUTED_FG,
         Stroke::NONE,
     ));
+}
+
+/// A ribbon button whose name for screen readers says more than its short label.
+fn named(r: egui::Response, name: &str, enabled: bool) -> egui::Response {
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
+    r
 }

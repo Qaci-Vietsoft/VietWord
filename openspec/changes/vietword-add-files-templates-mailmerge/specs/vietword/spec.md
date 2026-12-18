@@ -35,11 +35,12 @@ Tab "Gửi thư" SHALL xếp công cụ theo thứ tự làm việc: 1. Người
 - **WHEN** người dùng mở tab "Gửi thư"
 - **THEN** các nhóm hiện theo thứ tự "1. Người nhận", "2. Soạn thư", "3. Xem trước", "4. Hoàn tất"
 - **AND** không có lựa chọn cách đọc số tiền
-- **AND** khi người dùng chèn trường "SoTien bằng chữ", lựa chọn "Miền Bắc" (nghìn, linh) và "Miền Nam" (ngàn, lẻ) hiện trong nhóm "2. Soạn thư"
+- **AND** khi người dùng chèn trường "SoTien bằng chữ", lựa chọn đọc "nghìn, linh" (miền Bắc) và "ngàn, lẻ" (miền Nam) hiện trong nhóm "2. Soạn thư"
+- **AND** cả tab nằm vừa cửa sổ rộng 1366 px
 
 #### Scenario: Chỉ trộn những người được chọn, theo thứ tự đã xếp
 - **GIVEN** danh sách "Trần Thị Hằng", "Lê Văn Đức", "Âu Thị Bích"
-- **WHEN** người dùng mở "Sửa danh sách người nhận", bỏ chọn "Lê Văn Đức", bấm tiêu đề cột HoTen để xếp theo vần
+- **WHEN** người dùng mở "Sửa danh sách" (danh sách người nhận), bỏ chọn "Lê Văn Đức", bấm tiêu đề cột HoTen để xếp theo vần
 - **THEN** ô trạng thái ghi "2/3 người nhận được chọn"
 - **AND** trộn ra hai bản theo thứ tự "Âu Thị Bích", "Trần Thị Hằng"
 
@@ -67,7 +68,7 @@ Tab "Gửi thư" SHALL xếp công cụ theo thứ tự làm việc: 1. Người
 
 #### Scenario: Lưu mỗi người một tệp
 - **GIVEN** mẫu "giấy mời.docx" và danh sách ba người, đã bỏ chọn "Lê Văn Đức"
-- **WHEN** người dùng chọn "Lưu mỗi người một tệp", đặt tên theo cột HoTen và bấm "Lưu"
+- **WHEN** người dùng chọn "Mỗi người một tệp", đặt tên theo cột HoTen và bấm "Lưu"
 - **THEN** thư mục đã chọn có hai tệp .docx tên "Trần Thị Hằng.docx" và "Âu Thị Bích.docx", mỗi tệp là bản của đúng người đó
 - **AND** tên trùng nhau được thêm số "(2)", ký tự không hợp lệ trong tên tệp được bỏ
 ### Requirement: Mở và lưu các định dạng khác (WRD-F10.5)
