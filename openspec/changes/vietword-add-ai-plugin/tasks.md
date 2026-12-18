@@ -39,6 +39,11 @@
 
 ## 5. Gói tác vụ mẫu (Beta)
 
+Bỏ khỏi giao diện VietWord ngày 19/12/2026 theo yêu cầu chủ sản phẩm (xem requirement AI-F11 trong spec); `vs-task-pack` và test của nó giữ lại.
+
+- [x] 5.5 Bỏ "Tác vụ mẫu" khỏi bảng trợ lý và mục "Gói tác vụ" khỏi Cài đặt AI; test "Không có tác vụ mẫu"
+- [x] 5.6 Ngăn Trợ lý AI cùng kiểu với VietSlide; test "Ngăn trống khi đã kết nối", "Trình bày tài liệu bằng một nút". Requirement mới, cần BA duyệt
+
 - [x] 5.1 Định dạng gói `pack.toml` + `.md`, trình cài đặt kiểm tra trước khi giải nén (D6) — *nhánh `feat/ai-plugin`: không giải nén ra đĩa, gói đọc thẳng trong bộ nhớ*
 - [x] 5.2 Test "Cài gói của khoa", gồm sửa câu lệnh trước khi gửi — *nhánh `feat/ai-plugin`*
 - [x] 5.3 Test "Gói chứa mã", thêm ca gói có `..`, đường dẫn tuyệt đối, gói > 1 MB (AIP-T6) — *nhánh `feat/ai-plugin`*

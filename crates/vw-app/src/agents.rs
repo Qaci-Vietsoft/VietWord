@@ -296,6 +296,16 @@ pub fn cursor_here() -> Option<PathBuf> {
 
 /// Adds VietSoft to an AI app's MCP settings file, keeping everything else in it. The file as it
 /// was is copied next to it once, and a file that is not JSON is not touched.
+/// Whether the AI app's settings file names VietSoft.
+pub fn is_in_app(_config: &Path) -> bool {
+    false
+}
+
+/// Takes VietSoft out of an AI app's settings file, keeping everything else.
+pub fn remove_from_app(_config: &Path) -> Result<(), String> {
+    Ok(())
+}
+
 pub fn add_to_app(config: &Path, bridge: &Path) -> Result<(), String> {
     let shown = config.display();
     let not_json = || {

@@ -21,7 +21,7 @@ Hệ thống SHALL cung cấp một mục kết nối MCP tên "VietSoft" để 
 - **THEN** cổng trả lỗi có mã `app_not_running` và thông điệp tiếng Việt, không treo
 
 ### Requirement: Thêm "VietSoft" vào ứng dụng AI bằng một nút (AI-F10)
-Trong Cài đặt AI, mục Agent bên ngoài, ứng dụng SHALL có nút "Thêm vào Claude Desktop" và "Thêm vào Cursor" để người dùng không phải tự tìm tệp cài đặt và dán đoạn JSON. Bấm nút, ứng dụng SHALL bật cổng nếu đang tắt, SHALL ghi mục "VietSoft" vào tệp cài đặt MCP của ứng dụng đó (Claude Desktop: `claude_desktop_config.json` trong thư mục dữ liệu Roaming, và cả bản riêng của bản Microsoft Store nếu có; Cursor: `~/.cursor/mcp.json`), SHALL giữ nguyên mọi máy chủ và cài đặt khác trong tệp, SHALL lưu bản sao tệp cũ, và SHALL không sửa tệp không đọc được dạng JSON. Sau đó ứng dụng SHALL nhắc thoát hẳn rồi mở lại ứng dụng AI. Không thấy ứng dụng AI trên máy thì ứng dụng SHALL đưa liên kết tải về. Đoạn JSON để tự dán vẫn có cho ứng dụng khác.
+Trong Cài đặt AI, mục Agent bên ngoài, ứng dụng SHALL có nút "Thêm vào Claude Desktop" và "Thêm vào Cursor" để người dùng không phải tự tìm tệp cài đặt và dán đoạn JSON. Bấm nút, ứng dụng SHALL bật cổng nếu đang tắt, SHALL ghi mục "VietSoft" vào tệp cài đặt MCP của ứng dụng đó (Claude Desktop: `claude_desktop_config.json` trong thư mục dữ liệu Roaming, và cả bản riêng của bản Microsoft Store nếu có; Cursor: `~/.cursor/mcp.json`), SHALL giữ nguyên mọi máy chủ và cài đặt khác trong tệp, SHALL lưu bản sao tệp cũ, và SHALL không sửa tệp không đọc được dạng JSON. Sau đó ứng dụng SHALL nhắc thoát hẳn rồi mở lại ứng dụng AI. Không thấy ứng dụng AI trên máy thì ứng dụng SHALL đưa liên kết tải về. Đoạn JSON để tự dán vẫn có cho ứng dụng khác. Khi tệp cài đặt đã có mục "VietSoft", ứng dụng SHALL có nút "Gỡ khỏi Claude Desktop" hoặc "Gỡ khỏi Cursor" để xóa đúng mục đó, giữ nguyên mọi thứ khác trong tệp (phần gỡ là bổ sung, cần BA duyệt).
 
 #### Scenario: Thêm vào Claude Desktop giữ cài đặt cũ
 - **GIVEN** tệp cài đặt của Claude Desktop đã có máy chủ MCP "Thư viện" và một phím tắt
@@ -33,6 +33,12 @@ Trong Cài đặt AI, mục Agent bên ngoài, ứng dụng SHALL có nút "Thê
 - **GIVEN** tệp cài đặt của Claude Desktop không phải JSON hợp lệ
 - **WHEN** người dùng bấm "Thêm vào Claude Desktop"
 - **THEN** ứng dụng không sửa tệp và báo lỗi bằng tiếng Việt kèm đường dẫn tệp
+
+#### Scenario: Gỡ VietSoft khỏi Claude Desktop
+- **GIVEN** tệp cài đặt của Claude Desktop có mục "VietSoft", máy chủ "Thư viện" và một phím tắt
+- **WHEN** người dùng bấm "Gỡ khỏi Claude Desktop"
+- **THEN** mục "VietSoft" không còn, "Thư viện" và phím tắt giữ nguyên
+- **AND** gỡ khi tệp không có mục "VietSoft" thì tệp không bị sửa
 
 #### Scenario: Claude Desktop bản Microsoft Store
 - **GIVEN** Claude Desktop cài từ Microsoft Store

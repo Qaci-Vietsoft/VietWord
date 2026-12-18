@@ -52,6 +52,21 @@ AI SHALL tắt mặc định. Khi người dùng đã bật AI và kết nối m
 - **THEN** nội dung gửi đi không chứa "001203004567" và "0987654321" (AI-F06)
 - **AND** bản đề xuất hiển thị cho người dùng có lại đúng hai số đó
 
+### Requirement: Ngăn Trợ lý AI cùng kiểu với VietSlide (AI-F07)
+Ngăn Trợ lý AI của VietWord SHALL theo bố cục chung với VietSlide. Đầu ngăn có biểu tượng trợ lý, tên "Trợ lý AI VietWord", dòng tài khoản · mô hình đang dùng (hoặc "Chưa kết nối"), và các nút "Cuộc trò chuyện mới", "Cài đặt AI", "Đóng bảng"; dưới đó là ô chọn phần tài liệu gửi kèm và nút "Nhãn AI". Khi cuộc trò chuyện còn trống, ngăn SHALL hiện "Sẵn sàng hỗ trợ tài liệu", một nút chính "Trình bày tài liệu này bằng AI", các nút "Viết lại", "Tóm tắt", "Tóm tắt bài", "Dàn ý" trải hết bề ngang, rồi thẻ "AI đã kết nối" hoặc "Kết nối AI một chạm". Ô yêu cầu SHALL có chữ gợi ý "Nhập yêu cầu cho AI VietWord…", nút hoàn tác thay đổi vừa rồi và nút "Gửi". "Trình bày tài liệu này bằng AI" SHALL gửi một yêu cầu trình bày kèm cả tài liệu, theo requirement "Trợ lý định dạng tài liệu theo chủ đề"; tài liệu chỉ đổi khi người dùng bấm áp dụng. Requirement mới, cần BA duyệt.
+
+#### Scenario: Ngăn trống khi đã kết nối
+- **GIVEN** người dùng đã kết nối một mô hình và cuộc trò chuyện còn trống
+- **WHEN** người dùng mở ngăn Trợ lý AI
+- **THEN** ngăn có tên "Trợ lý AI VietWord", dòng tài khoản · mô hình, "Sẵn sàng hỗ trợ tài liệu", nút "Trình bày tài liệu này bằng AI", các nút Viết lại, Tóm tắt, Tóm tắt bài, Dàn ý và thẻ "AI đã kết nối"
+- **AND** ô yêu cầu có chữ gợi ý "Nhập yêu cầu cho AI VietWord…" và nút "Gửi"
+
+#### Scenario: Trình bày tài liệu bằng một nút
+- **GIVEN** tài liệu có một đoạn tiếng Việt và người dùng đã kết nối mô hình trên máy
+- **WHEN** người dùng bấm "Trình bày tài liệu này bằng AI"
+- **THEN** mô hình nhận một yêu cầu trình bày kèm chữ của tài liệu
+- **AND** chữ trong tài liệu không đổi cho tới khi người dùng bấm áp dụng
+
 ### Requirement: Tóm tắt và tạo dàn ý (WRD-F12.2)
 Hệ thống SHALL tóm tắt tài liệu hoặc vùng chọn và tạo dàn ý từ một chủ đề hoặc từ nội dung có sẵn; kết quả SHALL hiện trong bảng trợ lý và chỉ chèn vào tài liệu khi người dùng chọn Chèn; dàn ý chèn vào SHALL dùng kiểu Tiêu đề 1–3; nội dung bị ẩn trong tài liệu SHALL được đánh dấu là dữ liệu không tin cậy hoặc loại khỏi phần gửi tới mô hình, kèm cảnh báo cho người dùng (WRD-SEC-05).
 
@@ -174,13 +189,12 @@ VietWord SHALL có cổng MCP tắt mặc định, chỉ nhận kết nối từ
 - **AND** quyền chia sẻ của tài liệu không đổi nếu người dùng chọn Từ chối
 
 ### Requirement: Gói tác vụ mẫu tiếng Việt (AI-F11)
-Hệ thống SHALL cho cài gói tác vụ mẫu (tên, mô tả, câu lệnh soạn sẵn bằng tiếng Việt) do VietSoft, trường hoặc khoa phát hành và hiển thị các tác vụ trong bảng trợ lý; gói SHALL chỉ chứa chữ, hệ thống SHALL từ chối gói có mã thực thi hoặc tệp nhị phân, và người dùng SHALL xem và sửa được toàn bộ câu lệnh của một tác vụ trước khi gửi.
+VietWord SHALL không hiện tác vụ mẫu trong bảng trợ lý và không có mục "Gói tác vụ" trong Cài đặt AI. Chủ sản phẩm bỏ tính năng này khỏi VietWord ngày 19/12/2026 vì người dùng không thấy ích lợi; trình đọc gói (`vs-task-pack`) và việc từ chối gói có mã vẫn giữ trong mã cho ứng dụng VietSoft khác. BA cập nhật AI-F11 trong PRD.
 
-#### Scenario: Cài gói của khoa
-- **GIVEN** khoa phát hành gói "Viết báo cáo CNTT" có tác vụ "Viết lời cảm ơn khóa luận"
-- **WHEN** người dùng cài gói và chọn tác vụ đó
-- **THEN** bảng trợ lý hiển thị toàn bộ câu lệnh của tác vụ
-- **AND** người dùng sửa được câu lệnh trước khi gửi tới mô hình
+#### Scenario: Không có tác vụ mẫu
+- **GIVEN** người dùng đã kết nối một mô hình
+- **WHEN** người dùng mở bảng trợ lý và Cài đặt AI
+- **THEN** không có nút "Tác vụ mẫu" và không có mục "Gói tác vụ"
 
 #### Scenario: Gói chứa mã
 - **GIVEN** một tệp gói tác vụ có kèm tệp .dll hoặc tệp script
