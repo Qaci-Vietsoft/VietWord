@@ -6,7 +6,20 @@ VietWord cài xong thì AI đang tắt. Khi chưa kết nối mô hình nào, Vi
 
 ## 1. Kết nối một mô hình AI
 
-Bấm **Trợ lý AI** ở cạnh phải cửa sổ. Khi chưa kết nối, ngăn trợ lý hiện danh sách tài khoản AI để chọn: **Claude, ChatGPT, Gemini** (kết nối một chạm), **Claude Code trên máy**, **Gói ChatGPT của bạn**, Claude, OpenAI, Google Gemini, OpenRouter, mô hình trên máy, máy chủ khác, và ứng dụng AI bạn đang dùng. Danh sách này cũng có trong **Cài đặt AI**, mục **Mô hình**. Các cách:
+Bấm **Trợ lý AI** ở cạnh phải cửa sổ. Khi chưa kết nối, ngăn trợ lý có thẻ **Kết nối AI một chạm**: bấm **Thiết lập tự động** là VietWord dùng gói ChatGPT hoặc Claude Code có sẵn trên máy, không cần khóa API. Máy chưa có tài khoản nào thì hộp thoại **Cấu hình Trợ lý AI** mở ra để bạn chọn cách khác. Dưới thẻ đó là danh sách tài khoản AI để chọn từng cách.
+
+### Hộp thoại Cấu hình Trợ lý AI
+
+Bấm **Tùy chọn khác** trên ngăn trợ lý, hoặc **Cài đặt AI**. Hộp thoại giống nhau trong mọi ứng dụng VietSoft:
+
+- **Tài khoản AI của bạn**: mỗi dòng là một tài khoản (ChatGPT, Claude Code, và các tài khoản bạn đã kết nối) kèm trạng thái và một nút: **Dùng**, **Đăng nhập**, **Cách cài** hoặc **Tiếp tục với ChatGPT**. Dòng đang dùng ghi **Đang dùng**. Bấm **Kiểm tra lại** để VietWord xem lại trạng thái.
+- **Tùy chọn khác: khóa API, Ollama, OpenRouter**: chọn **Google Gemini**, **OpenAI** hoặc **Ollama**, điền khóa hoặc địa chỉ. **Thiết lập kết nối nâng cao** có thêm Claude (Anthropic), OpenRouter, máy chủ khác và ứng dụng AI bạn đang dùng.
+- Dòng dưới cùng cho biết kết nối đã được kiểm tra chưa. Bấm **Kiểm tra kết nối**: khi chưa chọn cách nào, VietWord kiểm tra tài khoản đang dùng; khi đang điền một cách, VietWord thử cách đó và hiện danh sách mô hình.
+- **Lưu cấu hình** dùng mô hình bạn chọn rồi đóng hộp thoại. **Hủy** đóng mà không đổi tài khoản đang dùng.
+
+Khi đã kết nối, ngăn trợ lý có thẻ **AI đã kết nối** ghi tài khoản và mô hình đang dùng; **Kết nối lại** kiểm tra lại tài khoản đó.
+
+Các cách:
 
 | Cách | Hợp khi | Chữ trong tài liệu đi đâu |
 |---|---|---|
@@ -56,23 +69,23 @@ Gemini không có cách tương tự: Google không cho ứng dụng khác dùng
 
 1. Cài [Ollama](https://ollama.com) hoặc [LM Studio](https://lmstudio.ai).
 2. Tải một mô hình. Với Ollama, mở cửa sổ lệnh và gõ `ollama pull qwen2.5:7b` (khoảng 5 GB). Với LM Studio, tải mô hình trong ứng dụng rồi bật máy chủ cục bộ của nó.
-3. Quay lại VietWord, chọn **Mô hình trên máy**. VietWord tự tìm. Không thấy thì kiểm tra Ollama hoặc LM Studio đã mở chưa rồi bấm **Tìm lại**.
-4. Chọn mô hình, bấm **Dùng mô hình này**.
+3. Quay lại VietWord, trong **Tùy chọn khác** chọn **Ollama** (hoặc thẻ **Mô hình trên máy** trên ngăn trợ lý). VietWord tự tìm. Không thấy thì kiểm tra Ollama hoặc LM Studio đã mở chưa rồi bấm **Tìm lại**.
+4. Chọn mô hình, bấm **Lưu cấu hình**.
 
 Mô hình nhỏ viết tiếng Việt kém hơn và chậm hơn trên máy yếu. Hãy thử với một đoạn ngắn trước.
 
 ### Khóa API của bạn
 
-1. Bấm thẻ của nhà cung cấp, ví dụ **Claude (Anthropic)**.
+1. Trong **Tùy chọn khác**, chọn nhà cung cấp: **Google Gemini**, **OpenAI**, hoặc trong **Thiết lập kết nối nâng cao** chọn **Claude (Anthropic)**.
 2. Bấm **Mở trang lấy khóa**. Trình duyệt mở trang khóa API của nhà cung cấp (Claude Console, OpenAI Platform, Google AI Studio hoặc OpenRouter). Đăng nhập bằng tài khoản của bạn ở đó và tạo một khóa. Đây là dịch vụ trả tiền theo lượng dùng, tách khỏi gói chat hằng tháng như Claude Pro hay ChatGPT Plus.
-3. Chép khóa, dán vào ô **Khóa API**, bấm **Bước 3. Kết nối**. Dán nhầm khóa của hãng khác thì VietWord báo ngay và chưa gửi khóa đi đâu.
-4. Chọn mô hình, bấm **Dùng mô hình này**.
+3. Chép khóa, dán vào ô **Khóa API**, bấm **Kiểm tra kết nối**. Dán nhầm khóa của hãng khác thì VietWord báo ngay và chưa gửi khóa đi đâu.
+4. Chọn mô hình, bấm **Lưu cấu hình**.
 
 Khóa nằm trong kho mật khẩu của hệ điều hành (trên Windows là Credential Manager). VietWord không ghi khóa vào tệp nào và chỉ hiện 4 ký tự cuối.
 
-Muốn dùng gói chat bạn đang trả tiền hằng tháng, chọn thẻ **Ứng dụng AI bạn đang dùng** (mục 5): ứng dụng đó, ví dụ Claude Desktop, làm việc trong VietWord bằng gói của bạn. Nhà cung cấp không cho ứng dụng khác dùng đăng nhập của gói chat, nên VietWord không có nút đăng nhập Claude.ai hay ChatGPT.
+Muốn dùng gói chat bạn đang trả tiền hằng tháng, dùng dòng **ChatGPT** hoặc **Claude Code** ở trên, hoặc chọn **Ứng dụng AI bạn đang dùng** (mục 5): ứng dụng đó, ví dụ Claude Desktop, làm việc trong VietWord bằng gói của bạn.
 
-Trường có máy chủ AI riêng thì chọn **Máy chủ khác** và điền địa chỉ người quản lý đưa.
+Trường có máy chủ AI riêng thì mở **Thiết lập kết nối nâng cao**, chọn **Máy chủ khác** và điền địa chỉ người quản lý đưa.
 
 ### Nhiều tài khoản
 

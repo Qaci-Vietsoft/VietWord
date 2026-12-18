@@ -4,13 +4,16 @@
 
 use std::time::Duration;
 
-use eframe::egui::{self, Id, Margin, RichText, Stroke, Ui, vec2};
+use eframe::egui::{
+    self, Color32, CornerRadius, Id, Margin, RichText, Sense, Stroke, StrokeKind, Ui, vec2,
+};
 use vs_ai_client::{AiError, Allowed, Kind, Price, Provider, Secret, Status, group as thousands};
 
 use super::ai::{OFF_BY_POLICY, bold, modal, muted, primary, primary_if};
-use super::ai_accounts::{self, Ask, Pick};
-use super::{VietWordApp, theme};
+use super::ai_accounts::{self, Pick};
+use super::{VietWordApp, theme, tool_small};
 use crate::agents::{add_to_app, bridge, claude_desktop_here, cursor_here, setup_text};
+use crate::icons::{self, Icon};
 
 /// An AI app VietWord adds itself to with one button.
 #[derive(Debug, Clone, Copy)]
@@ -45,8 +48,6 @@ pub(super) enum Tab {
 }
 
 impl Tab {
-    const ALL: [Tab; 5] = [Tab::Model, Tab::Privacy, Tab::Agents, Tab::Packs, Tab::Log];
-
     fn label(self) -> &'static str {
         match self {
             Tab::Model => "Mô hình",
@@ -87,7 +88,19 @@ pub(super) struct Settings {
     message: Option<(String, bool)>,
     /// A page to open in the browser on the next frame.
     open: Option<String>,
+    /// Whether "Tùy chọn khác" and its advanced part are open.
+    open_more: bool,
+    open_advanced: bool,
+    /// The last check was of the account in use, not of a card.
+    checking_current: bool,
+    /// The models found by the last check were brought into sight.
+    shown_models: bool,
 }
+
+/// The dialog's title, the same in every VietSoft app.
+const SETUP_TITLE: &str = "Cấu hình Trợ lý AI";
+const MORE: &str = "Tùy chọn khác: khóa API, Ollama, OpenRouter";
+const GUIDE_URL: &str = "https://github.com/Qaci-Vietsoft/VietWord/blob/main/docs/vietsoft/03-ung-dung/vietword/huong-dan-ai.md";
 
 /// More models than this get a filter above them.
 const MANY: usize = 12;
@@ -144,7 +157,28 @@ impl VietWordApp {
             hint: self.saved_key_hint(),
             message: None,
             open: None,
+            open_more: false,
+            open_advanced: false,
+            checking_current: false,
+            shown_models: false,
         });
+        self.assistant.check_claude_code();
+    }
+
+    /// Marks the check under way as one of the account in use.
+    pub(super) fn recheck_current(&mut self) {
+        if let Some(st) = &mut self.settings {
+            st.checking_current = true;
+        }
+    }
+
+    /// Opens the AI setup with a message on it.
+    pub(super) fn open_settings_saying(&mut self, tab: Tab, message: String, error: bool) {
+        self.open_settings(tab);
+        if let Some(st) = &mut self.settings {
+            st.message = Some((message, error)).filter(|(m, _)| !m.is_empty());
+            st.open_more = tab == Tab::Model;
+        }
     }
 
     fn saved_key_hint(&self) -> Option<String> {
@@ -157,63 +191,120 @@ impl VietWordApp {
             return;
         };
         let mut close = false;
-        modal(ctx, "ai-settings", 760.0, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading("Cài đặt AI");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    close = ui.button("Đóng").clicked();
-                });
-            });
-            ui.add_space(4.0);
-            ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(170.0);
-                    for t in Tab::ALL {
-                        if ui.selectable_label(st.tab == t, t.label()).clicked() {
-                            st.tab = t;
-                            st.message = None;
-                        }
+        let mut save = false;
+        modal(ctx, "ai-settings", 560.0, |ui| {
+            let (title, about) = match st.tab {
+                Tab::Model => (
+                    SETUP_TITLE,
+                    "Chọn nhà cung cấp, mô hình và xác thực khóa API",
+                ),
+                t => (t.label(), SETUP_TITLE),
+            };
+            let (closed, back) = setup_head(ui, title, about, st.tab != Tab::Model);
+            close |= closed;
+            if back {
+                st.tab = Tab::Model;
+                st.message = None;
+            }
+            ui.separator();
+            // As tall as the window allows, so the list fits without scrolling.
+            let tall = (ui.ctx().content_rect().height() - 250.0).clamp(360.0, 640.0);
+            egui::ScrollArea::vertical()
+                .id_salt(("ai-settings-scroll", st.tab.label()))
+                .max_height(tall)
+                // A centred window offers little room below its middle; without this the
+                // list would be cut to a strip and the buttons under it hidden.
+                .min_scrolled_height(tall)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    match st.tab {
+                        Tab::Model => self.model_tab(ui, &mut st),
+                        Tab::Privacy => self.privacy_tab(ui, &mut st),
+                        Tab::Agents => self.agents_tab(ui, &mut st),
+                        Tab::Packs => self.packs_tab(ui, &mut st),
+                        Tab::Log => self.log_tab(ui, &mut st),
+                    }
+                    if let Some((text, error)) = &st.message {
+                        ui.add_space(6.0);
+                        let color = if *error {
+                            theme::DANGER_FG
+                        } else {
+                            theme::SAVED_FG
+                        };
+                        ui.add(egui::Label::new(RichText::new(text).color(color)).wrap());
                     }
                 });
+            let focused = matches!(
+                st.way,
+                Some(Way::Org | Way::Gateway | Way::ClaudeCode | Way::ChatGpt)
+            );
+            let off = self.assistant.ai().status() == Status::OffByPolicy;
+            if st.tab == Tab::Model && !focused && !off {
+                // Kept under the list, not in it, so it is always in sight.
+                ui.add_space(4.0);
+                self.check_row(ui, &mut st);
                 ui.separator();
-                // As tall as the window allows, so the list of accounts fits without scrolling.
-                let tall = (ui.ctx().content_rect().height() - 230.0).clamp(430.0, 640.0);
-                ui.vertical(|ui| {
-                    ui.set_min_height(tall);
-                    egui::ScrollArea::vertical()
-                        .id_salt(("ai-settings-scroll", st.tab.label()))
-                        .max_height(tall)
-                        .auto_shrink(false)
-                        .show(ui, |ui| {
-                            match st.tab {
-                                Tab::Model => self.model_tab(ui, &mut st),
-                                Tab::Privacy => self.privacy_tab(ui, &mut st),
-                                Tab::Agents => self.agents_tab(ui, &mut st),
-                                Tab::Packs => self.packs_tab(ui, &mut st),
-                                Tab::Log => self.log_tab(ui, &mut st),
-                            }
-                            if let Some((text, error)) = &st.message {
-                                ui.add_space(6.0);
-                                let color = if *error {
-                                    theme::DANGER_FG
-                                } else {
-                                    theme::SAVED_FG
-                                };
-                                ui.add(egui::Label::new(RichText::new(text).color(color)).wrap());
-                            }
-                        });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let wide = |text: &str, fill: Option<Color32>| {
+                        let text = match fill {
+                            Some(_) => bold(text).color(Color32::WHITE),
+                            None => bold(text).color(theme::HEADING),
+                        };
+                        let b = egui::Button::new(text)
+                            .min_size(vec2(150.0, 36.0))
+                            .corner_radius(8);
+                        match fill {
+                            Some(f) => b.fill(f),
+                            None => b.fill(theme::CARD).stroke(Stroke::new(1.0, theme::BORDER)),
+                        }
+                    };
+                    save = ui.add(wide("Lưu cấu hình", Some(theme::PRIMARY))).clicked();
+                    let cancel = egui::Button::new(bold("Hủy").color(theme::HEADING))
+                        .min_size(vec2(88.0, 36.0))
+                        .corner_radius(8)
+                        .fill(theme::CARD)
+                        .stroke(Stroke::new(1.0, theme::BORDER));
+                    close |= ui.add(cancel).clicked();
                 });
-            });
+            }
             // Escape first closes a list that is open over the dialog.
             close |= !egui::Popup::is_any_open(ui.ctx())
                 && ui.input(|i| i.key_pressed(egui::Key::Escape));
         });
+        if save {
+            match self.save_setup(&mut st, ctx) {
+                Ok(()) => close = true,
+                Err(why) => st.message = Some((why, true)),
+            }
+        }
         if close {
             self.assistant.forget_found();
             self.focus_page = true;
         } else {
             self.settings = Some(st);
         }
+    }
+
+    /// "Lưu cấu hình": the model picked after a check is used; with nothing picked, nothing
+    /// changes.
+    fn save_setup(&mut self, st: &mut Settings, ctx: &egui::Context) -> Result<(), String> {
+        let checked = matches!(self.assistant.found(), Some(Ok(_))) && !st.checking_current;
+        let form = matches!(st.way, Some(Way::Key | Way::Local));
+        if !checked {
+            return Ok(());
+        }
+        if st.model.is_empty() {
+            return if form {
+                Err("Hãy chọn một mô hình.".to_owned())
+            } else {
+                Ok(())
+            };
+        }
+        let done = self.assistant.connect(&st.model);
+        // Not in memory longer than needed, the field's undo history included.
+        st.key.clear();
+        ctx.data_mut(|d| d.remove::<egui::text_edit::TextEditState>(Id::unique(KEY_FIELD)));
+        done
     }
 
     // ---- the model
@@ -227,7 +318,7 @@ impl VietWordApp {
             ));
             return;
         }
-        if st.way.is_some() {
+        if let Some(way @ (Way::Org | Way::Gateway | Way::ClaudeCode | Way::ChatGpt)) = st.way {
             // One provider's steps, with the way back to the list.
             if ui.button("Quay lại danh sách tài khoản AI").clicked() {
                 st.way = None;
@@ -235,22 +326,406 @@ impl VietWordApp {
                 self.assistant.forget_found();
                 return;
             }
-            match st.way {
-                Some(Way::Org) => self.org_form(ui, st),
-                Some(Way::Gateway) => self.gateway_form(ui, st),
-                Some(Way::Key) => self.key_form(ui, st),
-                Some(Way::Local) => self.local_form(ui, st),
-                Some(Way::ClaudeCode) => self.claude_code_form(ui, st),
-                Some(Way::ChatGpt) => self.chatgpt_form(ui, st),
-                None => {}
+            match way {
+                Way::Org => self.org_form(ui, st),
+                Way::Gateway => self.gateway_form(ui, st),
+                Way::ClaudeCode => self.claude_code_form(ui, st),
+                _ => self.chatgpt_form(ui, st),
             }
             return;
         }
-        self.connected(ui, st, &status);
-        section(ui, "Thêm tài khoản AI");
-        let picks = self.picks();
-        if let Some(pick) = ai_accounts::cards(ui, &picks, None, 2) {
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label(
+                bold("Tài khoản AI của bạn")
+                    .size(14.5)
+                    .color(theme::HEADING),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("Kiểm tra lại").clicked() {
+                    st.message = None;
+                    self.assistant.check_claude_code();
+                }
+            });
+        });
+        ui.label(muted(
+            "Nội dung tài liệu được gửi tới tài khoản bạn chọn. Tài liệu chỉ thay đổi khi bạn bấm Chèn hoặc Áp dụng.",
+        ).size(12.0));
+        if !self.assistant.ai().settings().enabled && !self.assistant.ai().accounts().is_empty() {
+            ui.horizontal(|ui| {
+                ui.label(muted("AI đang tắt."));
+                if ui.small_button("Bật lại AI").clicked() {
+                    let done = self.assistant.ai_mut().update(|s| s.enabled = true);
+                    st.message = done.err().map(|e| (e.message_vi(), true));
+                }
+            });
+        }
+        self.plan_rows(ui, st);
+        self.other_rows(ui, st);
+        st.hint = self.saved_key_hint();
+
+        ui.add_space(4.0);
+        disclosure(ui, &mut st.open_more, MORE);
+        if st.open_more {
+            ui.indent("ai-more", |ui| self.more_options(ui, st));
+        }
+
+        ui.add_space(2.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            ui.label(muted("Cài đặt khác:").size(12.5));
+            for t in [Tab::Privacy, Tab::Agents, Tab::Packs, Tab::Log] {
+                let link =
+                    egui::Button::new(RichText::new(t.label()).size(12.5).color(theme::PRIMARY))
+                        .frame(false);
+                if ui.add(link).clicked() {
+                    st.tab = t;
+                    st.message = None;
+                }
+            }
+        });
+    }
+
+    /// The accounts run on the person's own plan: one row each, with its state and one button.
+    fn plan_rows(&mut self, ui: &mut Ui, st: &mut Settings) {
+        let ai = self.assistant.ai();
+        let using = ai
+            .settings()
+            .provider
+            .clone()
+            .filter(|_| ai.settings().enabled);
+        // ChatGPT: connected before, or one button to OpenAI's page.
+        let plan = ai.accounts().into_iter().find(|p| p.kind == Kind::ChatGpt);
+        let (state, color, button) = match &plan {
+            Some(p) if using.as_ref() == Some(p) => {
+                ("Đã đăng nhập · Đang dùng", theme::SAVED_FG, None)
+            }
+            Some(_) => ("Đã đăng nhập", theme::SAVED_FG, Some("Dùng")),
+            None => (
+                "Chưa kết nối",
+                theme::MUTED_FG,
+                Some("Tiếp tục với ChatGPT"),
+            ),
+        };
+        let (pressed, removed) =
+            account_row(ui, "ChatGPT", None, state, color, button, plan.is_some());
+        if pressed {
+            match &plan {
+                Some(p) => self.use_provider(st, p.clone()),
+                None => {
+                    st.way = Some(Way::ChatGpt);
+                    self.assistant.forget_found();
+                    self.start_chatgpt(st);
+                }
+            }
+        }
+        if removed && let Some(p) = plan {
+            self.remove_provider(st, &p);
+        }
+
+        // Claude Code: asked whether it is installed and signed in.
+        let in_use = using.as_ref().is_some_and(|p| p.kind == Kind::ClaudeCode);
+        let (state, color, button) = match self.assistant.claude_code_state() {
+            None => ("Đang kiểm tra…".to_owned(), theme::MUTED_FG, None),
+            Some(Ok(_)) if in_use => ("Đã đăng nhập · Đang dùng".to_owned(), theme::SAVED_FG, None),
+            Some(Ok(_)) => ("Đã đăng nhập".to_owned(), theme::SAVED_FG, Some("Dùng")),
+            Some(Err(AiError::NoProgram(_))) => {
+                ("Chưa cài".to_owned(), theme::MUTED_FG, Some("Cách cài"))
+            }
+            Some(Err(AiError::SignedOut(_))) => (
+                "Chưa đăng nhập".to_owned(),
+                theme::UNSAVED_FG,
+                Some("Đăng nhập"),
+            ),
+            Some(Err(e)) => (e.message_vi(), theme::DANGER_FG, None),
+        };
+        let (pressed, _) = account_row(ui, "Claude Code", None, &state, color, button, false);
+        if pressed {
+            match button {
+                Some("Dùng") => {
+                    st.message = Some(match self.assistant.use_claude_code() {
+                        Ok(model) => (format!("Trợ lý AI đang dùng Claude Code · {model}."), false),
+                        Err(why) => (why, true),
+                    });
+                }
+                Some("Cách cài") => {
+                    if let Some(url) = Kind::ClaudeCode.sign_in_url() {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                    }
+                }
+                _ => {
+                    st.message = Some(match self.assistant.sign_in_claude_code() {
+                        Ok(()) => (
+                            "Cửa sổ đăng nhập của Claude Code đã mở. Đăng nhập xong thì bấm Kiểm tra lại.".to_owned(),
+                            false,
+                        ),
+                        Err(e) => (e, true),
+                    });
+                }
+            }
+        }
+    }
+
+    /// The other accounts connected so far: keys, models on this computer, gateways.
+    fn other_rows(&mut self, ui: &mut Ui, st: &mut Settings) {
+        let ai = self.assistant.ai();
+        let using = ai
+            .settings()
+            .provider
+            .clone()
+            .filter(|_| ai.settings().enabled);
+        if let (Some(chosen), Status::Ready { provider, .. }) =
+            (&ai.settings().provider, ai.status())
+            && *chosen != provider
+        {
+            danger(
+                ui,
+                &format!(
+                    "Tổ chức của bạn không cho dùng {}; đang dùng {} thay thế.",
+                    chosen.kind.label(),
+                    provider.kind.label()
+                ),
+            );
+        }
+        let rows: Vec<(Provider, String, String, bool, bool)> = ai
+            .accounts()
+            .into_iter()
+            .filter(|p| !matches!(p.kind, Kind::ChatGpt | Kind::ClaudeCode))
+            .map(|p| {
+                let name = match p.kind {
+                    Kind::Ollama => "Ollama (trên máy)".to_owned(),
+                    Kind::LmStudio => "LM Studio (trên máy)".to_owned(),
+                    _ => Pick::of(&p).title().to_owned(),
+                };
+                let mut line = ai
+                    .settings()
+                    .model(&p)
+                    .map(|m| m.id.clone())
+                    .unwrap_or_default();
+                line.push_str(" · ");
+                line.push_str(p.host());
+                if let Some(h) = self.assistant.key_hint(&p) {
+                    line.push_str(" · khóa ");
+                    line.push_str(&h);
+                }
+                let on = using.as_ref() == Some(&p);
+                let allowed = ai.policy().allows(&p);
+                (p, name, line, on, allowed)
+            })
+            .collect();
+        for (p, name, line, on, allowed) in rows {
+            let (state, button) = if on {
+                ("Đã kết nối · Đang dùng", None)
+            } else {
+                ("Đã kết nối", allowed.then_some("Dùng"))
+            };
+            let (pressed, removed) =
+                account_row(ui, &name, Some(&line), state, theme::SAVED_FG, button, true);
+            if pressed {
+                self.use_provider(st, p.clone());
+            }
+            if removed {
+                self.remove_provider(st, &p);
+            }
+        }
+    }
+
+    fn use_provider(&mut self, st: &mut Settings, provider: Provider) {
+        let done = self.assistant.ai_mut().use_account(&provider);
+        st.message = Some(match done {
+            Ok(()) => (
+                format!("Đã chuyển sang {}.", Pick::of(&provider).title()),
+                false,
+            ),
+            Err(e) => (e.message_vi(), true),
+        });
+    }
+
+    fn remove_provider(&mut self, st: &mut Settings, provider: &Provider) {
+        let done = self.assistant.ai_mut().disconnect(provider);
+        st.message = Some(match done {
+            Ok(()) => (
+                "Đã gỡ tài khoản và xóa khóa của nó khỏi máy.".to_owned(),
+                false,
+            ),
+            Err(e) => (e.message_vi(), true),
+        });
+    }
+
+    /// "Tùy chọn khác": three services as cards, the open card's form, and the other ways.
+    fn more_options(&mut self, ui: &mut Ui, st: &mut Settings) {
+        ui.hyperlink_to(
+            RichText::new("Hướng dẫn chi tiết (khóa API, Ollama, OpenRouter)").size(13.0),
+            GUIDE_URL,
+        );
+        ui.label(bold("Dịch vụ AI").color(theme::HEADING));
+        let open = match st.way {
+            Some(Way::Key) => Some(Pick::Key(st.kind)),
+            Some(Way::Local) => Some(Pick::Local),
+            _ => None,
+        };
+        let services = [
+            (
+                Pick::Key(Kind::Gemini),
+                "Google Gemini",
+                "Nhanh & đa ngôn ngữ",
+                Icon::Ai,
+            ),
+            (
+                Pick::Key(Kind::OpenAi),
+                "OpenAI",
+                "API tương thích",
+                Icon::Gear,
+            ),
+            (
+                Pick::Local,
+                "Ollama",
+                "Chạy offline hoặc mạng nội bộ",
+                Icon::Gear,
+            ),
+        ];
+        let gap = 10.0;
+        let width = ((ui.available_width() - 2.0 * gap) / 3.0).max(120.0);
+        let mut picked = None;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for (pick, title, about, icon) in services {
+                if service_card(ui, title, about, icon, open == Some(pick), width).clicked() {
+                    picked = Some(pick);
+                }
+            }
+        });
+        if let Some(pick) = picked {
             self.pick(st, pick);
+        }
+        match st.way {
+            Some(Way::Key) => self.key_form(ui, st),
+            Some(Way::Local) => self.local_form(ui, st),
+            _ => {}
+        }
+        disclosure(ui, &mut st.open_advanced, "Thiết lập kết nối nâng cao");
+        if st.open_advanced {
+            ui.indent("ai-advanced", |ui| {
+                if st.way == Some(Way::Local) {
+                    egui::Grid::new("ai-local-form")
+                        .num_columns(2)
+                        .spacing(vec2(14.0, 8.0))
+                        .show(ui, |ui| {
+                            field(ui, "Địa chỉ", |ui| {
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut st.url)
+                                        .desired_width(320.0)
+                                        .hint_text("http://127.0.0.1:8080/v1"),
+                                )
+                            });
+                        });
+                }
+                ui.label(muted("Cách kết nối khác:").size(12.5));
+                let mut ways = vec![
+                    ("Claude (Anthropic)", Pick::Key(Kind::Anthropic)),
+                    ("OpenRouter một chạm", Pick::Gateway),
+                    ("Khóa OpenRouter", Pick::Key(Kind::OpenRouter)),
+                    ("Máy chủ khác", Pick::Key(Kind::Custom)),
+                    ("Ứng dụng AI bạn đang dùng", Pick::Agents),
+                ];
+                if self.assistant.ai().policy().gateway_provider().is_some() {
+                    ways.insert(0, ("Tài khoản tổ chức", Pick::Key(Kind::Gateway)));
+                }
+                let mut chosen = None;
+                ui.horizontal_wrapped(|ui| {
+                    for (label, pick) in ways {
+                        if ui.selectable_label(open == Some(pick), label).clicked() {
+                            chosen = Some(pick);
+                        }
+                    }
+                });
+                if let Some(pick) = chosen {
+                    self.pick(st, pick);
+                }
+            });
+        }
+    }
+
+    /// "Kiểm tra kết nối": the open card, or the account in use when no card is open.
+    fn check_row(&mut self, ui: &mut Ui, st: &mut Settings) {
+        let probing = self.assistant.is_probing();
+        let form = matches!(st.way, Some(Way::Key | Way::Local));
+        let (text, color) = match (probing, self.assistant.found()) {
+            (true, _) => ("Đang kiểm tra kết nối…".to_owned(), theme::MUTED_FG),
+            (false, Some(Ok(_))) if st.checking_current => {
+                let line = self
+                    .assistant
+                    .ai()
+                    .settings()
+                    .provider
+                    .as_ref()
+                    .map(|p| ai_accounts::line(self.assistant.ai(), p))
+                    .unwrap_or_default();
+                (format!("Kết nối tốt: {line}"), theme::SAVED_FG)
+            }
+            (false, Some(Ok(_))) => ("Kết nối thành công".to_owned(), theme::SAVED_FG),
+            (false, Some(Err(why))) => (why.clone(), theme::DANGER_FG),
+            (false, None) => ("Chưa kiểm tra kết nối".to_owned(), theme::FG),
+        };
+        let mismatch =
+            st.way == Some(Way::Key) && ai_accounts::key_mismatch(st.kind, &st.key).is_some();
+        let mut clicked = false;
+        egui::Frame::new()
+            .fill(theme::BG)
+            .stroke(Stroke::new(1.0, theme::BORDER))
+            .corner_radius(10)
+            .inner_margin(Margin::symmetric(14, 10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::Label::new(RichText::new(text).size(13.0).color(color)).truncate(),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let ready = !probing && !mismatch;
+                        clicked = ui
+                            .add_enabled(ready, egui::Button::new("Kiểm tra kết nối"))
+                            .clicked();
+                        if probing {
+                            ui.spinner();
+                        }
+                    });
+                });
+            });
+        if !clicked {
+            return;
+        }
+        st.checking_current = !form;
+        match st.way {
+            Some(Way::Key) => {
+                let provider = match st.kind {
+                    Kind::Custom => Provider::at(Kind::Custom, &st.url),
+                    kind => Ok(Provider::new(kind)),
+                };
+                self.probe(st, provider);
+            }
+            Some(Way::Local) if !st.url.trim().is_empty() => {
+                st.key.clear();
+                self.probe(st, Provider::at(Kind::Custom, &st.url));
+            }
+            Some(Way::Local) => {
+                st.message = None;
+                self.assistant.find_local();
+            }
+            _ => match self.assistant.ai().settings().provider.clone() {
+                Some(p) => {
+                    st.key.clear();
+                    self.probe(st, Ok(p));
+                    st.checking_current = true;
+                }
+                None => {
+                    st.message = Some((
+                        "Chưa có tài khoản AI nào để kiểm tra. Hãy chọn một tài khoản ở trên."
+                            .to_owned(),
+                        true,
+                    ));
+                }
+            },
         }
     }
 
@@ -258,6 +733,14 @@ impl VietWordApp {
     pub(super) fn pick(&mut self, st: &mut Settings, pick: Pick) {
         st.message = None;
         st.model.clear();
+        st.checking_current = false;
+        st.open_more = true;
+        if matches!(
+            pick,
+            Pick::Key(Kind::Anthropic | Kind::OpenRouter | Kind::Custom)
+        ) {
+            st.open_advanced = true;
+        }
         match pick {
             Pick::Key(Kind::Gateway) => {
                 st.way = Some(Way::Org);
@@ -304,57 +787,6 @@ impl VietWordApp {
             }
             Pick::Agents => st.tab = Tab::Agents,
         }
-    }
-
-    /// The accounts connected so far, and the switch for AI as a whole.
-    fn connected(&mut self, ui: &mut Ui, st: &mut Settings, status: &Status) {
-        let settings = self.assistant.ai().settings();
-        if self.assistant.ai().accounts().is_empty() {
-            ui.label("Chưa kết nối tài khoản AI nào. AI đang tắt.");
-            return;
-        }
-        section(ui, "Tài khoản AI của bạn");
-        if let (Some(chosen), Status::Ready { provider, .. }) = (&settings.provider, status)
-            && chosen != provider
-        {
-            danger(
-                ui,
-                &format!(
-                    "Tổ chức của bạn không cho dùng {}; đang dùng {} thay thế.",
-                    chosen.kind.label(),
-                    provider.kind.label()
-                ),
-            );
-        }
-        let mut on = settings.enabled;
-        if ui.checkbox(&mut on, "Bật tính năng AI").changed() {
-            let done = self.assistant.ai_mut().update(|s| s.enabled = on);
-            st.message = done.err().map(|e| (e.message_vi(), true));
-        }
-        match self.account_rows(ui) {
-            None => {}
-            Some(Ask::Use(provider)) => {
-                let done = self.assistant.ai_mut().use_account(&provider);
-                st.message = Some(match done {
-                    Ok(()) => (
-                        format!("Đã chuyển sang {}.", Pick::of(&provider).title()),
-                        false,
-                    ),
-                    Err(e) => (e.message_vi(), true),
-                });
-            }
-            Some(Ask::Remove(provider)) => {
-                let done = self.assistant.ai_mut().disconnect(&provider);
-                st.message = Some(match done {
-                    Ok(()) => (
-                        "Đã gỡ tài khoản và xóa khóa của nó khỏi máy.".to_owned(),
-                        false,
-                    ),
-                    Err(e) => (e.message_vi(), true),
-                });
-            }
-        }
-        st.hint = self.saved_key_hint();
     }
 
     /// Why a provider that costs money cannot be used here, if so.
@@ -444,20 +876,10 @@ impl VietWordApp {
                 ui.label(muted(
                     "Gói chat trả theo tháng không dùng được ở đây. Có gói Claude (Pro, Max…) thì chọn thẻ \"Claude Code trên máy\"; gói khác thì chọn thẻ \"Ứng dụng AI bạn đang dùng\". Khóa được cất trong kho khóa của hệ điều hành, không ghi vào tệp nào của VietWord.",
                 ));
-                let step = if st.kind.sign_in_url().is_some() {
-                    "Bước 3. Kết nối"
-                } else {
-                    "Kiểm tra kết nối"
-                };
-                let mismatch = ai_accounts::key_mismatch(st.kind, &st.key).is_some();
-                if self.test_button(ui, step, !mismatch) {
-                    let provider = match st.kind {
-                        Kind::Custom => Provider::at(Kind::Custom, &st.url),
-                        kind => Ok(Provider::new(kind)),
-                    };
-                    self.probe(st, provider);
+                if st.kind.sign_in_url().is_some() {
+                    ui.label("Bước 3. Bấm Kiểm tra kết nối ở dưới, chọn mô hình rồi Lưu cấu hình.");
                 }
-                self.found_models(ui, st);
+                self.models_to_pick(ui, st);
             });
     }
 
@@ -775,49 +1197,18 @@ impl VietWordApp {
                 ui.hyperlink_to("Cài LM Studio", "https://lmstudio.ai");
             });
         } else {
-            self.found_models(ui, st);
+            self.models_to_pick(ui, st);
         }
         if !self.assistant.is_probing() && ui.button("Tìm lại").clicked() {
             st.message = None;
             self.assistant.find_local();
         }
-        egui::CollapsingHeader::new(RichText::new("Phần mềm khác, hoặc cổng khác").size(13.0))
-            .id_salt("ai-local-other")
-            .show(ui, |ui| {
-                egui::Grid::new("ai-local-form")
-                    .num_columns(2)
-                    .spacing(vec2(14.0, 8.0))
-                    .show(ui, |ui| {
-                        field(ui, "Địa chỉ", |ui| {
-                            ui.add(
-                                egui::TextEdit::singleline(&mut st.url)
-                                    .desired_width(320.0)
-                                    .hint_text("http://127.0.0.1:8080/v1"),
-                            )
-                        });
-                    });
-                if self.test_button(ui, "Kiểm tra kết nối", true) {
-                    st.key.clear();
-                    self.probe(st, Provider::at(Kind::Custom, &st.url));
-                }
-            });
-    }
-
-    fn test_button(&self, ui: &mut Ui, label: &str, ready: bool) -> bool {
-        let probing = self.assistant.is_probing();
-        ui.horizontal(|ui| {
-            let clicked = primary_if(ui, label, ready && !probing);
-            if probing {
-                ui.spinner();
-            }
-            clicked
-        })
-        .inner
     }
 
     fn probe(&mut self, st: &mut Settings, provider: Result<Provider, vs_ai_client::AiError>) {
         st.message = None;
         st.model.clear();
+        st.shown_models = false;
         match provider {
             Ok(provider) => {
                 let typed = Some(Secret::new(st.key.trim())).filter(|k| !k.is_empty());
@@ -832,8 +1223,20 @@ impl VietWordApp {
         }
     }
 
-    /// The models of the provider that answered, to pick one.
+    /// The models of the provider that answered, to pick one and save with "Lưu cấu hình".
+    fn models_to_pick(&mut self, ui: &mut Ui, st: &mut Settings) {
+        if st.checking_current {
+            return;
+        }
+        self.found_models_with(ui, st, false);
+    }
+
+    /// The models of the provider that answered, to pick one and use at once.
     fn found_models(&mut self, ui: &mut Ui, st: &mut Settings) {
+        self.found_models_with(ui, st, true);
+    }
+
+    fn found_models_with(&mut self, ui: &mut Ui, st: &mut Settings, use_button: bool) {
         let checked = match self.assistant.found() {
             None => return,
             Some(Err(why)) => {
@@ -863,6 +1266,11 @@ impl VietWordApp {
         if let [only] = checked.models.as_slice() {
             st.model.clone_from(&only.id);
         }
+        if !st.shown_models {
+            // The list opens below the fold of a long dialog; bring it into sight once.
+            ui.scroll_to_cursor(Some(egui::Align::Center));
+            st.shown_models = true;
+        }
         let wanted = st.filter.trim().to_lowercase();
         let shown = checked.models.iter();
         let shown = shown.filter(|m| m.id.to_lowercase().contains(&wanted));
@@ -876,7 +1284,24 @@ impl VietWordApp {
                     }
                 }
             });
-        if primary_if(ui, "Dùng mô hình này", !st.model.is_empty()) {
+        if !use_button {
+            let name = ui.label(muted("Mô hình"));
+            ui.add(
+                egui::TextEdit::singleline(&mut st.model)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Chọn trong danh sách"),
+            )
+            .labelled_by(name.id);
+            return;
+        }
+        // Its own id, so a click lands even when a line above it comes or goes.
+        let picked = !st.model.is_empty();
+        let used = ui
+            .push_id("ai-use-model", |ui| {
+                primary_if(ui, "Dùng mô hình này", picked)
+            })
+            .inner;
+        if used {
             match self.assistant.connect(&st.model) {
                 Ok(()) => {
                     st.message = Some((format!("Đã kết nối {}.", st.model), false));
@@ -900,6 +1325,8 @@ impl VietWordApp {
         let forced = self.assistant.ai().policy().force_mask;
         let mut s = self.assistant.ai().settings().clone();
         let before = s.clone();
+        section(ui, "Tính năng AI");
+        ui.checkbox(&mut s.enabled, "Bật tính năng AI");
         section(ui, "Che dữ liệu cá nhân");
         ui.label(muted(
             "CCCD, số điện thoại, email, mã số thuế và số tài khoản được thay bằng ký hiệu trước khi gửi, rồi trả lại chỗ cũ trong câu trả lời.",
@@ -1260,4 +1687,187 @@ fn dong(ui: &mut Ui, value: &mut f64) -> egui::Response {
                 digits.parse().ok()
             }),
     )
+}
+
+/// The dialog's head, as in every VietSoft app: a gear in a soft square, the title, a line
+/// under it, and the close button. Returns whether it was closed, and whether "back" was
+/// pressed.
+fn setup_head(ui: &mut Ui, title: &str, about: &str, back: bool) -> (bool, bool) {
+    let mut closed = false;
+    let mut went_back = false;
+    ui.horizontal(|ui| {
+        if back
+            && ui
+                .add(egui::Button::new(bold("‹").size(18.0)).frame(false))
+                .on_hover_text("Quay lại Cấu hình Trợ lý AI")
+                .clicked()
+        {
+            went_back = true;
+        }
+        let (r, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
+        let p = ui.painter();
+        p.rect_filled(r, CornerRadius::same(10), theme::PRIMARY_SOFT);
+        icons::paint(
+            p,
+            egui::Rect::from_center_size(r.center(), vec2(22.0, 22.0)),
+            Icon::Gear,
+            theme::PRIMARY,
+            theme::PRIMARY,
+            theme::PRIMARY_SOFT,
+        );
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(bold(title).size(17.0).color(theme::HEADING));
+            ui.label(muted(about).size(13.0));
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            closed = tool_small(ui, Icon::Close, "Đóng").clicked();
+        });
+    });
+    (closed, went_back)
+}
+
+/// One account as a row: its name, a line about it, its state in colour, and at most one
+/// button, with "Gỡ" when it can be removed. Returns whether the button, then "Gỡ", was pressed.
+fn account_row(
+    ui: &mut Ui,
+    name: &str,
+    line: Option<&str>,
+    state: &str,
+    color: Color32,
+    button: Option<&str>,
+    removable: bool,
+) -> (bool, bool) {
+    let mut pressed = (false, false);
+    egui::Frame::new()
+        .fill(theme::CARD)
+        .stroke(Stroke::new(1.0, theme::BORDER))
+        .corner_radius(10)
+        .inner_margin(Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.horizontal(|ui| {
+                        ui.label(bold(name).size(14.0).color(theme::HEADING));
+                        ui.label(RichText::new(state).size(13.0).color(color));
+                    });
+                    if let Some(line) = line {
+                        ui.add(egui::Label::new(muted(line).size(12.0)).truncate());
+                    }
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(b) = button {
+                        pressed.0 = ui.button(b).clicked();
+                    }
+                    if removable {
+                        let gone = egui::Button::new(muted("Gỡ").size(12.5)).frame(false);
+                        pressed.1 = ui
+                            .add(gone)
+                            .on_hover_text("Gỡ tài khoản này và xóa khóa của nó khỏi máy")
+                            .clicked();
+                    }
+                });
+            });
+        });
+    pressed
+}
+
+/// A service to connect, as a card: an icon, its name, a line, and a tick when it is open.
+fn service_card(
+    ui: &mut Ui,
+    title: &str,
+    about: &str,
+    icon: Icon,
+    selected: bool,
+    width: f32,
+) -> egui::Response {
+    let text_w = width - 28.0;
+    let name = egui::WidgetText::from(bold(title).size(14.0)).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        text_w,
+        egui::TextStyle::Body,
+    );
+    let line = egui::WidgetText::from(muted(about).size(12.0)).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Wrap),
+        text_w,
+        egui::TextStyle::Small,
+    );
+    let h = 14.0 + 20.0 + 10.0 + name.size().y + 4.0 + line.size().y + 14.0;
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, h.max(100.0)), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, title));
+    let fill = if selected {
+        theme::PRIMARY_SOFT
+    } else if resp.hovered() {
+        theme::BG
+    } else {
+        theme::CARD
+    };
+    let stroke = if selected {
+        Stroke::new(2.0, theme::PRIMARY)
+    } else {
+        Stroke::new(1.0, theme::BORDER)
+    };
+    let p = ui.painter();
+    p.rect(
+        rect,
+        CornerRadius::same(10),
+        fill,
+        stroke,
+        StrokeKind::Inside,
+    );
+    let icon_rect = egui::Rect::from_min_size(rect.min + vec2(14.0, 14.0), vec2(18.0, 18.0));
+    icons::paint(p, icon_rect, icon, theme::PRIMARY, theme::PRIMARY, fill);
+    if selected {
+        p.text(
+            rect.right_top() + vec2(-16.0, 22.0),
+            egui::Align2::CENTER_CENTER,
+            "✓",
+            egui::FontId::proportional(15.0),
+            theme::PRIMARY,
+        );
+    }
+    let top = rect.top() + 14.0 + 20.0 + 10.0;
+    p.galley(
+        egui::pos2(rect.left() + 14.0, top),
+        name.clone(),
+        theme::HEADING,
+    );
+    p.galley(
+        egui::pos2(rect.left() + 14.0, top + name.size().y + 4.0),
+        line,
+        theme::MUTED_FG,
+    );
+    resp
+}
+
+/// A heading that opens and closes what is under it, with a triangle before it.
+fn disclosure(ui: &mut Ui, open: &mut bool, text: &str) {
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(12.0, 16.0), Sense::hover());
+        let c = r.center();
+        let pts = if *open {
+            vec![
+                c + vec2(-4.0, -2.0),
+                c + vec2(4.0, -2.0),
+                c + vec2(0.0, 3.0),
+            ]
+        } else {
+            vec![
+                c + vec2(-2.0, -4.0),
+                c + vec2(3.0, 0.0),
+                c + vec2(-2.0, 4.0),
+            ]
+        };
+        ui.painter()
+            .add(egui::Shape::convex_polygon(pts, theme::FG, Stroke::NONE));
+        let head =
+            egui::Button::new(RichText::new(text).size(13.5).color(theme::HEADING)).frame(false);
+        if ui.add(head).clicked() {
+            *open = !*open;
+        }
+    });
 }

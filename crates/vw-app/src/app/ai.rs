@@ -90,6 +90,12 @@ pub(super) enum Act {
     /// Opens the settings at a card of the list of accounts.
     Connect(Pick),
     UseAccount(Provider),
+    /// One touch: a plan connected before, or Claude Code signed in on this computer.
+    AutoConnect,
+    /// The AI setup with "Tùy chọn khác" open.
+    MoreOptions,
+    /// Checks the account in use again, in the AI setup.
+    Reconnect,
 }
 
 /// The panes' own state.
@@ -268,6 +274,54 @@ fn rich_view(ui: &mut Ui, text: &str) {
     }
 }
 
+/// The account's name, short: as the AI setup shows it.
+fn short_name(provider: &Provider) -> &'static str {
+    match provider.kind {
+        Kind::ClaudeCode => "Claude Code",
+        Kind::ChatGpt => "ChatGPT",
+        _ => ai_accounts::Pick::of(provider).title(),
+    }
+}
+
+/// "Kết nối AI một chạm": the account signed in on this computer, with no key.
+fn one_touch(ui: &mut Ui, working: bool, out: &mut Vec<Act>) {
+    boxed(ui, theme::CARD, |ui| {
+        ui.label(bold("Kết nối AI một chạm").size(14.0).color(theme::HEADING));
+        ui.label(
+            muted("Dùng gói ChatGPT hoặc Claude Code có sẵn trên máy này. Không cần khóa API.")
+                .size(12.5),
+        );
+        ui.horizontal(|ui| {
+            if primary_if(ui, "Thiết lập tự động", !working) {
+                out.push(Act::AutoConnect);
+            }
+            if ui.button("Tùy chọn khác").clicked() {
+                out.push(Act::MoreOptions);
+            }
+            if working {
+                ui.spinner();
+            }
+        });
+    });
+}
+
+/// "AI đã kết nối": where the answers come from.
+fn connected_card(ui: &mut Ui, account: &str, out: &mut Vec<Act>) {
+    boxed(ui, theme::CARD, |ui| {
+        ui.label(bold("AI đã kết nối").size(14.0).color(theme::HEADING));
+        ui.label(muted(format!("Câu trả lời đến từ tài khoản {account} của bạn.")).size(12.5));
+        ui.horizontal(|ui| {
+            if primary(ui, "Kết nối lại") {
+                out.push(Act::Reconnect);
+            }
+            if ui.button("Tùy chọn khác").clicked() {
+                out.push(Act::MoreOptions);
+            }
+        });
+    });
+    ui.add_space(6.0);
+}
+
 fn passage(ui: &mut Ui, text: &str) {
     // Columns justify their content; a proposal reads better with a ragged edge.
     let text = RichText::new(text).size(13.5);
@@ -328,6 +382,9 @@ impl VietWordApp {
     pub(super) fn serve_ai(&mut self, ctx: &egui::Context) {
         if self.assistant.poll() {
             ctx.request_repaint();
+        }
+        if let Some(why) = self.assistant.take_auto_failed() {
+            self.open_settings_saying(SettingsTab::Model, why, true);
         }
         let Some(mut agents) = self.agents.take() else {
             return;
@@ -674,6 +731,20 @@ impl VietWordApp {
                     self.settings = Some(st);
                 }
             }
+            Act::AutoConnect => {
+                if self.assistant.connect_auto() {
+                    self.say(ctx, "Trợ lý AI đang dùng gói ChatGPT của bạn.", false);
+                }
+            }
+            Act::MoreOptions => self.open_settings_saying(SettingsTab::Model, String::new(), false),
+            Act::Reconnect => {
+                self.open_settings(SettingsTab::Model);
+                if let Some(provider) = self.assistant.ai().settings().provider.clone() {
+                    let key = self.assistant.ai().key(&provider).ok().flatten();
+                    self.assistant.probe(provider, key);
+                    self.recheck_current();
+                }
+            }
             Act::UseAccount(provider) => match self.assistant.ai_mut().use_account(&provider) {
                 Ok(()) => {
                     let name = Pick::of(&provider).title();
@@ -942,6 +1013,13 @@ impl VietWordApp {
             .stick_to_bottom(true)
             .show(ui, |ui| {
                 ui.add_space(6.0);
+                if self.panes.history.is_empty() && self.assistant.card().is_none() {
+                    connected_card(
+                        ui,
+                        &format!("{} · {}", short_name(&provider), model.id),
+                        &mut out,
+                    );
+                }
                 for turn in &self.panes.history {
                     you_said(ui, &turn.you);
                     boxed(ui, theme::CARD, |ui| {
@@ -1112,7 +1190,9 @@ impl VietWordApp {
             }
             ui.add_space(8.0);
         }
-        ui.label(bold("Chọn tài khoản AI").size(13.5));
+        one_touch(ui, self.assistant.is_connecting_auto(), out);
+        ui.add_space(8.0);
+        ui.label(bold("Hoặc chọn tài khoản AI").size(13.5));
         ui.label(muted(
             "Trợ lý viết lại, tóm tắt và tạo dàn ý ngay trong VietWord. Khi chưa kết nối, VietWord không gửi gì đi.",
         ));

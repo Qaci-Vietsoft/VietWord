@@ -19,7 +19,7 @@
 
 - [x] 1.13 Thẻ "Claude Code trên máy": tìm chương trình, kiểm tra đăng nhập, gọi không tương tác trong thư mục tạm rỗng, nút Đăng nhập mở luồng của Anthropic; test các scenario của "Dùng Claude Code đã đăng nhập trên máy" (5). Requirement mới, cần BA duyệt; trước khi phát hành, VietSoft cần chấp nhận Commercial Terms của Anthropic (điều kiện của mục "Can customers offer Claude Code in their products?") — *nhánh `feat/claude-code-cli`*
 - [x] 1.14 Thẻ "Gói ChatGPT của bạn" theo luồng ChatGPT plan usage của OpenAI (OAuth PKCE, `ext_agent_host_id`, tự gia hạn phiên, Responses API có stream); test các scenario của "Dùng gói ChatGPT của người dùng" (5). Requirement mới, cần BA duyệt; trước khi phát hành, VietSoft cần OpenAI xác nhận (VietWord chưa có giấy phép mã nguồn mở nên thuộc nhóm phải điền form). Gemini CLI không làm: điều khoản của Google cấm ứng dụng khác dùng đăng nhập Google của Gemini CLI, và cách đăng nhập này đã ngừng từ 18/06/2026
-- [ ] 1.15 Hộp thoại "Cấu hình Trợ lý AI" chung với VietSlide: dòng ChatGPT, Claude Code kèm trạng thái và một nút, Tùy chọn khác (Google Gemini, OpenAI, Ollama, nâng cao), Kiểm tra kết nối, Hủy/Lưu cấu hình; thẻ "Kết nối AI một chạm" và "AI đã kết nối" trên ngăn trợ lý; test các scenario của "Cấu hình Trợ lý AI chung cho các ứng dụng VietSoft" (7). Requirement mới, cần BA duyệt
+- [x] 1.15 Hộp thoại "Cấu hình Trợ lý AI" chung với VietSlide: dòng ChatGPT, Claude Code kèm trạng thái và một nút, Tùy chọn khác (Google Gemini, OpenAI, Ollama, nâng cao), Kiểm tra kết nối, Hủy/Lưu cấu hình; thẻ "Kết nối AI một chạm" và "AI đã kết nối" trên ngăn trợ lý; test các scenario của "Cấu hình Trợ lý AI chung cho các ứng dụng VietSoft" (7). Requirement mới, cần BA duyệt
 
 ## 2. `vs-mcp`
 

@@ -180,12 +180,6 @@ pub(super) fn cards(
     clicked
 }
 
-/// What a row in the list of connected accounts asks for.
-pub(super) enum Ask {
-    Use(Provider),
-    Remove(Provider),
-}
-
 impl VietWordApp {
     /// The ways to connect: the organization's own account first, when it has a gateway.
     pub(super) fn picks(&self) -> Vec<Pick> {
@@ -196,69 +190,6 @@ impl VietWordApp {
         }
         out.extend(Pick::ALL);
         out
-    }
-
-    /// The accounts connected so far: the one in use, the others to move to or remove.
-    pub(super) fn account_rows(&self, ui: &mut Ui) -> Option<Ask> {
-        let ai = self.assistant.ai();
-        let using = ai.settings().provider.clone();
-        let mut ask = None;
-        for provider in ai.accounts() {
-            let pick = Pick::of(&provider);
-            let model = ai.settings().model(&provider).map(|m| m.id.clone());
-            let on = using.as_ref() == Some(&provider) && ai.settings().enabled;
-            let allowed = ai.policy().allows(&provider);
-            egui::Frame::new()
-                .fill(if on { theme::PRIMARY_SOFT } else { theme::CARD })
-                .stroke(Stroke::new(1.0, theme::BORDER))
-                .corner_radius(10)
-                .inner_margin(egui::Margin::symmetric(10, 8))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        let (r, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
-                        round_badge(ui, r.center(), pick, 13.0);
-                        ui.vertical(|ui| {
-                            let name = match provider.kind {
-                                Kind::Ollama => "Ollama (trên máy)",
-                                Kind::LmStudio => "LM Studio (trên máy)",
-                                _ => pick.title(),
-                            };
-                            ui.label(bold(name).size(13.5));
-                            let hint = self.assistant.key_hint(&provider);
-                            let mut line = model.clone().unwrap_or_default();
-                            line.push_str(" · ");
-                            line.push_str(provider.host());
-                            if let Some(h) = hint {
-                                line.push_str(" · khóa ");
-                                line.push_str(&h);
-                            }
-                            ui.add(egui::Label::new(muted(line)).truncate());
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
-                                .button("Gỡ")
-                                .on_hover_text("Xóa khóa của tài khoản này khỏi máy")
-                                .clicked()
-                            {
-                                ask = Some(Ask::Remove(provider.clone()));
-                            }
-                            if on {
-                                ui.label(bold("Đang dùng").color(theme::SAVED_FG).size(12.5));
-                            } else if ui
-                                .add_enabled(allowed, egui::Button::new("Dùng"))
-                                .on_disabled_hover_text(
-                                    "Tổ chức của bạn không cho dùng nhà cung cấp này",
-                                )
-                                .clicked()
-                            {
-                                ask = Some(Ask::Use(provider.clone()));
-                            }
-                        });
-                    });
-                });
-        }
-        ask
     }
 }
 

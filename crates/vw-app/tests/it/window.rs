@@ -129,7 +129,12 @@ impl Window<'_> {
         self.wait(label, |w| w.has(label));
         let mut nodes: Vec<_> = self.0.get_all_by_label(label).collect();
         // A menu or a dialog comes after what it covers.
-        nodes.pop().expect("there").click();
+        let node = nodes.pop().expect("there");
+        // As a person does, scroll it into sight first; a hidden control takes no click.
+        node.scroll_to_me();
+        self.0.run_ok();
+        let mut nodes: Vec<_> = self.0.get_all_by_label(label).collect();
+        nodes.pop().expect("still there").click();
         self.0.run_ok();
     }
 
@@ -177,6 +182,8 @@ impl Window<'_> {
 
     pub(crate) fn type_in(&mut self, label: &str, text: &str) {
         self.wait(label, |w| w.has(label));
+        self.0.get_by_label(label).scroll_to_me();
+        self.0.run_ok();
         self.0.get_by_label(label).click();
         self.0.run_ok();
         let all = egui::Modifiers::COMMAND;
@@ -343,6 +350,8 @@ fn a_key_is_tried_then_only_its_end_shows() {
     let mut w = desk.open(None);
     w.open_assistant();
     w.click("Cài đặt AI");
+    w.click(MORE);
+    w.click("Thiết lập kết nối nâng cao");
     w.click("Máy chủ khác");
     w.type_in("Địa chỉ", &server.url());
     w.type_in("Khóa API", "sk-khoa-da-thu-hoi");
@@ -355,7 +364,9 @@ fn a_key_is_tried_then_only_its_end_shows() {
     w.click("Kiểm tra kết nối");
     w.wait("success", |w| w.shows("Kết nối thành công"));
     w.click(MODEL);
-    w.click("Dùng mô hình này");
+    w.click("Lưu cấu hình");
+    // The setup closes on saving; opened again, the account shows only the key's end.
+    w.click("Cài đặt AI");
     assert!(w.shows(&format!("••••{}", &KEY[KEY.len() - 4..])));
     assert!(!w.shows(KEY));
     drop(w);
@@ -371,11 +382,12 @@ fn a_key_pasted_under_another_provider_is_caught_before_it_is_sent() {
     let mut w = Desk::new().open(None);
     w.open_assistant();
     w.click("Cài đặt AI");
+    w.click(MORE);
     w.click("OpenAI");
     assert!(w.has("Mở trang lấy khóa OpenAI"));
     w.type_in("Khóa API", "sk-ant-api03-khoa-cua-toi");
     assert!(w.shows("Khóa này có vẻ là của Claude (Anthropic)"));
-    assert!(w.disabled("Bước 3. Kết nối"));
+    assert!(w.disabled("Kiểm tra kết nối"));
     w.click("Chuyển sang Claude (Anthropic)");
     assert!(w.shows("Kết nối Claude (Anthropic)"));
     assert!(!w.shows("Khóa này có vẻ là của"));
@@ -390,12 +402,15 @@ fn a_second_account_is_one_click_away_in_the_assistant() {
     let mut w = desk.open(None);
     w.open_assistant();
     w.click("Cài đặt AI");
+    w.click(MORE);
+    w.click("Thiết lập kết nối nâng cao");
     w.click("Máy chủ khác");
     w.type_in("Địa chỉ", &second.url());
     w.click("Kiểm tra kết nối");
     w.wait("success", |w| w.shows("Kết nối thành công"));
     w.click(MODEL);
-    w.click("Dùng mô hình này");
+    w.click("Lưu cấu hình");
+    w.click("Cài đặt AI");
     assert!(w.shows("Đang dùng"));
     w.click("Đóng");
     let host = |s: &Server| Provider::at(Kind::Custom, &s.url()).expect("an address");
@@ -965,6 +980,8 @@ fn a_provider_the_organization_does_not_allow_is_not_offered() {
     let mut w = desk.open(None);
     w.open_assistant();
     w.click("Cài đặt AI");
+    w.click(MORE);
+    w.click("Thiết lập kết nối nâng cao");
     w.click("Claude (Anthropic)");
     assert!(w.shows("Tổ chức của bạn chỉ cho dùng mô hình trên máy"));
     assert!(!w.has("Khóa API"));
@@ -1572,7 +1589,7 @@ fn the_assistant_says_only_what_is_needed() {
         w.everything()
     );
     w.click("Cài đặt AI");
-    assert!(w.has("Mô hình trên máy"));
+    assert!(w.has(MORE));
     assert!(!w.shows("Nhanh nhất"), "no paragraph above the cards");
     w.click("Gói tác vụ");
     assert!(!w.shows("Gói tác vụ là"), "no paragraph above the packs");

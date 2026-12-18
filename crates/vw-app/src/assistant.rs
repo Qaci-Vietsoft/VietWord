@@ -115,11 +115,20 @@ pub struct Assistant {
     gateway: Option<(Provider, String)>,
     /// Where Claude Code is looked for.
     claude_code: Provider,
+    /// Claude Code's own check, for its row in the AI setup: apart from `found`.
+    claude_check: Option<Receiver<Result<Checked, AiError>>>,
+    claude_state: Option<Result<Checked, AiError>>,
+    /// One-touch setup waiting for Claude Code's check; then why it found nothing, if so.
+    auto: bool,
+    auto_failed: Option<String>,
     /// OpenAI's API and sign-in for the ChatGPT plan.
     chatgpt: (Provider, String),
     /// The conversation so far, oldest first: what was asked and what came back.
     earlier: Vec<(String, String)>,
 }
+
+/// Said when one touch finds no account signed in.
+pub const NOTHING_SIGNED_IN: &str = "Chưa tìm thấy tài khoản AI đã đăng nhập trên máy. Hãy đăng nhập ChatGPT hoặc Claude Code, hoặc chọn cách khác.";
 
 /// How many earlier turns go with a request.
 const EARLIER_TURNS: usize = 6;
@@ -205,6 +214,10 @@ impl Assistant {
             sign_in: None,
             gateway: None,
             claude_code: Provider::new(Kind::ClaudeCode),
+            claude_check: None,
+            claude_state: None,
+            auto: false,
+            auto_failed: None,
             chatgpt: (
                 Provider::new(Kind::ChatGpt),
                 vs_ai_client::CHATGPT_AUTH.to_owned(),
@@ -406,6 +419,22 @@ impl Assistant {
                 changed = true;
             }
         }
+        if let Some(rx) = &self.claude_check {
+            let result = match rx.try_recv() {
+                Ok(result) => Some(result),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => {
+                    Some(Err(AiError::Program("không kiểm tra được.".to_owned())))
+                }
+            };
+            if let Some(result) = result {
+                (self.claude_check, self.claude_state) = (None, Some(result));
+                changed = true;
+                if std::mem::take(&mut self.auto) && self.use_claude_code().is_err() {
+                    self.auto_failed = Some(NOTHING_SIGNED_IN.to_owned());
+                }
+            }
+        }
         for run in std::mem::take(&mut self.old) {
             match drain(&run).1 {
                 Some(result) => self.record(&run, &result),
@@ -567,6 +596,79 @@ impl Assistant {
     /// Anthropic's page, and Claude Code keeps it. The error is in Vietnamese.
     pub fn sign_in_claude_code(&self) -> Result<(), String> {
         vs_ai_client::open_sign_in(&self.claude_code).map_err(|e| e.message_vi())
+    }
+
+    /// Asks Claude Code whether it is installed and signed in, on another thread, for its row
+    /// in the AI setup.
+    pub fn check_claude_code(&mut self) {
+        let provider = self.claude_code.clone();
+        let (sender, receiver) = mpsc::channel();
+        let wake = Arc::clone(&self.wake);
+        let started = thread::Builder::new()
+            .name("ai-claude-code".into())
+            .spawn(move || {
+                let _ = sender.send(vs_ai_client::check(&provider, None));
+                wake();
+            });
+        (self.claude_check, self.claude_state) = match started {
+            Ok(_) => (Some(receiver), None),
+            Err(e) => (None, Some(Err(AiError::Program(e.to_string())))),
+        };
+    }
+
+    /// What Claude Code said, or None while it is asked.
+    pub fn claude_code_state(&self) -> Option<&Result<Checked, AiError>> {
+        self.claude_state.as_ref()
+    }
+
+    /// Uses the Claude Code that was found signed in: the model chosen for it before, or its
+    /// first. Returns the model.
+    pub fn use_claude_code(&mut self) -> Result<String, String> {
+        let Some(Ok(checked)) = &self.claude_state else {
+            return Err(NOTHING_SIGNED_IN.to_owned());
+        };
+        let saved = self
+            .ai
+            .settings()
+            .model(&checked.provider)
+            .map(|m| m.id.clone());
+        let model = saved
+            .filter(|id| checked.models.iter().any(|m| &m.id == id))
+            .or_else(|| checked.models.first().map(|m| m.id.clone()))
+            .ok_or_else(|| NOTHING_SIGNED_IN.to_owned())?;
+        self.ai
+            .connect(checked, &model)
+            .map_err(|e| e.message_vi())?;
+        Ok(model)
+    }
+
+    /// One touch: a ChatGPT plan connected before, or else Claude Code signed in on this
+    /// computer once it has answered. Whether it is done already.
+    pub fn connect_auto(&mut self) -> bool {
+        self.auto_failed = None;
+        let plan = self
+            .ai
+            .accounts()
+            .into_iter()
+            .find(|p| p.kind == Kind::ChatGpt);
+        if let Some(plan) = plan
+            && self.ai.use_account(&plan).is_ok()
+        {
+            return true;
+        }
+        self.auto = true;
+        self.check_claude_code();
+        false
+    }
+
+    /// Whether one touch is waiting for Claude Code's answer.
+    pub fn is_connecting_auto(&self) -> bool {
+        self.auto
+    }
+
+    /// Why one touch found nothing, once.
+    pub fn take_auto_failed(&mut self) -> Option<String> {
+        self.auto_failed.take()
     }
 
     /// Uses OpenAI's API and sign-in at other addresses, for the ChatGPT plan.
