@@ -9,22 +9,38 @@ Hướng dẫn cho người soạn giấy mời, giấy báo, thư gửi nhiều
 - Tệp .csv lưu bằng Excel cũ thường dùng bảng mã Windows-1258. VietWord tự nhận ra và ghi "(đề xuất)" cạnh tên bảng mã. Nếu chữ có dấu vẫn hiện sai, bấm **Đổi** để chọn bảng mã khác.
 - Chưa đọc được .xls và .ods. Hãy mở tệp đó trong Excel hoặc LibreOffice rồi lưu thành .xlsx.
 
-## 2. Làm mẫu
+## 2. Tab Gửi thư đi theo bốn bước
 
-1. Mở hoặc soạn mẫu, ví dụ giấy mời.
-2. Vào tab **Gửi thư**, bấm **Chọn danh sách**. Cũng có thể kéo tệp danh sách thả vào cửa sổ VietWord.
-3. Đặt con trỏ ở chỗ cần điền, bấm **Chèn trường**, chọn tên cột. Trong mẫu, trường hiện dạng `«HoTen»`.
+Các nhóm trong tab **Gửi thư** đánh số theo thứ tự làm việc, đi từ trái sang phải.
+
+### 1. Người nhận
+
+- Bấm **Chọn người nhận**, chọn **Dùng danh sách có sẵn…** để mở tệp .xlsx hoặc .csv. Cũng có thể kéo tệp danh sách thả vào cửa sổ VietWord.
+- Chưa có tệp thì chọn **Nhập danh sách mới…**, gõ tên cột và từng người. **Thêm người**, **Thêm cột** để mở rộng bảng; **Lưu thành tệp .csv…** để lần sau dùng lại. Bấm **Xong** để dùng danh sách.
+- Bấm **Sửa danh sách người nhận** để chọn ai nhận thư: bỏ dấu chọn ở người không gửi, bấm tên cột để xếp theo vần (cột số tiền xếp theo giá trị), gõ vào ô tìm để lọc. **Bỏ chọn tất cả** chỉ bỏ những người đang hiện, nên có thể tìm "K19" rồi bỏ cả lớp đó. Bên cạnh nút ghi số người được chọn, ví dụ "2/3 người nhận được chọn".
+
+### 2. Soạn thư
+
+1. Mở hoặc soạn mẫu, ví dụ giấy mời. Đặt con trỏ ở chỗ cần điền.
+2. **Dòng chào** chèn một dòng như "Kính gửi Ông/Bà «HoTen»,". Chọn lời chào, danh xưng (cố định, hoặc lấy từ một cột), cột tên và dấu câu; ô **Xem trước** cho thấy dòng đó với người đầu tiên.
+3. **Chèn trường** chèn một cột của danh sách. Trong mẫu, trường hiện dạng `«HoTen»`.
 4. Với cột số tiền, menu có thêm mục **SoTien bằng chữ**. Trường này viết số tiền thành chữ, kèm "đồng": 12500000 thành "Mười hai triệu năm trăm nghìn đồng".
-5. Chọn cách đọc số trong nhóm **Đọc số tiền**: **Miền Bắc** (linh, nghìn) hoặc **Miền Nam** (lẻ, ngàn).
+5. Khi mẫu có trường bằng chữ, nhóm này hiện thêm **Số bằng chữ đọc kiểu**: **Miền Bắc** (nghìn, linh: "một trăm linh năm nghìn") hoặc **Miền Nam** (ngàn, lẻ: "một trăm lẻ năm ngàn"). Mẫu không có trường bằng chữ thì không cần chọn gì.
 6. Lưu mẫu như một tài liệu bình thường.
 
-## 3. Xem trước và trộn
+### 3. Xem trước
 
-- Bấm **Xem kết quả** để thấy từng bản với dữ liệu thật. Dùng **Bản trước**, **Bản sau** để chuyển. Mẫu không bị đổi.
-- Bấm **Trộn ra tài liệu mới**. Mỗi người nhận một bản, mỗi bản bắt đầu một trang mới.
+- Bấm **Xem kết quả** để thấy từng bản với dữ liệu thật. Mẫu không bị đổi.
+- Các nút « ‹ › » chuyển tới bản đầu, bản trước, bản sau, bản cuối; chỉ đi qua những người được chọn.
+- Ô **Tìm người nhận**: gõ "duc" là tới bản của "Lê Văn Đức" (không cần gõ dấu). Nhấn Enter để tìm người tiếp theo.
+- **Kiểm tra lỗi** báo trước những gì sẽ sai: trường không có cột trong danh sách, dòng có số tiền trống. Không trộn gì, mẫu không đổi.
+
+### 4. Hoàn tất
+
+- **Trộn ra tài liệu mới**: mỗi người được chọn một bản, mỗi bản bắt đầu một trang mới. Kết quả hiện trong cửa sổ; bấm **Lưu** để lưu thành tệp mới, **Quay lại mẫu** để về mẫu (nếu kết quả có sửa mà chưa lưu, VietWord hỏi trước).
+- **Lưu mỗi người một tệp**: mỗi người một tệp .docx riêng, đặt tên theo một cột (thường là họ tên). Thư mục mặc định nằm cạnh mẫu, tên "<tên mẫu> - từng người". Ký tự không dùng được trong tên tệp bị bỏ; tên trùng được thêm "(2)"; tệp đã có trong thư mục không bị ghi đè.
 - Nếu mẫu có trường mà danh sách không có cột trùng tên, VietWord hỏi trước khi trộn: chọn cột thay thế, hoặc **Để trống**.
 - Dòng có số tiền trống hoặc không phải số thì phần bằng chữ để trống. Số thứ tự các dòng đó hiện ngay sau khi trộn.
-- Kết quả hiện trong cửa sổ. Bấm **Lưu** để lưu thành tệp mới. Bấm **Quay lại mẫu** để về mẫu; nếu kết quả có sửa mà chưa lưu, VietWord hỏi trước.
 
 ## 4. Tài liệu trộn thư làm bằng Word
 
@@ -40,8 +56,8 @@ Người quản trị hoặc agent có thể trộn không cần mở cửa sổ
 vietword-cli merge "giấy báo.docx" "danh sách.xlsx" "kết quả.docx" --mien-nam --map Lop=LopHoc
 ```
 
-`--map Trường=Cột` lấy trường từ cột khác; `--map Trường=` để trống trường đó. Kết quả in ra số bản đã trộn và các dòng có số tiền trống.
+`--map Trường=Cột` lấy trường từ cột khác; `--map Trường=` để trống trường đó. `--bo-dong 2,5` bỏ dòng 2 và 5 (đếm từ dòng đầu dưới tên cột). `--tung-nguoi HoTen` lưu mỗi người một tệp vào thư mục ra, đặt tên theo cột HoTen. Kết quả in ra số bản đã trộn và các dòng có số tiền trống.
 
 ## Chưa có
 
-Lọc bản ghi, quy tắc IF và SKIPIF, khối địa chỉ, dòng chào; phong bì, nhãn; gửi thư điện tử; trường trộn trong đầu trang và chân trang.
+Quy tắc IF và SKIPIF, khối địa chỉ; phong bì, nhãn; in và gửi thư điện tử thẳng từ tab; tô sáng trường; trường trộn trong đầu trang và chân trang. Lựa chọn người nhận, thứ tự xếp và danh sách tự nhập chưa được lưu vào tài liệu: mở lại mẫu thì chọn lại.
