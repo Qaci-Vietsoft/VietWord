@@ -91,8 +91,12 @@ impl Desk {
                 let provider = Provider::at(Kind::OpenRouter, url).expect("an address");
                 (provider, format!("{url}/auth"))
             }),
-            claude_code: (self.claude_code.as_deref())
-                .map(|path| Provider::program(Kind::ClaudeCode, path)),
+            // Never the Claude Code of the computer running the tests.
+            claude_code: Some(Provider::program(
+                Kind::ClaudeCode,
+                &(self.claude_code.clone())
+                    .unwrap_or_else(|| self.dir.join("không-có").join("claude.cmd")),
+            )),
             chatgpt: self.chatgpt.as_ref().map(|url| {
                 let api = format!("{url}/v1");
                 let provider = Provider::at(Kind::ChatGpt, &api).expect("an address");
@@ -1868,4 +1872,156 @@ fn a_page_border_and_page_colour_of_ones_own_are_chosen_in_dialogs() {
     w.click("Đồng ý");
     let paper = w.app().session().doc().settings().design.page_color;
     assert_eq!(paper, Some([0xE8, 0xF4, 0xEA]));
+}
+
+// ---- the AI setup shared with the other VietSoft apps
+
+const SETUP: &str = "Cấu hình Trợ lý AI";
+const MORE: &str = "Tùy chọn khác: khóa API, Ollama, OpenRouter";
+
+/// The provider the assistant uses now, if it is ready.
+fn in_use(w: &Window<'_>) -> Option<(Kind, String)> {
+    match w.app().assistant().ai().status() {
+        vs_ai_client::Status::Ready { provider, model } => Some((provider.kind, model.id)),
+        _ => None,
+    }
+}
+
+// platform-ai-gateway, "Cấu hình Trợ lý AI chung", Scenario: Claude Code đã đăng nhập dùng được
+// bằng một nút
+#[test]
+fn the_ai_setup_lists_chatgpt_and_claude_code_each_with_its_state_and_one_button() {
+    let mut desk = Desk::new();
+    claude_code(&mut desk, r#"{"loggedIn":true,"authMethod":"claude.ai"}"#);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Cài đặt AI");
+    assert!(w.shows(SETUP) && w.shows("Chọn nhà cung cấp, mô hình và xác thực khóa API"));
+    assert!(w.shows("Tài khoản AI của bạn") && w.has("Kiểm tra lại"));
+    assert!(w.shows("ChatGPT") && w.shows("Chưa kết nối"));
+    assert!(w.has("Tiếp tục với ChatGPT"));
+    w.wait("Claude Code signed in", |w| w.shows("Đã đăng nhập"));
+    for there in [MORE, "Kiểm tra kết nối", "Hủy", "Lưu cấu hình"] {
+        assert!(w.has(there), "{there}");
+    }
+    w.click("Dùng");
+    assert_eq!(in_use(&w), Some((Kind::ClaudeCode, "sonnet".to_owned())));
+    assert!(w.shows("Đã đăng nhập · Đang dùng"));
+    let key = w
+        .app()
+        .assistant()
+        .ai()
+        .key(&Provider::new(Kind::ClaudeCode));
+    assert!(matches!(key, Ok(None)), "no key kept");
+}
+
+// platform-ai-gateway, "Cấu hình Trợ lý AI chung", Scenario: Claude Code chưa cài hoặc chưa đăng
+// nhập
+#[test]
+fn claude_code_not_installed_or_signed_out_says_so_on_its_row() {
+    let mut desk = Desk::new();
+    desk.claude_code = Some(desk.dir.join("không-có").join("claude.cmd"));
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Cài đặt AI");
+    w.wait("not installed", |w| w.shows("Chưa cài"));
+    assert!(w.has("Cách cài") && !w.has("Dùng"));
+
+    let mut desk = Desk::new();
+    claude_code(&mut desk, r#"{"loggedIn":false}"#);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Cài đặt AI");
+    w.wait("signed out", |w| w.shows("Chưa đăng nhập"));
+    assert!(w.has("Đăng nhập") && !w.has("Dùng"));
+}
+
+// platform-ai-gateway, "Cấu hình Trợ lý AI chung", Scenario: Tùy chọn khác rồi Lưu cấu hình
+#[test]
+fn another_way_is_checked_then_saved_and_the_setup_closes() {
+    let server = Server::start(reply("ok"));
+    let mut w = Desk::new().open(None);
+    w.open_assistant();
+    w.click("Cài đặt AI");
+    w.click(MORE);
+    for card in ["Google Gemini", "OpenAI", "Ollama"] {
+        assert!(w.has(card), "{card}");
+    }
+    w.click("OpenAI");
+    assert!(w.has("Khóa API"));
+    w.click("Thiết lập kết nối nâng cao");
+    w.click("Máy chủ khác");
+    w.type_in("Địa chỉ", &server.url());
+    w.click("Kiểm tra kết nối");
+    w.wait("success", |w| w.shows("Kết nối thành công"));
+    w.click(MODEL);
+    w.click("Lưu cấu hình");
+    assert_eq!(in_use(&w), Some((Kind::Custom, MODEL.to_owned())));
+    assert!(!w.shows(SETUP), "the setup is closed");
+}
+
+// platform-ai-gateway, "Cấu hình Trợ lý AI chung", Scenario: Hủy không đổi gì
+#[test]
+fn cancel_leaves_the_account_in_use() {
+    let first = Server::start(reply("một"));
+    let second = Server::start(reply("hai"));
+    let desk = Desk::with_model(Kind::Custom, &first);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    let before = w.app().assistant().ai().settings().provider.clone();
+    w.click("Cài đặt AI");
+    w.click(MORE);
+    w.click("Thiết lập kết nối nâng cao");
+    w.click("Máy chủ khác");
+    w.type_in("Địa chỉ", &second.url());
+    w.click("Kiểm tra kết nối");
+    w.wait("success", |w| w.shows("Kết nối thành công"));
+    w.click(MODEL);
+    w.click("Hủy");
+    assert!(!w.shows(SETUP), "the setup is closed");
+    assert_eq!(w.app().assistant().ai().settings().provider, before);
+}
+
+// platform-ai-gateway, "Cấu hình Trợ lý AI chung", Scenario: Kiểm tra tài khoản đang dùng
+#[test]
+fn the_account_in_use_is_checked_when_no_card_is_open() {
+    let server = Server::start(reply("ok"));
+    let desk = Desk::with_model(Kind::Custom, &server);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Cài đặt AI");
+    assert!(w.shows("Chưa kiểm tra kết nối"));
+    w.click("Kiểm tra kết nối");
+    w.wait("the answer", |w| w.shows("Kết nối tốt"));
+    assert!(w.shows(MODEL));
+}
+
+// platform-ai-gateway, "Cấu hình Trợ lý AI chung", Scenario: Kết nối AI một chạm
+#[test]
+fn one_touch_uses_claude_code_signed_in_on_this_computer() {
+    let mut desk = Desk::new();
+    claude_code(&mut desk, r#"{"loggedIn":true,"authMethod":"claude.ai"}"#);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    assert!(w.shows("Kết nối AI một chạm") && w.has("Tùy chọn khác"));
+    w.click("Thiết lập tự động");
+    w.wait("connected", |w| in_use(w).is_some());
+    assert_eq!(in_use(&w), Some((Kind::ClaudeCode, "sonnet".to_owned())));
+    w.wait("said in the pane", |w| w.shows("AI đã kết nối"));
+    assert!(w.shows("Câu trả lời đến từ tài khoản Claude Code · sonnet của bạn."));
+    assert!(w.has("Kết nối lại"));
+}
+
+// platform-ai-gateway, "Cấu hình Trợ lý AI chung", Scenario: Một chạm khi máy chưa có tài khoản
+// nào
+#[test]
+fn one_touch_without_an_account_opens_the_setup() {
+    let mut desk = Desk::new();
+    desk.claude_code = Some(desk.dir.join("không-có").join("claude.cmd"));
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Thiết lập tự động");
+    w.wait("the setup", |w| w.shows(SETUP));
+    assert!(w.shows("Chưa tìm thấy tài khoản AI đã đăng nhập trên máy"));
+    assert_eq!(in_use(&w), None);
 }
