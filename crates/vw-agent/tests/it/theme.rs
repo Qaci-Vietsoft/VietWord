@@ -180,6 +180,23 @@ fn another_theme_replaces_the_ornaments_of_the_one_before() {
     );
 }
 
+// WRD-F12.6, Scenario: Làm thư chúc Giáng sinh ("emoji giữ đúng"): an emoji the title ends with
+// stays, and a like ornament goes only where it is missing.
+#[test]
+fn an_emoji_the_title_has_is_kept_and_not_doubled() {
+    let mut doc = Document::with_seed(37);
+    let title = doc.push_paragraph("Thư chúc mừng Gia\u{301}ng sinh 🎄", Some("Title"));
+    let mut s = Session::new(doc);
+    apply(&mut s, &CHRISTMAS.replace("❄️", "🎄"));
+    assert_eq!(title_text(&s, title), "🎄 Thư chúc mừng Gia\u{301}ng sinh 🎄");
+
+    let mut doc = Document::with_seed(37);
+    let title = doc.push_paragraph("Thư chúc mừng Gia\u{301}ng sinh 🎄", Some("Title"));
+    let mut s = Session::new(doc);
+    apply(&mut s, CHRISTMAS);
+    assert_eq!(title_text(&s, title), "❄ Thư chúc mừng Gia\u{301}ng sinh 🎄 ❄");
+}
+
 // WRD-F12.6: without a Title, a first line that is a Heading 1 is the title.
 #[test]
 fn a_first_heading_is_the_title_when_there_is_none() {
