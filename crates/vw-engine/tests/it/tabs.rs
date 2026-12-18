@@ -156,6 +156,40 @@ fn the_design_sets_a_watermark_page_colour_border_and_theme_each_as_one_undo_ste
     assert!(s.doc().settings().design.watermark.is_none());
 }
 
+// WRD-F12.6, Scenario: Định dạng theo chủ đề Giáng sinh: the title and headings take a font of
+// their own, apart from the body's; null gives them the body font again; each is one undo step.
+#[test]
+fn the_title_and_headings_take_a_font_of_their_own() {
+    let (mut s, _) = doc_of(&[("Báo cáo thực tập", Some("Heading1")), ("Nội dung", None)]);
+    run(
+        &mut s,
+        "design.set",
+        json!({"font": "Cambria", "heading_font": "Palatino Linotype"}),
+    );
+    let base = s.doc().settings().base.clone();
+    assert_eq!(
+        (base.font.as_deref(), base.heading_font.as_deref()),
+        (Some("Cambria"), Some("Palatino Linotype"))
+    );
+    run(&mut s, "design.set", json!({"heading_font": null}));
+    let base = s.doc().settings().base.clone();
+    assert_eq!(base.heading_font, None);
+    assert_eq!(
+        base.font.as_deref(),
+        Some("Cambria"),
+        "the body keeps its font"
+    );
+    assert!(s.undo());
+    assert_eq!(
+        s.doc().settings().base.heading_font.as_deref(),
+        Some("Palatino Linotype")
+    );
+    let err = s
+        .run("design.set", &json!({"heading_font": ""}), &Origin::User)
+        .expect_err("an empty name is refused");
+    assert_eq!(err.code(), "invalid_params");
+}
+
 // WRD-F4.4: an empty watermark, "none" border and a null colour take them away; a colour that is
 // not #RRGGBB or a watermark too long for a page is refused and changes nothing; agents are
 // refused, as for the page setup, because a page design cannot be a tracked change.

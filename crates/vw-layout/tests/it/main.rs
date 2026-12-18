@@ -67,3 +67,87 @@ fn a_page_break_before_starts_a_new_page() {
     assert_eq!(pages.count, 2);
     assert_eq!(pages.page_of[&first] + 1, pages.page_of[&second]);
 }
+
+// ---- WRD-F12.6 Trợ lý định dạng tài liệu theo chủ đề
+
+/// The system's font folder on Windows.
+fn windows_fonts() -> std::path::PathBuf {
+    std::env::var_os("WINDIR")
+        .map_or_else(|| r"C:\Windows".into(), std::path::PathBuf::from)
+        .join("Fonts")
+}
+
+// WRD-F12.6, Scenario: Định dạng theo chủ đề Giáng sinh: the title and headings show in the
+// headings' font, body text in the body's, and a run's own font stays its own.
+#[test]
+fn the_title_and_headings_show_in_their_own_font() {
+    use vw_doc::{Base, TextFormat};
+    use vw_layout::style::effective_format_in;
+    let base = Base {
+        font: Some("Cambria".into()),
+        heading_font: Some("Palatino Linotype".into()),
+        ..Base::default()
+    };
+    let plain = TextFormat::default();
+    let font = |style: Option<&str>| effective_format_in(&base, style, &plain).font;
+    for heading in ["Title", "Heading1", "Heading2", "Subtitle"] {
+        assert_eq!(font(Some(heading)), "Palatino Linotype", "{heading}");
+    }
+    assert_eq!(font(None), "Cambria");
+    assert_eq!(font(Some("Normal")), "Cambria");
+    let own = TextFormat {
+        font: Some("Arial".into()),
+        ..TextFormat::default()
+    };
+    assert_eq!(
+        effective_format_in(&base, Some("Heading1"), &own).font,
+        "Arial"
+    );
+}
+
+// WRD-F12.6, Scenario: Emoji hiện đúng hình ("ký tự đó được vẽ bằng phông emoji, không thành ô
+// vuông"): with the system's emoji font, every document font and the interface font draw them.
+#[test]
+fn emoji_are_drawn_with_the_systems_emoji_font() {
+    use epaint::FontId;
+    use epaint::text::{Fonts as Text, TextOptions};
+    let emoji_font = [
+        windows_fonts().join("seguiemj.ttf"),
+        "/System/Library/Fonts/Apple Color Emoji.ttc".into(),
+        "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf".into(),
+    ]
+    .iter()
+    .any(|f| f.exists());
+    if !emoji_font {
+        return; // the scenario is about a computer that has one
+    }
+    let (defs, fonts) = vw_layout::fonts::definitions();
+    let mut text = Text::new(TextOptions::default(), defs);
+    let mut families = vec![FontId::proportional(13.0)];
+    for name in fonts.names() {
+        for (bold, italic) in [(false, false), (true, false), (false, true)] {
+            families.push(FontId::new(13.0, fonts.face(name, bold, italic).family));
+        }
+    }
+    for id in families {
+        assert!(text.has_glyphs(&id, "🎄❄🎁⭐🌸"), "{id:?}");
+    }
+}
+
+// WRD-F12.6, Scenario: Định dạng theo chủ đề Giáng sinh: the fonts a theme can pick that have
+// every Vietnamese letter are on the page when the system has them.
+#[test]
+fn more_fonts_with_vietnamese_letters_can_be_used() {
+    let (_, fonts) = vw_layout::fonts::definitions();
+    for (name, file) in [
+        ("Palatino Linotype", "pala.ttf"),
+        ("Constantia", "constan.ttf"),
+        ("Candara", "Candara.ttf"),
+        ("Corbel", "corbel.ttf"),
+    ] {
+        if windows_fonts().join(file).exists() {
+            assert!(fonts.has(name), "{name}");
+            assert!(fonts.names().iter().any(|n| n == name), "{name}");
+        }
+    }
+}

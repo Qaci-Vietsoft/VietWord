@@ -57,3 +57,11 @@
 - [ ] 7.2 Benchmark: mở bảng trợ lý, gom ngữ cảnh 80 trang, quét chữ ẩn 80 trang; đo độ trễ gõ khi đang stream (PLT-NFR-02) — *một phần, nhánh `feat/ai-plugin`: đo bằng `cargo run --release -p vw-app --example ai_speed`, số ở design.md; chưa đo trên máy chuẩn*
 - [x] 7.3 Cập nhật hướng dẫn người dùng tiếng Việt: kết nối mô hình, dùng bảng trợ lý, bật cổng MCP an toàn, cài gói tác vụ — *nhánh `feat/ai-plugin`: [huong-dan-ai.md](../../../docs/vietsoft/03-ung-dung/vietword/huong-dan-ai.md)*
 - [ ] 7.4 Chạy `openspec validate vietword-add-ai-plugin --strict`; nhờ BA archive sau Cổng 3 và sau khi change nền tảng `platform-ai-gateway` đã archive
+
+## 8. Định dạng theo chủ đề (WRD-F12.6, mã mới)
+
+- [ ] 8.1 `design.set` nhận `heading_font`: phông của tiêu đề và đề mục, lưu vào kiểu trong .docx, đọc lại được
+- [ ] 8.2 `vw_agent::theme`: đọc bộ định dạng từ câu trả lời, giữ tương phản, lọc phông và hoa văn, ra lệnh `design.set`, `text.*`, `para.set_props`; áp lại thay hoa văn cũ
+- [ ] 8.3 Câu lệnh "Hỏi trợ lý" dạy mô hình trả bộ định dạng khi được nhờ định dạng; thẻ xem trước và nút Áp dụng định dạng, một bước Hoàn tác
+- [ ] 8.4 Phông emoji của hệ điều hành làm phông dự phòng; thêm Palatino Linotype, Constantia, Candara, Corbel
+- [ ] 8.5 Hướng dẫn người dùng: nhờ trợ lý định dạng

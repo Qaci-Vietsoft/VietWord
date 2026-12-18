@@ -90,6 +90,43 @@ Trong một cuộc trò chuyện của bảng trợ lý, mỗi yêu cầu SHALL 
 - **WHEN** câu trả lời mới xong
 - **THEN** chỉ có nút Chèn vào tài liệu, không có Thay bản đã chèn
 
+### Requirement: Trợ lý định dạng tài liệu theo chủ đề (WRD-F12.6)
+Khi người dùng nhờ bảng trợ lý định dạng, trang trí hay đổi chủ đề ("định dạng theme giáng sinh", "thêm viền trang", "đổi phông cho trang trọng"), mô hình SHALL trả về một bộ định dạng chứ không phải chữ, và thẻ trả lời SHALL cho xem trước bộ đó (tên, màu, phông chữ thân bài và đề mục, mẫu viền) với nút "Áp dụng định dạng". Một bộ định dạng SHALL gồm những gì người dùng nhờ: phông và cỡ chữ thân bài, phông và màu của tiêu đề và đề mục, màu trang, viền trang, màu và hoa văn của dòng tiêu đề tài liệu. Áp dụng SHALL đi qua lệnh của `vw-engine` với nguồn là trợ lý và là một bước Hoàn tác; áp dụng một bộ mới SHALL thay bộ trước, không chồng thêm hoa văn. Hệ thống SHALL tự giữ cho chữ đọc được (độ tương phản chữ và nền từ 4,5:1, màu trang sáng), SHALL chỉ dùng phông có chữ tiếng Việt trong danh sách phông của VietWord, chỉ dùng hoa văn trong danh sách ký tự vẽ được, và câu trả lời không đọc được thành bộ định dạng SHALL được báo bằng tiếng Việt. Biểu tượng cảm xúc (emoji) trong câu trả lời và trong tài liệu SHALL hiện đúng hình, không thành ô vuông. Mã WRD-F12.6 là mã mới, cần BA thêm vào PRD.
+
+#### Scenario: Định dạng theo chủ đề Giáng sinh
+- **GIVEN** báo cáo có dòng tiêu đề kiểu Tiêu đề tài liệu, các đề mục và thân bài chữ đen trên nền trắng
+- **WHEN** người dùng gõ "format theme giáng sinh cho tôi" và mô hình trả về bộ "Giáng sinh" gồm phông, màu đề mục đỏ, màu trang kem, viền đôi xanh lá và hoa văn ❄
+- **THEN** thẻ trả lời hiện tên bộ, các màu và phông, không hiện chữ JSON, và chưa có gì đổi trong tài liệu
+- **WHEN** người dùng chọn Áp dụng định dạng
+- **THEN** phông thân bài, phông và màu đề mục, màu trang và viền trang đổi theo bộ đó, dòng tiêu đề có hoa văn hai bên và căn giữa
+- **AND** một lần Hoàn tác đưa tài liệu về như trước
+
+#### Scenario: Chỉ thêm viền
+- **GIVEN** tài liệu đã có phông và màu do người dùng chọn
+- **WHEN** người dùng nhờ "thêm viền trang cho đẹp" và mô hình chỉ trả về viền
+- **THEN** áp dụng chỉ thêm viền trang; phông, màu đề mục và màu trang giữ nguyên
+
+#### Scenario: Thử kiểu khác thay bộ trước
+- **GIVEN** bộ "Giáng sinh" đã được áp dụng, tiêu đề có hoa văn ❄
+- **WHEN** người dùng áp dụng một bộ khác có hoa văn ★
+- **THEN** tiêu đề có ★ hai bên và không còn ❄, chữ của tiêu đề giữ nguyên
+
+#### Scenario: Màu khó đọc được sửa
+- **GIVEN** mô hình đề xuất màu đề mục vàng nhạt trên màu trang trắng và màu trang tím đậm
+- **WHEN** bộ định dạng được xem trước và áp dụng
+- **THEN** màu trang được làm sáng và màu đề mục được làm đậm tới khi tương phản với nền từ 4,5:1
+- **AND** phông không có trong danh sách phông của VietWord được thay bằng phông mặc định, hoa văn không nằm trong danh sách bị bỏ
+
+#### Scenario: Câu trả lời không phải bộ định dạng
+- **GIVEN** mô hình trả về khối định dạng hỏng
+- **WHEN** câu trả lời xong
+- **THEN** thẻ báo "Câu trả lời không đọc được thành bộ định dạng. Hãy thử lại." và không có nút Áp dụng định dạng
+
+#### Scenario: Emoji hiện đúng hình
+- **GIVEN** máy có phông emoji của hệ điều hành
+- **WHEN** câu trả lời hoặc tài liệu có 🎄 hay ❄️
+- **THEN** ký tự đó được vẽ bằng phông emoji, không thành ô vuông
+
 ### Requirement: Cổng MCP cho agent bên ngoài (AI-F10)
 VietWord SHALL có cổng MCP tắt mặc định, chỉ nhận kết nối từ chính máy kèm mã truy cập, cho agent bên ngoài đọc tài liệu dạng gọn (dàn ý, đoạn theo ID) và chạy lệnh soạn thảo trên tệp trong các thư mục người dùng cho phép; sửa đổi của agent SHALL hiện dưới dạng thay đổi được theo dõi mang tên agent, mỗi lô lệnh hoàn tác được bằng một lần Hoàn tác; lệnh nhạy cảm (chia sẻ link, xóa tệp, ghi ra ngoài thư mục cho phép) SHALL cần người dùng xác nhận.
 

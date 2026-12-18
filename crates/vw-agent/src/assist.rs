@@ -117,6 +117,8 @@ pub enum AssistError {
     NoOutline,
     /// The text the answer was for changed or is gone.
     Moved,
+    /// The answer's theme block cannot be read (WRD-F12.6).
+    NoTheme,
 }
 
 impl AssistError {
@@ -130,6 +132,7 @@ impl AssistError {
             AssistError::Moved => {
                 "Đoạn gốc đã thay đổi, không thay vào được. Hãy chọn lại và thử lại."
             }
+            AssistError::NoTheme => "Câu trả lời không đọc được thành bộ định dạng. Hãy thử lại.",
         }
     }
 }
