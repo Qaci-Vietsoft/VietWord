@@ -2067,7 +2067,14 @@ fn the_empty_pane_is_laid_out_as_in_vietslide() {
         assert!(w.has(button), "{button}");
     }
     assert!(w.shows("AI đã kết nối"));
-    assert!(w.shows("Nhập yêu cầu cho AI VietWord"));
+    // A hint is painted in the empty box; it is not a name a screen reader reads.
+    let painted = w.painted();
+    assert!(
+        painted
+            .iter()
+            .any(|t| t.contains("Nhập yêu cầu cho AI VietWord")),
+        "{painted:?}"
+    );
 }
 
 // vietword-ai, "Ngăn Trợ lý AI cùng kiểu với VietSlide", Scenario: Trình bày tài liệu bằng một nút
@@ -2079,7 +2086,7 @@ fn one_button_asks_to_lay_out_the_whole_document() {
     w.open_assistant();
     let before = w.texts();
     w.click("Trình bày tài liệu này bằng AI");
-    w.wait("the request", |w| !server.sent().is_empty());
+    w.wait("the request", |_| !server.sent().is_empty());
     let sent = server.sent()[0].clone();
     assert!(sent.contains("Trình bày"), "a request to lay it out");
     assert!(

@@ -12,7 +12,9 @@ use vs_ai_client::{AiError, Allowed, Kind, Price, Provider, Secret, Status, grou
 use super::ai::{OFF_BY_POLICY, bold, modal, muted, primary, primary_if};
 use super::ai_accounts::{self, Pick};
 use super::{VietWordApp, theme, tool_small};
-use crate::agents::{add_to_app, bridge, claude_desktop_here, cursor_here, setup_text};
+use crate::agents::{
+    add_to_app, bridge, claude_desktop_here, cursor_here, is_in_app, remove_from_app, setup_text,
+};
 use crate::icons::{self, Icon};
 
 /// An AI app VietWord adds itself to with one button.
@@ -43,7 +45,6 @@ pub(super) enum Tab {
     Model,
     Privacy,
     Agents,
-    Packs,
     Log,
 }
 
@@ -53,7 +54,6 @@ impl Tab {
             Tab::Model => "Mô hình",
             Tab::Privacy => "Riêng tư và chi phí",
             Tab::Agents => "Agent bên ngoài",
-            Tab::Packs => "Gói tác vụ",
             Tab::Log => "Nhật ký AI",
         }
     }
@@ -221,7 +221,6 @@ impl VietWordApp {
                         Tab::Model => self.model_tab(ui, &mut st),
                         Tab::Privacy => self.privacy_tab(ui, &mut st),
                         Tab::Agents => self.agents_tab(ui, &mut st),
-                        Tab::Packs => self.packs_tab(ui, &mut st),
                         Tab::Log => self.log_tab(ui, &mut st),
                     }
                     if let Some((text, error)) = &st.message {
@@ -378,7 +377,7 @@ impl VietWordApp {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
             ui.label(muted("Cài đặt khác:").size(12.5));
-            for t in [Tab::Privacy, Tab::Agents, Tab::Packs, Tab::Log] {
+            for t in [Tab::Privacy, Tab::Agents, Tab::Log] {
                 let link =
                     egui::Button::new(RichText::new(t.label()).size(12.5).color(theme::PRIMARY))
                         .frame(false);
@@ -443,7 +442,28 @@ impl VietWordApp {
             ),
             Some(Err(e)) => (e.message_vi(), theme::DANGER_FG, None),
         };
-        let (pressed, _) = account_row(ui, "Claude Code", None, &state, color, button, false);
+        // Once used, it is in the list of accounts, and can be taken out of it.
+        let saved =
+            (self.assistant.ai().accounts().into_iter()).find(|p| p.kind == Kind::ClaudeCode);
+        let (pressed, removed) = account_row(
+            ui,
+            "Claude Code",
+            None,
+            &state,
+            color,
+            button,
+            saved.is_some(),
+        );
+        if removed && let Some(p) = saved {
+            self.remove_provider(st, &p);
+            if st.message.as_ref().is_some_and(|(_, error)| !error) {
+                st.message = Some((
+                    "Đã gỡ Claude Code khỏi danh sách tài khoản. Claude Code vẫn đăng nhập trên máy."
+                        .to_owned(),
+                    false,
+                ));
+            }
+        }
         if pressed {
             match button {
                 Some("Dùng") => {
@@ -1505,11 +1525,32 @@ impl VietWordApp {
                         to = Some(AiApp::Cursor);
                     }
                 });
+                // What was added can be taken out again, the app's other settings kept.
+                let mut out_of = None;
+                ui.horizontal(|ui| {
+                    for app in [AiApp::ClaudeDesktop, AiApp::Cursor] {
+                        let files = app_files(app);
+                        if files.iter().any(|f| is_in_app(f))
+                            && ui.button(format!("Gỡ khỏi {}", app.name())).clicked()
+                        {
+                            out_of = Some((app, files));
+                        }
+                    }
+                });
+                if let Some((app, files)) = out_of {
+                    st.message = Some(match files.iter().try_for_each(|f| remove_from_app(f)) {
+                        Ok(()) => (
+                            format!(
+                                "Đã gỡ VietSoft khỏi {name}. Thoát hẳn rồi mở lại {name} để thay đổi có hiệu lực.",
+                                name = app.name()
+                            ),
+                            false,
+                        ),
+                        Err(why) => (why, true),
+                    });
+                }
                 if let Some(app) = to {
-                    let files = match app {
-                        AiApp::ClaudeDesktop => claude_desktop_here(),
-                        AiApp::Cursor => cursor_here().into_iter().collect(),
-                    };
+                    let files = app_files(app);
                     st.message = Some(if files.is_empty() {
                         (
                             format!(
@@ -1595,48 +1636,7 @@ impl VietWordApp {
         }
     }
 
-    // ---- packs and the log
-
-    fn packs_tab(&mut self, ui: &mut Ui, st: &mut Settings) {
-        let mut remove = None;
-        for pack in self.assistant.packs() {
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.label(bold(&pack.name));
-                ui.label(muted(format!("{} · bản {}", pack.publisher, pack.version)));
-                if !self.assistant.is_ours(pack) && ui.small_button("Gỡ").clicked() {
-                    remove = Some(pack.clone());
-                }
-            });
-            if !pack.description.is_empty() {
-                ui.label(muted(&pack.description));
-            }
-            for task in &pack.tasks {
-                ui.label(format!("  •  {}", task.name))
-                    .on_hover_text(&task.description);
-            }
-        }
-        if let Some(pack) = remove {
-            let done = self.assistant.remove(&pack);
-            st.message = Some(match done {
-                Ok(()) => (format!("Đã gỡ {}.", pack.name), false),
-                Err(why) => (why, true),
-            });
-        }
-        ui.add_space(8.0);
-        if primary(ui, "Cài gói…") {
-            let picked = rfd::FileDialog::new()
-                .set_title("Cài gói tác vụ")
-                .add_filter("Gói tác vụ (*.vspack)", &[vs_task_pack::EXTENSION])
-                .pick_file();
-            if let Some(path) = picked {
-                st.message = Some(match self.assistant.install(&path) {
-                    Ok(name) => (format!("Đã cài {name}."), false),
-                    Err(why) => (why, true),
-                });
-            }
-        }
-    }
+    // ---- the log
 
     fn log_tab(&mut self, ui: &mut Ui, st: &mut Settings) {
         ui.label(muted(
@@ -1876,4 +1876,12 @@ fn disclosure(ui: &mut Ui, open: &mut bool, text: &str) {
             ui.ctx().request_repaint();
         }
     });
+}
+
+/// The settings files of an AI app on this computer.
+fn app_files(app: AiApp) -> Vec<std::path::PathBuf> {
+    match app {
+        AiApp::ClaudeDesktop => claude_desktop_here(),
+        AiApp::Cursor => cursor_here().into_iter().collect(),
+    }
 }

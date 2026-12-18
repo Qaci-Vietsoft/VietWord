@@ -79,10 +79,7 @@ pub enum Icon {
     TableDelete,
     Comments,
     Ai,
-    Rewrite,
-    Summary,
     Outline,
-    Pack,
     Agent,
     Plug,
     Label,
@@ -610,21 +607,6 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32, accent: Color3
             pen.line(&[(8.3, 7.3), (11.7, 10.7)]);
             pen.line(&[(11.7, 7.3), (8.3, 10.7)]);
         }
-        Icon::Rewrite => {
-            pen.lines(&[(4.5, 3.0, 13.0), (9.0, 3.0, 9.0), (13.5, 3.0, 7.0)]);
-            pen.closed(&[
-                (8.5, 17.0),
-                (9.3, 13.6),
-                (15.2, 7.7),
-                (17.8, 10.3),
-                (11.9, 16.2),
-            ]);
-        }
-        Icon::Summary => {
-            pen.lines(&[(3.5, 3.0, 17.0), (6.8, 3.0, 17.0)]);
-            pen.line(&[(7.0, 9.5), (10.0, 12.2), (13.0, 9.5)]);
-            pen.lines(&[(16.0, 6.0, 14.0)]);
-        }
         Icon::Outline => {
             pen.lines(&[
                 (4.5, 3.0, 12.0),
@@ -633,18 +615,6 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32, accent: Color3
                 (16.5, 9.5, 17.0),
             ]);
             pen.line(&[(4.0, 6.5), (4.0, 12.5), (5.0, 12.5)]);
-        }
-        Icon::Pack => {
-            pen.closed(&[
-                (10.0, 2.5),
-                (17.0, 6.0),
-                (17.0, 14.0),
-                (10.0, 17.5),
-                (3.0, 14.0),
-                (3.0, 6.0),
-            ]);
-            pen.line(&[(3.0, 6.0), (10.0, 9.5), (17.0, 6.0)]);
-            pen.line(&[(10.0, 9.5), (10.0, 17.5)]);
         }
         Icon::Agent => {
             pen.rect(3.5, 6.5, 16.5, 16.5);
