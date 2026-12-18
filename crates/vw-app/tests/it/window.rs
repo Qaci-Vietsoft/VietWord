@@ -1713,6 +1713,40 @@ fn a_theme_from_the_assistant_is_shown_then_applied_as_one_undo_step() {
     assert_eq!(w.texts()[0], TITLE);
 }
 
+/// What the person said last in a request to the model.
+fn last_said(body: &str) -> String {
+    let v: Value = serde_json::from_str(body).unwrap_or_default();
+    let messages = v["messages"].as_array().cloned().unwrap_or_default();
+    let last = messages.last().cloned().unwrap_or_default();
+    last["content"].as_str().unwrap_or_default().to_owned()
+}
+
+// WRD-F12.6, Scenario: Thử kiểu khác vẫn đúng yêu cầu
+#[test]
+fn another_theme_is_asked_for_the_same_request() {
+    let server = Server::start(reply(CHRISTMAS));
+    let desk = Desk::with_model(Kind::OpenAi, &server);
+    let mut w = desk.open(Some(&titled(&desk)));
+    w.open_assistant();
+    let request = "format theme giáng sinh cho tôi";
+    ask_pane(&mut w, request);
+    w.click("Đồng ý");
+    w.click("Gửi đi");
+    w.wait("the theme", |w| w.has("Áp dụng định dạng"));
+    w.click("Thử kiểu khác");
+    w.click("Gửi đi");
+    w.wait("another theme", |w| {
+        server.sent().len() == 2 && w.has("Áp dụng định dạng")
+    });
+    let sent = server.sent();
+    let asked = last_said(&sent[1]);
+    assert!(asked.contains(request), "the request again: {asked}");
+    assert!(
+        sent[1].contains("Giáng sinh ấm áp"),
+        "with the theme before"
+    );
+}
+
 // WRD-F12.6, Scenario: Câu trả lời không phải bộ định dạng
 #[test]
 fn a_theme_that_cannot_be_read_is_not_offered() {

@@ -111,6 +111,11 @@ Khi người dùng nhờ bảng trợ lý định dạng, trang trí hay đổi 
 - **WHEN** người dùng áp dụng một bộ khác có hoa văn ★
 - **THEN** tiêu đề có ★ hai bên và không còn ❄, chữ của tiêu đề giữ nguyên
 
+#### Scenario: Thử kiểu khác vẫn đúng yêu cầu
+- **GIVEN** trợ lý vừa đề xuất bộ "Giáng sinh ấm áp" cho yêu cầu "format theme giáng sinh cho tôi"
+- **WHEN** người dùng chọn Thử kiểu khác
+- **THEN** yêu cầu gửi đi nhắc lại yêu cầu ban đầu và kèm bộ vừa đề xuất, để bộ mới khác bộ cũ mà vẫn theo chủ đề Giáng sinh
+
 #### Scenario: Màu khó đọc được sửa
 - **GIVEN** mô hình đề xuất màu đề mục vàng nhạt trên màu trang trắng và màu trang tím đậm
 - **WHEN** bộ định dạng được xem trước và áp dụng
