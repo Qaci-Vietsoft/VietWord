@@ -60,6 +60,7 @@ fn fits(v: &Value, kind: ParamKind) -> bool {
         ParamKind::Bool => v.is_boolean(),
         ParamKind::Number => v.is_number(),
         ParamKind::Object => v.is_object(),
+        ParamKind::Array => v.is_array(),
     }
 }
 
@@ -72,6 +73,7 @@ fn kind_vi(kind: ParamKind) -> &'static str {
         ParamKind::Bool => "true hoặc false",
         ParamKind::Number => "số",
         ParamKind::Object => "đối tượng JSON",
+        ParamKind::Array => "mảng JSON",
     }
 }
 

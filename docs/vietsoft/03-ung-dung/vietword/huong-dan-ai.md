@@ -96,6 +96,23 @@ Trợ lý nhớ các lượt trước trong cuộc trò chuyện, nên bạn gõ
 
 AI có thể bịa số liệu và trích dẫn. Hãy kiểm tra lại trước khi nộp.
 
+### Nhờ trợ lý định dạng, trang trí
+
+Gõ vào ô yêu cầu những câu như "định dạng theme giáng sinh cho tôi", "thêm viền trang cho đẹp" hay "đổi phông cho trang trọng hơn". Trợ lý không viết lại chữ mà đề xuất một bộ định dạng: phông thân bài, phông và màu của tiêu đề và đề mục, màu trang, viền trang, hoa văn hai bên dòng tiêu đề. Thẻ trả lời cho xem trước một trang mẫu cùng tên phông và màu.
+
+- Bấm **Áp dụng định dạng** để đưa vào tài liệu. Ctrl+Z một lần đưa tài liệu về như trước.
+- Bấm **Thử kiểu khác** để trợ lý đề xuất bộ khác cho cùng yêu cầu. Áp dụng bộ mới thì hoa văn cũ ở tiêu đề được thay, không chồng thêm.
+- Nhờ một việc nhỏ như thêm viền thì chỉ viền đổi; phông và màu bạn đã chọn giữ nguyên.
+
+VietWord tự giữ cho chữ dễ đọc: màu trang luôn nhạt, màu tiêu đề và đề mục được làm đậm nếu khó đọc trên nền. Trợ lý chỉ chọn phông có đủ chữ tiếng Việt và hoa văn vẽ được trên máy. Dòng tiêu đề là đoạn có kiểu **Tiêu đề tài liệu**, hoặc dòng đầu tiên nếu nó có kiểu Đề mục 1 hay căn giữa.
+
+### Nhờ trợ lý soạn thư, thiệp có trình bày sẵn
+
+Gõ "làm thư chúc giáng sinh cho khách hàng" hay "soạn thiệp mời khai trương". Trợ lý viết nội dung đã trình bày: dòng tiêu đề, chữ đậm, nghiêng, chữ màu, lời chúc canh giữa, ký tên canh phải, vài emoji hợp dịp. Nội dung cho một dịp còn đi kèm bộ định dạng hợp với nó. Thẻ trả lời cho xem trước nội dung như sẽ vào tài liệu, rồi tới bộ định dạng.
+
+- Bấm **Chèn và định dạng** để đưa nội dung vào sau đoạn có con trỏ và áp dụng bộ định dạng. Ctrl+Z một lần bỏ cả hai.
+- Bấm **Chỉ chèn chữ** để chỉ đưa nội dung vào; phông, màu trang, viền của tài liệu giữ nguyên.
+
 ### Nhãn "do AI tạo"
 
 Chữ bạn lấy từ AI có nền tím nhạt và chữ **AI** ở lề. Nhãn này được lưu cùng tệp .docx. Nút **Nhãn AI** chỉ ẩn hoặc hiện nhãn trên màn hình, không xóa nhãn khỏi tệp.

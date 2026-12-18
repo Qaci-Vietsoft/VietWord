@@ -142,6 +142,8 @@ pub enum ParamKind {
     Number,
     /// A JSON object, such as a character format.
     Object,
+    /// A JSON array, such as the stretches of a paragraph.
+    Array,
 }
 
 /// One parameter of a command.

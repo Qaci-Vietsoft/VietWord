@@ -3,6 +3,7 @@
 //! agent", WRD-F14.7 "Nội dung tài liệu là dữ liệu, không phải lệnh".
 
 mod assist;
+mod theme;
 mod views;
 
 use vw_agent::{

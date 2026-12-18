@@ -5,13 +5,17 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{self, Color32, Id, Margin, Response, RichText, Stroke, Ui, vec2};
+use eframe::egui::{
+    self, Color32, FontFamily, FontId, Id, Margin, Response, RichText, Stroke, Ui, vec2,
+};
 use serde_json::json;
 use vs_ai_client::{Kind, Provider, Status, Stop, group as thousands};
 use vw_agent::PageFacts;
-use vw_agent::assist::{Scope, Selection, Task, Tone};
-use vw_doc::{BlockId, Document};
+use vw_agent::assist::{self, Scope, Selection, Task, Tone};
+use vw_agent::theme::{self as looks, Theme};
+use vw_doc::{BlockId, BorderLine, Document, PageBorder};
 use vw_engine::{LogEntry, Origin, Session};
+use vw_layout::fonts::Fonts;
 use vw_mcp::{Host, tools};
 
 use super::ai_accounts::{self, Pick};
@@ -53,6 +57,9 @@ impl With {
     }
 }
 
+/// How another theme is asked for, before the request it is for (WRD-F12.6).
+const ANOTHER: &str = "Một bộ định dạng khác hẳn bộ vừa rồi, vẫn đúng yêu cầu: ";
+
 /// An AI matter a button asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Act {
@@ -69,6 +76,10 @@ pub(super) enum Act {
     Accept(Place),
     /// Puts the answer in place of the one put in before.
     AcceptOver,
+    /// Puts the proposed theme into the document (WRD-F12.6).
+    ApplyTheme,
+    /// Puts the answer in, laid out, with the theme that came with it (WRD-F12.6).
+    AcceptStyled,
     Discard,
     Activity,
     NewChat,
@@ -203,6 +214,58 @@ fn you_said(ui: &mut Ui, text: &str) {
             });
     });
     ui.add_space(4.0);
+}
+
+/// Whether the card is a theme and nothing to put in (WRD-F12.6).
+fn theme_only(card: &Card) -> bool {
+    card.theme.is_some() && looks::body(&card.text).is_none()
+}
+
+/// An answer as it will go in: its title, headings, lists, bold, italic, colours and
+/// alignment, without the marks the model wrote them with (WRD-F12.6).
+fn rich_view(ui: &mut Ui, text: &str) {
+    use egui::text::{LayoutJob, TextFormat};
+    let plain = ui.visuals().text_color();
+    for p in assist::rich(text) {
+        let (size, strong, color) = match p.style.as_deref() {
+            Some("Title") => (18.0, true, theme::HEADING),
+            Some("Heading1") => (15.5, true, theme::HEADING),
+            Some(_) => (14.0, true, theme::HEADING),
+            None => (13.5, false, plain),
+        };
+        let mut job = LayoutJob::default();
+        if p.list.is_some() {
+            job.append(
+                "•  ",
+                0.0,
+                TextFormat::simple(FontId::proportional(size), color),
+            );
+        }
+        for r in &p.runs {
+            let family = if r.bold || strong {
+                theme::bold_ui()
+            } else if r.italic {
+                theme::italic_ui()
+            } else {
+                FontFamily::Proportional
+            };
+            let color = r.color.map_or(color, |[red, green, blue]| {
+                Color32::from_rgb(red, green, blue)
+            });
+            let mut f = TextFormat::simple(FontId::new(size, family), color);
+            // Bold and italic at once: bold, slanted.
+            f.italics = r.italic && (r.bold || strong);
+            job.append(&r.text, 0.0, f);
+        }
+        let align = match p.align {
+            Some("center") => egui::Align::Center,
+            Some("right") => egui::Align::Max,
+            _ => egui::Align::Min,
+        };
+        ui.with_layout(egui::Layout::top_down(align), |ui| {
+            ui.add(egui::Label::new(job).wrap());
+        });
+    }
 }
 
 fn passage(ui: &mut Ui, text: &str) {
@@ -433,6 +496,30 @@ impl VietWordApp {
                     self.panes.focus_request = true;
                 }
             }
+            Act::Again if self.assistant.card().is_some_and(theme_only) => {
+                // Another theme, the model knowing which one it proposed.
+                let Some(ask) = self.assistant.card().map(|c| c.ask.clone()) else {
+                    return;
+                };
+                self.remember(None);
+                self.share_history();
+                self.panes.show_card = true;
+                // The request is said again, or the model drifts from it.
+                let request = match ask.request.strip_prefix(ANOTHER) {
+                    Some(_) => ask.request.clone(),
+                    None => format!("{ANOTHER}{}", ask.request.trim()),
+                };
+                let other = Ask { request, ..ask };
+                self.assistant.ask(self.session.doc(), other);
+            }
+            Act::ApplyTheme => {
+                let done = self.assistant.apply_theme(&mut self.session);
+                self.editor.fix(self.session.doc());
+                match done {
+                    Ok(()) => self.say(ctx, "Đã áp dụng định dạng.", false),
+                    Err(why) => self.say(ctx, why, true),
+                }
+            }
             Act::Again => {
                 let placed = self.assistant.card().map(|c| c.stage == Stage::Placed);
                 if placed == Some(true) {
@@ -475,7 +562,11 @@ impl VietWordApp {
                 self.panes.task = None;
                 self.panes.focus_request = true;
             }
-            Act::Accept(place) => {
+            act @ (Act::Accept(_) | Act::AcceptStyled) => {
+                let (place, styled) = match act {
+                    Act::Accept(place) => (place, false),
+                    _ => (Place::Insert, true),
+                };
                 let before: Vec<BlockId> =
                     self.session.doc().paragraphs().map(|p| p.id()).collect();
                 let replaced = match (&place, self.assistant.card().map(|c| &c.ask.scope)) {
@@ -496,7 +587,11 @@ impl VietWordApp {
                         .unwrap_or_default(),
                     _ => Vec::new(),
                 };
-                let done = self.assistant.accept(&mut self.session, place);
+                let done = if styled {
+                    self.assistant.accept_styled(&mut self.session)
+                } else {
+                    self.assistant.accept(&mut self.session, place)
+                };
                 if done.is_ok() {
                     self.panes.placed = if place == Place::Insert {
                         let doc = self.session.doc();
@@ -542,6 +637,7 @@ impl VietWordApp {
                 self.editor.fix(self.session.doc());
                 self.page.reveal_caret();
                 match done {
+                    Ok(()) if styled => self.say(ctx, "Đã đưa vào tài liệu và định dạng.", false),
                     Ok(()) => self.say(ctx, "Đã đưa vào tài liệu.", false),
                     Err(why) => self.say(ctx, why, true),
                 }
@@ -601,12 +697,18 @@ impl VietWordApp {
         };
         let note = match (note, &card.stage) {
             (Some(n), _) => n.to_owned(),
+            (None, Stage::Placed) if theme_only(card) => "Đã áp dụng định dạng".to_owned(),
             (None, Stage::Placed) => "Đã đưa vào tài liệu".to_owned(),
             (None, Stage::Failed(why)) => why.clone(),
             (None, Stage::Ready) => "Chưa gửi".to_owned(),
             (None, _) => String::new(),
         };
-        let ai: String = card.text.chars().take(1200).collect();
+        // A theme shows by its name, not as the block the model wrote it in.
+        let mut ai = looks::prose(&card.text);
+        if let Some(t) = &card.theme {
+            ai = format!("{ai}\nBộ định dạng: {}", t.name).trim().to_owned();
+        }
+        let ai: String = ai.chars().take(1200).collect();
         let answer = card.text.clone();
         self.panes.history.push(Turn {
             you,
@@ -861,8 +963,15 @@ impl VietWordApp {
                     you_said(ui, you);
                     let outgoing = self.assistant.outgoing();
                     let hidden = self.panes.next_hidden;
+                    let (doc, fonts) = (self.session.doc(), &self.fonts);
                     let view = ui.scope(|ui| {
-                        card_view(ui, card, outgoing.as_deref(), hidden, &mut out, acts);
+                        let shown = Shown {
+                            outgoing: outgoing.as_deref(),
+                            next_hidden: hidden,
+                            doc,
+                            fonts,
+                        };
+                        card_view(ui, card, &shown, &mut out, acts);
                     });
                     if show_card {
                         view.response.scroll_to_me(Some(egui::Align::TOP));
@@ -1342,11 +1451,22 @@ fn gate_sign(ui: &mut Ui, open: bool, out: &mut Vec<Act>) {
     }
 }
 
+/// What a card shows besides the card itself.
+struct Shown<'a> {
+    /// What will be sent, to look at before sending.
+    outgoing: Option<&'a str>,
+    /// Which hidden place to jump to next.
+    next_hidden: usize,
+    /// The document, for a theme as it will go in.
+    doc: &'a Document,
+    /// The fonts the page has, for a theme's fonts.
+    fonts: &'a Fonts,
+}
+
 fn card_view(
     ui: &mut Ui,
     card: &Card,
-    outgoing: Option<&str>,
-    next_hidden: usize,
+    shown: &Shown<'_>,
     out: &mut Vec<Act>,
     acts: &mut Vec<Action>,
 ) {
@@ -1354,15 +1474,29 @@ fn card_view(
     boxed(ui, theme::CARD, |ui| {
         ui.label(RichText::new(&card.title).strong().color(theme::HEADING));
         if !card.hidden.is_empty() {
-            hidden_warning(ui, card, next_hidden, acts);
+            hidden_warning(ui, card, shown.next_hidden, acts);
         }
         match &card.stage {
-            Stage::Ready => ready_view(ui, card, outgoing),
+            Stage::Ready => ready_view(ui, card, shown.outgoing),
             Stage::Failed(why) => failed_view(ui, card, why, out),
             Stage::Working | Stage::Done(_) | Stage::Placed => {
                 let (from, to) = ("Bản gốc", "Đề xuất");
-                if !rewrite {
+                let body = looks::body(&card.text);
+                if let Some(t) = &card.theme {
+                    let intro = match &body {
+                        Some(body) => {
+                            rich_view(ui, body);
+                            ui.add_space(6.0);
+                            String::new()
+                        }
+                        None => looks::prose(&card.text),
+                    };
+                    theme_view(ui, &intro, &t.fitted(shown.doc), shown.fonts);
+                } else if card.ask.task == Task::Outline {
                     passage(ui, &card.text);
+                } else if !rewrite {
+                    // A theme block still coming is not shown as it is written.
+                    rich_view(ui, &looks::prose(&card.text));
                 } else if ui.available_width() >= 340.0 {
                     ui.columns(2, |c| {
                         c[0].label(muted(from));
@@ -1380,6 +1514,164 @@ fn card_view(
             }
         }
     });
+}
+
+/// A page border line by its name in `design.set`.
+fn line_named(name: &str) -> BorderLine {
+    match name {
+        "dotted" => BorderLine::Dotted,
+        "dashed" => BorderLine::Dashed,
+        "double" => BorderLine::Double,
+        "triple" => BorderLine::Triple,
+        "thick_thin" => BorderLine::ThickThin,
+        "thin_thick" => BorderLine::ThinThick,
+        "wave" => BorderLine::Wave,
+        _ => BorderLine::Single,
+    }
+}
+
+/// A theme as it will look: a small page, then its fonts, colours, border and ornament, each
+/// font written in itself (WRD-F12.6).
+fn theme_view(ui: &mut Ui, prose: &str, t: &Theme, fonts: &Fonts) {
+    if !prose.is_empty() {
+        passage(ui, prose);
+        ui.add_space(4.0);
+    }
+    ui.label(bold(&t.name).size(15.0).color(theme::HEADING));
+    ui.horizontal_top(|ui| {
+        sample_page(ui, t, fonts);
+        ui.vertical(|ui| {
+            let font_line = |ui: &mut Ui, what: &str, name: &str, size: Option<f32>| {
+                ui.label(muted(what).size(12.0));
+                let text = match size {
+                    Some(s) => format!("{name} {} pt", super::num(s)),
+                    None => name.to_owned(),
+                };
+                let family = fonts.face(name, false, false).family;
+                ui.label(RichText::new(text).family(family).size(14.0));
+            };
+            if let Some(f) = &t.body_font {
+                font_line(ui, "Phông thân bài", f, t.body_size);
+            } else if let Some(s) = t.body_size {
+                ui.label(format!("Cỡ chữ thân bài {} pt", super::num(s)));
+            }
+            if let Some(f) = &t.heading_font {
+                font_line(ui, "Phông tiêu đề, đề mục", f, None);
+            }
+            let border = t.border.clone().flatten();
+            let colours = [
+                ("Màu trang", t.page_color.map(|c| c.unwrap_or([0xFF; 3]))),
+                ("Màu đề mục", t.heading_color),
+                ("Màu tiêu đề", t.title_color),
+                ("Màu viền", border.as_ref().map(|b| b.color)),
+            ];
+            for (what, c) in colours.into_iter().filter_map(|(w, c)| Some((w, c?))) {
+                // A square of the colour and its name, on one short line.
+                let (r, resp) = ui.allocate_exact_size(vec2(160.0, 18.0), egui::Sense::hover());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, what));
+                let chip =
+                    egui::Rect::from_min_size(r.left_center() - vec2(0.0, 6.0), vec2(12.0, 12.0));
+                let p = ui.painter();
+                p.rect_filled(chip, 3, theme::rgb(c));
+                p.rect_stroke(
+                    chip,
+                    3,
+                    Stroke::new(1.0, theme::BORDER),
+                    egui::StrokeKind::Inside,
+                );
+                p.text(
+                    r.left_center() + vec2(20.0, 0.0),
+                    egui::Align2::LEFT_CENTER,
+                    what,
+                    egui::FontId::proportional(12.5),
+                    ui.visuals().text_color(),
+                );
+            }
+            match &t.border {
+                Some(Some(b)) => {
+                    let line = super::line_label(line_named(&b.line));
+                    ui.label(
+                        RichText::new(format!("Viền trang: {line}, {} pt", super::num(b.width_pt)))
+                            .size(12.5),
+                    );
+                }
+                Some(None) => {
+                    ui.label(RichText::new("Bỏ viền trang").size(12.5));
+                }
+                None => {}
+            }
+            match t.ornament {
+                Some(Some(c)) => {
+                    ui.label(RichText::new(format!("Hoa văn tiêu đề: {c}")).size(12.5));
+                }
+                Some(None) => {
+                    ui.label(RichText::new("Bỏ hoa văn tiêu đề").size(12.5));
+                }
+                None => {}
+            }
+        });
+    });
+}
+
+/// A small page in the theme: paper, border, a title, a heading and lines of body text.
+fn sample_page(ui: &mut Ui, t: &Theme, fonts: &Fonts) {
+    let paper = t.page_color.flatten().unwrap_or([0xFF; 3]);
+    let border = t.border.clone().flatten().map(|b| PageBorder {
+        line: line_named(&b.line),
+        color: b.color,
+        width_pt: b.width_pt,
+        shadow: b.shadow,
+        ..PageBorder::default()
+    });
+    let resp = super::border_sample(ui, border.as_ref(), vec2(116.0, 150.0), theme::rgb(paper));
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Image, true, "Xem trước bộ định dạng")
+    });
+    let r = resp.rect;
+    let p = ui.painter_at(r);
+    let heading_font = t
+        .heading_font
+        .as_deref()
+        .or(t.body_font.as_deref())
+        .unwrap_or(vw_docx::DEFAULT_FONT);
+    let body_font = t.body_font.as_deref().unwrap_or(vw_docx::DEFAULT_FONT);
+    let ink = t.heading_color.unwrap_or([0; 3]);
+    let title = match t.ornament.flatten() {
+        Some(c) => format!("{c} Tiêu đề {c}"),
+        None => "Tiêu đề".to_owned(),
+    };
+    let font = |name: &str, bold: bool, size: f32| {
+        egui::FontId::new(size, fonts.face(name, bold, false).family)
+    };
+    p.text(
+        r.center_top() + vec2(0.0, 30.0),
+        egui::Align2::CENTER_CENTER,
+        title,
+        font(heading_font, true, 12.0),
+        theme::rgb(t.title_color.unwrap_or(ink)),
+    );
+    p.text(
+        r.left_top() + vec2(18.0, 54.0),
+        egui::Align2::LEFT_CENTER,
+        "Đề mục",
+        font(heading_font, true, 9.5),
+        theme::rgb(ink),
+    );
+    p.text(
+        r.left_top() + vec2(18.0, 70.0),
+        egui::Align2::LEFT_CENTER,
+        "Thân bài",
+        font(body_font, false, 7.5),
+        Color32::from_gray(40),
+    );
+    for (k, w) in [0.72, 0.68, 0.7, 0.45, 0.66, 0.7].iter().enumerate() {
+        let y = r.top() + 82.0 + k as f32 * 9.0;
+        let line = egui::Rect::from_min_size(
+            egui::pos2(r.left() + 18.0, y),
+            vec2((r.width() - 36.0) * w / 0.72, 2.5),
+        );
+        p.rect_filled(line, 1, Color32::from_gray(150));
+    }
 }
 
 fn hidden_warning(ui: &mut Ui, card: &Card, next: usize, acts: &mut Vec<Action>) {
@@ -1482,6 +1774,8 @@ fn card_foot(ui: &mut Ui, card: &Card, over: bool, out: &mut Vec<Act>) {
                 ui.spinner();
                 ui.label(muted(if card.text.is_empty() {
                     "Đang chờ mô hình…"
+                } else if looks::read(&card.text).is_some() {
+                    "Đang chọn phông, màu…"
                 } else {
                     "Đang viết…"
                 }));
@@ -1492,6 +1786,19 @@ fn card_foot(ui: &mut Ui, card: &Card, over: bool, out: &mut Vec<Act>) {
             return;
         }
         Stage::Done(stop) => stop,
+        Stage::Placed if theme_only(card) => {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Đã áp dụng định dạng.")
+                        .size(12.5)
+                        .color(theme::SAVED_FG),
+                );
+                if ui.button("Thử kiểu khác").clicked() {
+                    out.push(Act::Again);
+                }
+            });
+            return;
+        }
         Stage::Placed => {
             ui.horizontal(|ui| {
                 ui.label(
@@ -1517,6 +1824,45 @@ fn card_foot(ui: &mut Ui, card: &Card, over: bool, out: &mut Vec<Act>) {
         ui.label(RichText::new(note).size(12.5).color(theme::UNSAVED_FG));
     }
     let usable = stop != Stop::Refused && !card.text.trim().is_empty();
+    if card.theme.is_some() && !theme_only(card) {
+        ui.horizontal_wrapped(|ui| {
+            let what = "Chèn sau đoạn có con trỏ lúc gửi, rồi áp dụng bộ định dạng";
+            ui.scope(|ui| {
+                if primary_if(ui, "Chèn và định dạng", usable) {
+                    out.push(Act::AcceptStyled);
+                }
+            })
+            .response
+            .on_hover_text(what);
+            if ui
+                .add_enabled(usable, egui::Button::new("Chỉ chèn chữ"))
+                .clicked()
+            {
+                out.push(Act::Accept(Place::Insert));
+            }
+            if ui.button("Bỏ").clicked() {
+                out.push(Act::Discard);
+            }
+            if ui.button("Thử lại").clicked() {
+                out.push(Act::Again);
+            }
+        });
+        return;
+    }
+    if card.theme.is_some() {
+        ui.horizontal_wrapped(|ui| {
+            if primary_if(ui, "Áp dụng định dạng", usable) {
+                out.push(Act::ApplyTheme);
+            }
+            if ui.button("Thử kiểu khác").clicked() {
+                out.push(Act::Again);
+            }
+            if ui.button("Bỏ").clicked() {
+                out.push(Act::Discard);
+            }
+        });
+        return;
+    }
     ui.horizontal_wrapped(|ui| {
         if matches!(card.ask.task, Task::Rewrite(_)) {
             if primary_if(ui, "Chấp nhận", usable) {

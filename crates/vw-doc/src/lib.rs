@@ -722,6 +722,9 @@ pub struct Base {
     pub size_pt: Option<f32>,
     /// The colour of the title and headings, from the document's colour set; None for black.
     pub heading_color: Option<[u8; 3]>,
+    /// The font of the title and headings, from the document's font set; None for the body
+    /// font.
+    pub heading_font: Option<String>,
 }
 
 /// Text set behind the content of every page, such as "BẢN NHÁP" (WRD-F4.4).

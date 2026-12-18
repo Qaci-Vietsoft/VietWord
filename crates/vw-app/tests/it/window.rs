@@ -1650,6 +1650,187 @@ fn an_answer_undone_is_not_offered_to_replace() {
     assert!(!w.has("Thay bản đã chèn"));
 }
 
+/// What a model answers when asked for a Christmas theme.
+const CHRISTMAS: &str = r##"Bộ "Giáng sinh ấm áp" 🎄: đỏ và xanh lá trên nền kem, viền đôi.
+```dinh-dang
+{"name": "Giáng sinh ấm áp", "body_font": "Cambria", "heading_font": "Palatino Linotype",
+ "body_size": 13, "heading_color": "#B71C1C", "title_color": "#1B5E20", "page_color": "#FFF8E7",
+ "border": {"style": "double", "color": "#1B5E20", "width": 1.5}, "ornament": "❄️"}
+```"##;
+const TITLE: &str = "Báo cáo tổng kết năm";
+
+/// A report with a title, a heading and body text.
+fn titled(desk: &Desk) -> PathBuf {
+    let mut doc = Document::with_seed(12);
+    doc.push_paragraph(TITLE, Some("Title"));
+    doc.push_paragraph("Mở đầu", Some("Heading1"));
+    doc.push_paragraph(PLAIN, None);
+    desk.save(&doc)
+}
+
+// WRD-F12.6, Scenario: Định dạng theo chủ đề Giáng sinh
+#[test]
+fn a_theme_from_the_assistant_is_shown_then_applied_as_one_undo_step() {
+    let server = Server::start(reply(CHRISTMAS));
+    let desk = Desk::with_model(Kind::OpenAi, &server);
+    let mut w = desk.open(Some(&titled(&desk)));
+    w.open_assistant();
+    ask_pane(&mut w, "format theme giáng sinh cho tôi");
+    w.click("Đồng ý");
+    w.click("Gửi đi");
+    w.wait("the theme", |w| w.has("Áp dụng định dạng"));
+    assert!(
+        server.sent()[0].contains("dinh-dang"),
+        "the model is told how"
+    );
+    assert!(w.shows("Giáng sinh ấm áp"));
+    assert!(
+        w.shows("Palatino Linotype") && w.shows("Cambria"),
+        "the fonts"
+    );
+    assert!(!w.shows("heading_color") && !w.shows("```"), "no JSON");
+    assert!(!w.has("Chèn vào tài liệu"), "a theme is not text to put in");
+    let before = w.app().session().doc().settings().clone();
+    assert_eq!(before.design.page_color, None, "nothing changes before");
+
+    w.click("Áp dụng định dạng");
+    let after = w.app().session().doc().settings().clone();
+    assert_eq!(after.design.page_color, Some([0xFF, 0xF8, 0xE7]));
+    assert_eq!(
+        after.design.border.map(|b| b.line),
+        Some(BorderLine::Double)
+    );
+    assert_eq!(after.base.heading_color, Some([0xB7, 0x1C, 0x1C]));
+    assert_eq!(
+        after.base.heading_font.as_deref(),
+        Some("Palatino Linotype")
+    );
+    assert_eq!(w.texts()[0], format!("❄ {TITLE} ❄"));
+    assert!(w.has("Thử kiểu khác"));
+
+    w.key(egui::Key::Z);
+    assert_eq!(w.app().session().doc().settings(), &before);
+    assert_eq!(w.texts()[0], TITLE);
+}
+
+/// What the person said last in a request to the model.
+fn last_said(body: &str) -> String {
+    let v: Value = serde_json::from_str(body).unwrap_or_default();
+    let messages = v["messages"].as_array().cloned().unwrap_or_default();
+    let last = messages.last().cloned().unwrap_or_default();
+    last["content"].as_str().unwrap_or_default().to_owned()
+}
+
+// WRD-F12.6, Scenario: Thử kiểu khác vẫn đúng yêu cầu
+#[test]
+fn another_theme_is_asked_for_the_same_request() {
+    let server = Server::start(reply(CHRISTMAS));
+    let desk = Desk::with_model(Kind::OpenAi, &server);
+    let mut w = desk.open(Some(&titled(&desk)));
+    w.open_assistant();
+    let request = "format theme giáng sinh cho tôi";
+    ask_pane(&mut w, request);
+    w.click("Đồng ý");
+    w.click("Gửi đi");
+    w.wait("the theme", |w| w.has("Áp dụng định dạng"));
+    w.click("Thử kiểu khác");
+    w.click("Gửi đi");
+    w.wait("another theme", |w| {
+        server.sent().len() == 2 && w.has("Áp dụng định dạng")
+    });
+    let sent = server.sent();
+    let asked = last_said(&sent[1]);
+    assert!(asked.contains(request), "the request again: {asked}");
+    assert!(
+        sent[1].contains("Giáng sinh ấm áp"),
+        "with the theme before"
+    );
+}
+
+/// A Christmas letter with its theme, as a model writes it.
+const LETTER: &str = r##"# Thư chúc mừng Giáng sinh 🎄
+**Kính gửi** [Quý khách hàng]{color=#B71C1C},
+Chúc Quý khách một mùa Giáng sinh *an lành*! {.center}
+Trân trọng, {.right}
+```dinh-dang
+{"name": "Giáng sinh", "body_font": "Cambria", "heading_color": "#B71C1C", "page_color": "#FFF8E7",
+ "border": {"style": "double", "color": "#1B5E20", "width": 1.5}, "ornament": "❄"}
+```"##;
+
+/// The paragraphs' texts that are not empty.
+fn written(w: &Window<'_>) -> Vec<String> {
+    w.texts().into_iter().filter(|t| !t.is_empty()).collect()
+}
+
+// WRD-F12.6, Scenario: Làm thư chúc Giáng sinh
+#[test]
+fn a_letter_goes_in_laid_out_and_in_its_theme_as_one_undo_step() {
+    let server = Server::start(reply(LETTER));
+    let desk = Desk::with_model(Kind::OpenAi, &server);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    ask_pane(&mut w, "làm thư chúc giáng sinh cho khách hàng");
+    w.click("Đồng ý");
+    w.click("Gửi đi");
+    w.wait("the letter", |w| w.has("Chèn và định dạng"));
+    assert!(w.has("Chỉ chèn chữ"));
+    assert!(w.shows("Kính gửi") && w.shows("Thư chúc mừng Giáng sinh"));
+    assert!(
+        !w.shows("**") && !w.shows("{.center}") && !w.shows("```"),
+        "no marks"
+    );
+    let before = w.app().session().doc().settings().clone();
+
+    w.click("Chèn và định dạng");
+    let doc = w.app().session().doc();
+    let title = doc.paragraphs().find(|p| p.style() == Some("Title"));
+    let title = title.expect("the title line is a Title");
+    assert_eq!(title.text(), "❄ Thư chúc mừng Giáng sinh 🎄 ❄");
+    assert_eq!(doc.settings().design.page_color, Some([0xFF, 0xF8, 0xE7]));
+    assert!(doc.settings().design.border.is_some());
+    let wished = doc.paragraphs().find(|p| p.text().starts_with("Chúc"));
+    assert_eq!(wished.map(|p| p.props().align), Some(vw_doc::Align::Center));
+
+    w.key(egui::Key::Z);
+    assert_eq!(w.app().session().doc().settings(), &before);
+    assert!(written(&w).is_empty(), "{:?}", w.texts());
+}
+
+// WRD-F12.6, Scenario: Chỉ chèn chữ
+#[test]
+fn only_the_letter_goes_in_when_asked() {
+    let server = Server::start(reply(LETTER));
+    let desk = Desk::with_model(Kind::OpenAi, &server);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    ask_pane(&mut w, "làm thư chúc giáng sinh cho khách hàng");
+    w.click("Đồng ý");
+    w.click("Gửi đi");
+    w.wait("the letter", |w| w.has("Chỉ chèn chữ"));
+    let before = w.app().session().doc().settings().clone();
+    w.click("Chỉ chèn chữ");
+    let doc = w.app().session().doc();
+    assert_eq!(doc.settings(), &before, "the theme stays out");
+    let title = doc.paragraphs().find(|p| p.style() == Some("Title"));
+    assert_eq!(title.map(|p| p.text()), Some("Thư chúc mừng Giáng sinh 🎄"));
+    assert_eq!(written(&w).len(), 4);
+}
+
+// WRD-F12.6, Scenario: Câu trả lời không phải bộ định dạng
+#[test]
+fn a_theme_that_cannot_be_read_is_not_offered() {
+    let server = Server::start(reply("```dinh-dang\n{\"name\": \"Giáng sinh\", \n```"));
+    let desk = Desk::with_model(Kind::OpenAi, &server);
+    let mut w = desk.open(Some(&titled(&desk)));
+    w.open_assistant();
+    ask_pane(&mut w, "trang trí tài liệu theo chủ đề giáng sinh");
+    w.click("Đồng ý");
+    w.click("Gửi đi");
+    w.wait("the answer", |w| w.has("Thử lại"));
+    assert!(w.shows("Câu trả lời không đọc được thành bộ định dạng. Hãy thử lại."));
+    assert!(!w.has("Áp dụng định dạng") && !w.has("Chèn vào tài liệu"));
+}
+
 // WRD-F4.4, Scenario: Viền trang tùy chỉnh; Scenario: Màu trang tự chọn
 #[test]
 fn a_page_border_and_page_colour_of_ones_own_are_chosen_in_dialogs() {

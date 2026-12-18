@@ -401,6 +401,7 @@ fn a_link_and_a_deletion_written_by_word_are_read() {
 // WRD-F4.4, Scenario: Watermark "BẢN NHÁP" ("mọi trang có chữ BẢN NHÁP mờ, đủ dấu, nằm sau nội
 // dung"): the watermark is in every header Word shows, the first page's too when it differs,
 // behind the text; with the page colour, the border and the theme it comes back the same.
+// WRD-F12.6, Scenario: Định dạng theo chủ đề Giáng sinh: so does the headings' own font.
 #[test]
 fn a_watermark_page_colour_border_and_theme_come_back_the_same() {
     let mut doc = Document::with_seed(5);
@@ -428,6 +429,7 @@ fn a_watermark_page_colour_border_and_theme_come_back_the_same() {
         font: Some("Arial".into()),
         size_pt: Some(12.0),
         heading_color: Some([0x2F, 0x54, 0x96]),
+        heading_font: Some("Palatino Linotype".into()),
     };
     doc.set_settings(s.clone());
 
@@ -442,6 +444,11 @@ fn a_watermark_page_colour_border_and_theme_come_back_the_same() {
     }
     assert!(document.contains(r#"<w:background w:color="FFF2CC"/>"#));
     assert!(document.contains("<w:pgBorders"));
+    let styles = part(&bytes, "word/styles.xml").expect("styles");
+    assert!(
+        styles.contains(r#"w:ascii="Palatino Linotype""#),
+        "the headings' font is in their styles: {styles}"
+    );
     let settings = part(&bytes, "word/settings.xml").expect("settings");
     assert!(
         settings.contains("<w:displayBackgroundShape/>"),

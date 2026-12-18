@@ -89,7 +89,7 @@ const BUNDLED: [(&str, &[u8]); 4] = [
 
 /// Document fonts looked for on the system: name and files for regular, bold, italic, bold
 /// italic. Missing files are skipped; a missing family falls back to the bundled font.
-const SYSTEM: [(&str, [&str; 4]); 7] = [
+const SYSTEM: [(&str, [&str; 4]); 11] = [
     (
         "Times New Roman",
         ["times.ttf", "timesbd.ttf", "timesi.ttf", "timesbi.ttf"],
@@ -135,6 +135,41 @@ const SYSTEM: [(&str, [&str; 4]); 7] = [
             "segoeuiz.ttf",
         ],
     ),
+    (
+        "Palatino Linotype",
+        ["pala.ttf", "palab.ttf", "palai.ttf", "palabi.ttf"],
+    ),
+    (
+        "Constantia",
+        [
+            "constan.ttf",
+            "constanb.ttf",
+            "constani.ttf",
+            "constanz.ttf",
+        ],
+    ),
+    (
+        "Candara",
+        [
+            "Candara.ttf",
+            "Candarab.ttf",
+            "Candarai.ttf",
+            "Candaraz.ttf",
+        ],
+    ),
+    (
+        "Corbel",
+        ["corbel.ttf", "corbelb.ttf", "corbeli.ttf", "corbelz.ttf"],
+    ),
+];
+
+/// The system's emoji and symbol fonts, tried after every other font so that emoji are drawn
+/// and not shown as empty boxes (WRD-F12.6): Windows, macOS, Linux.
+const EMOJI: [&str; 4] = [
+    "seguiemj.ttf",
+    "seguisym.ttf",
+    "Apple Color Emoji.ttc",
+    "NotoColorEmoji.ttf",
 ];
 
 fn font_dirs() -> Vec<PathBuf> {
@@ -146,6 +181,8 @@ fn font_dirs() -> Vec<PathBuf> {
     dirs.push(PathBuf::from("/usr/share/fonts/truetype/msttcorefonts"));
     dirs.push(PathBuf::from("/Library/Fonts"));
     dirs.push(PathBuf::from("/System/Library/Fonts/Supplemental"));
+    dirs.push(PathBuf::from("/System/Library/Fonts"));
+    dirs.push(PathBuf::from("/usr/share/fonts/truetype/noto"));
     dirs
 }
 
@@ -162,6 +199,19 @@ fn read_font(file: &str) -> Option<Vec<u8>> {
 /// for the text engine, and the names the page can use.
 pub fn definitions() -> (FontDefinitions, Fonts) {
     let mut defs = FontDefinitions::default();
+    let mut emoji = Vec::new();
+    for file in EMOJI {
+        if let Some(bytes) = read_font(file) {
+            defs.font_data
+                .insert(file.to_owned(), Arc::new(FontData::from_owned(bytes)));
+            emoji.push(file.to_owned());
+        }
+    }
+    for family in [FontFamily::Proportional, FontFamily::Monospace] {
+        if let Some(list) = defs.families.get_mut(&family) {
+            list.extend(emoji.iter().cloned());
+        }
+    }
     let fallback = defs
         .families
         .get(&FontFamily::Proportional)

@@ -105,13 +105,15 @@ fn core() -> Vec<CommandInfo> {
         },
         CommandInfo {
             id: "para.insert",
-            description_vi: "Chèn một đoạn mới sau đoạn đích, có chữ `text`, kiểu `style` (ví dụ Heading1) và danh sách `list` (bullet, number).",
-            description_en: "Insert a new paragraph after the target, with `text`, a `style` (for example Heading1) and a `list` (bullet, number).",
+            description_vi: "Chèn một đoạn mới sau đoạn đích, có chữ `text`, kiểu `style` (ví dụ Heading1), danh sách `list` (bullet, number), căn lề `align` (left, center, right, justify) và `runs`: các khúc [{text, format}] ghép lại đúng bằng `text`, mỗi khúc một định dạng chữ.",
+            description_en: "Insert a new paragraph after the target, with `text`, a `style` (for example Heading1), a `list` (bullet, number), an `align` (left, center, right, justify) and `runs`: stretches [{text, format}] that together make `text`, each with its own character format.",
             params: vec![
                 param("target", ParamKind::Target, true),
                 param("text", ParamKind::String, true),
                 param("style", ParamKind::OptionalString, false),
                 param("list", ParamKind::OptionalString, false),
+                param("align", ParamKind::String, false),
+                param("runs", ParamKind::Array, false),
             ],
             batchable: true,
         },
@@ -325,12 +327,18 @@ pub(crate) fn execute(
         "para.insert" => {
             let text = p.get("text").and_then(Value::as_str).unwrap_or_default();
             let style = p.get("style").and_then(Value::as_str);
+            let runs = runs_of(p, text)?;
             let new = doc.insert_paragraph_after(id, "", style)?;
-            let format = TextFormat {
-                ai: writer(origin),
-                ..TextFormat::default()
-            };
-            doc.insert_text_with(new, 0, text, format)?;
+            let mut at = 0;
+            for (piece, patch) in runs {
+                let mut format = TextFormat::default();
+                if let Some(patch) = patch {
+                    patch.apply(&mut format);
+                }
+                format.ai = writer(origin);
+                doc.insert_text_with(new, at, piece, format)?;
+                at += piece.len();
+            }
             let mut props = ParaProps::default();
             apply_props(&mut props, p)?;
             doc.set_props(new, props)?;
@@ -531,6 +539,32 @@ fn text_change(doc: &Document, reference: String, old: String) -> Result<Vec<Cha
         old: json!(old),
         new: json!(doc.paragraph(id)?.text()),
     }])
+}
+
+/// The stretches of a new paragraph's text with their formats: `runs` when given, which must
+/// make up `text`, or else the whole text unformatted.
+fn runs_of<'a>(
+    p: &'a Map<String, Value>,
+    text: &'a str,
+) -> Result<Vec<(&'a str, Option<FormatPatch>)>, CmdError> {
+    let Some(runs) = p.get("runs").and_then(Value::as_array) else {
+        return Ok(vec![(text, None)]);
+    };
+    let mut out = Vec::new();
+    for run in runs {
+        let piece = run.get("text").and_then(Value::as_str).ok_or_else(|| {
+            CmdError::InvalidParams("Mỗi khúc trong 'runs' cần có 'text'.".into())
+        })?;
+        let patch = run.get("format").map(FormatPatch::parse).transpose()?;
+        out.push((piece, patch));
+    }
+    let joined: String = out.iter().map(|(t, _)| *t).collect();
+    if joined != text {
+        return Err(CmdError::InvalidParams(
+            "Các khúc trong 'runs' ghép lại phải đúng bằng 'text'.".into(),
+        ));
+    }
+    Ok(out)
 }
 
 fn apply_props(props: &mut ParaProps, p: &Map<String, Value>) -> Result<(), CmdError> {
