@@ -1254,6 +1254,13 @@ fn styles(doc: &Document) -> String {
                 let _ = write!(x, r#"<w:outlineLvl w:val="{level}"/>"#);
             }
             x.push_str("</w:pPr><w:rPr>");
+            if let Some(f) = &doc.settings().base.heading_font {
+                let f = escape(f);
+                let _ = write!(
+                    x,
+                    r#"<w:rFonts w:ascii="{f}" w:hAnsi="{f}" w:eastAsia="{f}" w:cs="{f}"/>"#
+                );
+            }
             if s.bold {
                 x.push_str("<w:b/>");
             }

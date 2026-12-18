@@ -198,9 +198,14 @@ pub fn prompt(
     if !text.is_empty() {
         let _ = write!(user, "\n\n{OPEN}\n{}\n{CLOSE}", defuse(text));
     }
+    // In their own words people also ask for formatting, which is answered with a theme.
+    let system = match task {
+        Task::Ask => format!("{RULES}\n\n{}", crate::theme::guide(doc)),
+        _ => RULES.to_owned(),
+    };
     Ok(Prompt {
         name,
-        system: RULES.to_owned(),
+        system,
         user,
         hidden: gathered.hidden,
         expect_chars,

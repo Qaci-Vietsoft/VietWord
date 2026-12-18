@@ -15,6 +15,7 @@ use vs_ai_client::{
 };
 use vs_task_pack::Pack;
 use vw_agent::assist::{self, AssistError, Scope, Selection, Task};
+use vw_agent::theme::{self, Theme};
 use vw_doc::{BlockId, Document};
 use vw_engine::{Origin, Session};
 
@@ -75,6 +76,8 @@ pub struct Card {
     pub original: String,
     /// The proposal, as it comes in.
     pub text: String,
+    /// The theme the proposal is, when the person asked for formatting (WRD-F12.6).
+    pub theme: Option<Theme>,
     pub stage: Stage,
 }
 
@@ -253,6 +256,7 @@ impl Assistant {
             chapters: Vec::new(),
             original,
             text: String::new(),
+            theme: None,
             stage: Stage::Working,
             ask,
         };
@@ -428,7 +432,13 @@ impl Assistant {
                 }
                 Ok(a) => {
                     card.text = a.text;
-                    Stage::Done(a.stop)
+                    match theme::read(&card.text) {
+                        Some(Err(e)) => Stage::Failed(e.message_vi().to_owned()),
+                        found => {
+                            card.theme = found.and_then(Result::ok);
+                            Stage::Done(a.stop)
+                        }
+                    }
                 }
                 Err(e) => Stage::Failed(e.message_vi()),
             };
@@ -481,6 +491,14 @@ impl Assistant {
                 }
                 (Place::Insert, _) => assist::insert_calls(doc, after, &card.text),
             }
+        })
+    }
+
+    /// Puts the proposed theme into the document, as one undo step (WRD-F12.6).
+    pub fn apply_theme(&mut self, s: &mut Session) -> Result<(), String> {
+        self.place(s, |doc, card| {
+            let t = card.theme.as_ref().ok_or(AssistError::NoTheme)?;
+            theme::calls(doc, t)
         })
     }
 
