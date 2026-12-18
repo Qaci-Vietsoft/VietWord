@@ -27,6 +27,49 @@ Hệ thống SHALL trộn thư từ nguồn CSV, .xlsx, .xls, .ods hoặc danh s
 - **THEN** hệ thống liệt kê trường ChucVu là trường không khớp
 - **AND** cho người dùng ánh xạ trường đó sang một cột khác hoặc để trống trước khi trộn
 
+### Requirement: Tab Gửi thư đi theo từng bước như trình soạn thảo quen thuộc (WRD-F8.1)
+Tab "Gửi thư" SHALL xếp công cụ theo thứ tự làm việc: 1. Người nhận, 2. Soạn thư, 3. Xem trước, 4. Hoàn tất. Hệ thống SHALL cho chọn danh sách có sẵn hoặc nhập danh sách mới, sửa danh sách người nhận (bỏ chọn từng người, sắp xếp theo cột, tìm), chèn dòng chào, duyệt và tìm bản xem trước, kiểm tra lỗi trước khi trộn, và lưu mỗi người một tệp. Chỉ những người được chọn mới được trộn, theo thứ tự đang xếp. Cách đọc số tiền bằng chữ SHALL chỉ hiện khi mẫu có trường số tiền bằng chữ.
+
+#### Scenario: Tab nói rõ từng bước
+- **GIVEN** mẫu giấy mời chưa có trường số tiền bằng chữ
+- **WHEN** người dùng mở tab "Gửi thư"
+- **THEN** các nhóm hiện theo thứ tự "1. Người nhận", "2. Soạn thư", "3. Xem trước", "4. Hoàn tất"
+- **AND** không có lựa chọn cách đọc số tiền
+- **AND** khi người dùng chèn trường "SoTien bằng chữ", lựa chọn "Miền Bắc" (nghìn, linh) và "Miền Nam" (ngàn, lẻ) hiện trong nhóm "2. Soạn thư"
+
+#### Scenario: Chỉ trộn những người được chọn, theo thứ tự đã xếp
+- **GIVEN** danh sách "Trần Thị Hằng", "Lê Văn Đức", "Âu Thị Bích"
+- **WHEN** người dùng mở "Sửa danh sách người nhận", bỏ chọn "Lê Văn Đức", bấm tiêu đề cột HoTen để xếp theo vần
+- **THEN** ô trạng thái ghi "2/3 người nhận được chọn"
+- **AND** trộn ra hai bản theo thứ tự "Âu Thị Bích", "Trần Thị Hằng"
+
+#### Scenario: Nhập danh sách mới
+- **GIVEN** người dùng chưa có tệp danh sách
+- **WHEN** người dùng chọn "Nhập danh sách mới…", gõ "Nguyễn Thị Hoà" vào cột HoTen và bấm "Xong"
+- **THEN** danh sách có một người nhận "Nguyễn Thị Hoà" và chèn trường HoTen được
+
+#### Scenario: Dòng chào
+- **GIVEN** danh sách có cột HoTen
+- **WHEN** người dùng chọn "Dòng chào…" với lời chào "Kính gửi", danh xưng "Ông/Bà", tên lấy từ HoTen, dấu ","
+- **THEN** mẫu có dòng "Kính gửi Ông/Bà «HoTen»," tại con trỏ
+- **AND** khi trộn, dòng đó thành "Kính gửi Ông/Bà Trần Thị Hằng,"
+
+#### Scenario: Duyệt và tìm bản xem trước
+- **GIVEN** đang xem kết quả với danh sách ba người
+- **WHEN** người dùng bấm "Bản cuối", rồi tìm "duc" trong "Tìm người nhận"
+- **THEN** bản xem trước là người cuối, rồi là "Lê Văn Đức" (tìm không phân biệt dấu, hoa thường)
+
+#### Scenario: Kiểm tra lỗi trước khi trộn
+- **GIVEN** mẫu có trường ChucVu mà danh sách không có, và một dòng có SoTien trống
+- **WHEN** người dùng bấm "Kiểm tra lỗi"
+- **THEN** hệ thống báo trường ChucVu không có cột và số dòng có số tiền trống
+- **AND** mẫu không đổi, chưa có tài liệu nào được tạo
+
+#### Scenario: Lưu mỗi người một tệp
+- **GIVEN** mẫu "giấy mời.docx" và danh sách ba người, đã bỏ chọn "Lê Văn Đức"
+- **WHEN** người dùng chọn "Lưu mỗi người một tệp", đặt tên theo cột HoTen và bấm "Lưu"
+- **THEN** thư mục đã chọn có hai tệp .docx tên "Trần Thị Hằng.docx" và "Âu Thị Bích.docx", mỗi tệp là bản của đúng người đó
+- **AND** tên trùng nhau được thêm số "(2)", ký tự không hợp lệ trong tên tệp được bỏ
 ### Requirement: Mở và lưu các định dạng khác (WRD-F10.5)
 Hệ thống SHALL mở tệp .doc, .odt, .rtf, .html, .md, .txt, SHALL lưu được sang .odt, .rtf, .html, .md, .txt, và SHALL đăng ký với Windows và macOS là ứng dụng mở được các loại tệp này cùng .docx; trước khi lưu sang định dạng không chứa được một số nội dung, hệ thống SHALL nêu rõ nội dung sẽ mất; tệp văn bản thuần SHALL được đọc đúng tiếng Việt với UTF-8 (có hoặc không BOM) và UTF-16.
 

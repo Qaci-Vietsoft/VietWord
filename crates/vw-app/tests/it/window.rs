@@ -171,7 +171,7 @@ impl Window<'_> {
         }
     }
 
-    fn type_in(&mut self, label: &str, text: &str) {
+    pub(crate) fn type_in(&mut self, label: &str, text: &str) {
         self.wait(label, |w| w.has(label));
         self.0.get_by_label(label).click();
         self.0.run_ok();

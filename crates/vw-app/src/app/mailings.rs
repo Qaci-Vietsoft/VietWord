@@ -124,6 +124,7 @@ impl VietWordApp {
                 let by_name = Options {
                     map: BTreeMap::new(),
                     region: self.mail.options.region,
+                    skip: self.mail.options.skip.clone(),
                 };
                 let missing = vw_mailmerge::unmatched(self.session.doc(), list, &by_name);
                 if missing.is_empty() {

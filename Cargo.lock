@@ -4001,6 +4001,7 @@ dependencies = [
  "image",
  "rfd",
  "serde_json",
+ "unicode-normalization",
  "vs-ai-client",
  "vs-task-pack",
  "vs-text-vi",

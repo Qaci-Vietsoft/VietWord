@@ -9,7 +9,8 @@ use unicode_normalization::UnicodeNormalization as _;
 use vs_text_vi::Region;
 use vw_doc::{Block, Document, TextFormat};
 use vw_mailmerge::{
-    Encoding, List, Options, fields, merge, preview, read_csv, read_list, read_xlsx, unmatched,
+    Encoding, List, Options, check, chosen, fields, file_names, find, merge, merge_each, preview,
+    read_csv, read_list, read_xlsx, sort, unmatched, write_csv,
 };
 
 /// "Trần Thị Hằng" with the marks typed after the letters (NFD), as macOS may store it.
@@ -410,4 +411,182 @@ fn a_table_in_the_template_is_filled_for_each_row() {
         merged.doc.block_ids().count(),
         "every block has an id of its own"
     );
+}
+
+/// "Kính mời «HoTen»." in one paragraph.
+fn named() -> Document {
+    let mut doc = Document::with_seed(17);
+    let p = doc.push_paragraph("Kính mời ", None);
+    doc.append_run(p, "«HoTen»", field("HoTen"))
+        .expect("a paragraph");
+    doc.append_run(p, ".", TextFormat::default())
+        .expect("a paragraph");
+    doc
+}
+
+fn three_people() -> List {
+    let hang = nfd("Trần Thị Hằng");
+    list(
+        &["HoTen", "DonVi"],
+        &[
+            &[hang.as_str(), "Phòng Đào tạo"],
+            &["Lê Văn Đức", "Khoa Công nghệ"],
+            &["Âu Thị Bích", "Thư viện"],
+        ],
+    )
+}
+
+// WRD-F8.1 "Chỉ trộn những người được chọn, theo thứ tự đã xếp": a row left out is not
+// merged, and sorting by a column in Vietnamese order keeps who is left out.
+#[test]
+fn only_the_chosen_rows_are_merged_in_the_order_sorted() {
+    let mut list = three_people();
+    let mut options = Options::default();
+    options.skip.insert(1);
+    let before = merge(&named(), &list, &options);
+    assert_eq!(before.records, 2);
+    assert!(!body_text(&before.doc).contains("Lê Văn Đức"));
+
+    sort(&mut list, &mut options, 0, true);
+    assert_eq!(
+        chosen(&list, &options).len(),
+        2,
+        "the one left out stays out"
+    );
+    let merged = merge(&named(), &list, &options);
+    assert_eq!(
+        body_text(&merged.doc),
+        "Kính mời Âu Thị Bích.\nKính mời Trần Thị Hằng."
+    );
+
+    sort(&mut list, &mut options, 0, false);
+    let back = merge(&named(), &list, &options);
+    assert_eq!(
+        body_text(&back.doc),
+        "Kính mời Trần Thị Hằng.\nKính mời Âu Thị Bích."
+    );
+}
+
+// WRD-F8.1 "Chỉ trộn những người được chọn, theo thứ tự đã xếp": amounts sort by value.
+#[test]
+fn amounts_sort_by_value_not_as_text() {
+    let mut list = list(&["SoTien"], &[&["900000"], &["12.500.000"], &["105.000"]]);
+    let mut options = Options::default();
+    sort(&mut list, &mut options, 0, true);
+    let order: Vec<&str> = list.rows.iter().map(|r| r[0].as_str()).collect();
+    assert_eq!(order, ["105.000", "900000", "12.500.000"]);
+}
+
+// WRD-F8.1 "Duyệt và tìm bản xem trước": a recipient is found whatever the marks and case,
+// from after the one shown, and those left out are not found.
+#[test]
+fn a_recipient_is_found_ignoring_marks_and_case() {
+    let list = three_people();
+    let mut options = Options::default();
+    assert_eq!(find(&list, &options, "duc", None), Some(1));
+    assert_eq!(find(&list, &options, "HẰNG", None), Some(0), "an NFD name");
+    assert_eq!(
+        find(&list, &options, "thị", Some(0)),
+        Some(2),
+        "the next one"
+    );
+    assert_eq!(
+        find(&list, &options, "thị", Some(2)),
+        Some(0),
+        "round again"
+    );
+    assert_eq!(
+        find(&list, &options, "thư viện", None),
+        Some(2),
+        "any column"
+    );
+    options.skip.insert(1);
+    assert_eq!(find(&list, &options, "đức", None), None);
+}
+
+// WRD-F8.1 "Kiểm tra lỗi trước khi trộn": the check names the field with no column and the
+// rows whose amount is blank, and makes nothing.
+#[test]
+fn the_check_names_what_would_go_wrong() {
+    let mut doc = notice();
+    let p = doc.paragraphs().next().expect("a paragraph").id();
+    doc.append_run(p, "«ChucVu»", field("ChucVu"))
+        .expect("a paragraph");
+    let list = list(&["SoTien"], &[&["12500000"], &[""]]);
+    let found = check(&doc, &list, &Options::default());
+    assert_eq!(found.unmatched, ["ChucVu"]);
+    assert_eq!(found.blanks.iter().map(|b| b.row).collect::<Vec<_>>(), [2]);
+    let mut options = Options::default();
+    options.skip.insert(1);
+    assert!(
+        check(&doc, &list, &options).blanks.is_empty(),
+        "a row left out is not checked"
+    );
+}
+
+// WRD-F8.1 "Lưu mỗi người một tệp": one document per chosen recipient, each only theirs.
+#[test]
+fn each_chosen_recipient_gets_a_document_of_their_own() {
+    let list = three_people();
+    let mut options = Options::default();
+    options.skip.insert(1);
+    let each = merge_each(&named(), &list, &options);
+    let rows: Vec<usize> = each.copies.iter().map(|c| c.row).collect();
+    assert_eq!(rows, chosen(&list, &options));
+    let texts: Vec<String> = each.copies.iter().map(|c| body_text(&c.doc)).collect();
+    assert_eq!(texts, ["Kính mời Trần Thị Hằng.", "Kính mời Âu Thị Bích."]);
+}
+
+// WRD-F8.1 "Lưu mỗi người một tệp": file names come from a column, without characters a file
+// name cannot hold, and the same name twice gets a number.
+#[test]
+fn file_names_come_from_a_column_and_are_safe_and_distinct() {
+    let list = list(
+        &["HoTen"],
+        &[
+            &["Trần Thị Hằng"],
+            &["Lê/Văn: Đức?"],
+            &["Trần Thị Hằng"],
+            &["  "],
+            &["CON"],
+            &["Ngô Bảo Châu."],
+        ],
+    );
+    let names = file_names(&list, &[0, 1, 2, 3, 4, 5], 0);
+    assert_eq!(names[0], "Trần Thị Hằng");
+    assert_eq!(names[2], "Trần Thị Hằng (2)");
+    assert!(
+        !names[1].contains(['/', ':', '?']) && names[1].contains("Đức"),
+        "{}",
+        names[1]
+    );
+    assert!(
+        !names[3].trim().is_empty(),
+        "a blank name still names a file"
+    );
+    assert_ne!(
+        names[4].to_uppercase(),
+        "CON",
+        "a name Windows keeps for itself"
+    );
+    assert!(!names[5].ends_with('.'), "{}", names[5]);
+    let distinct: std::collections::HashSet<_> = names.iter().map(|n| n.to_lowercase()).collect();
+    assert_eq!(distinct.len(), names.len());
+}
+
+// WRD-F8.1 "Nhập danh sách mới": a list typed in is saved as CSV and reads back the same,
+// commas, quotes and marks included.
+#[test]
+fn a_typed_list_is_saved_as_csv_and_reads_back_the_same() {
+    let typed = list(
+        &["HoTen", "DiaChi"],
+        &[
+            &["Nguyễn Thị Hoà", "12 Lê Lợi, Huế"],
+            &[nfd("Đỗ \"Út\" Lan").as_str(), ""],
+        ],
+    );
+    let back = read_csv(&write_csv(&typed), None).expect("a list");
+    assert_eq!(back.columns, typed.columns);
+    assert_eq!(back.rows, typed.rows);
+    assert_eq!(back.encoding, Some(Encoding::Utf8));
 }

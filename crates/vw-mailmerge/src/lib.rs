@@ -13,7 +13,7 @@
 //!
 //! Nothing here opens a data source named inside a document: the app asks first (WRD-SEC-08).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use unicode_normalization::UnicodeNormalization as _;
@@ -182,6 +182,8 @@ pub struct Options {
     pub map: BTreeMap<String, Option<String>>,
     /// How amounts are read in words.
     pub region: Region,
+    /// Rows left out of the merge, by their place in the list (0 for the first).
+    pub skip: BTreeSet<usize>,
 }
 
 /// A row whose field was left blank: its number in the list (1 for the first row under the
@@ -255,4 +257,69 @@ fn fill(
 pub fn preview(doc: &Document, list: &List, row: usize, options: &Options) -> Option<Document> {
     let rows = list.rows.get(row..=row)?;
     Some(fill(doc, list, options, rows, row, &mut Vec::new()))
+}
+
+/// The rows merged, in list order: those not left out.
+pub fn chosen(list: &List, _options: &Options) -> Vec<usize> {
+    (0..list.rows.len()).collect()
+}
+
+/// Sorts the rows by a column, keeping who is left out.
+pub fn sort(_list: &mut List, _options: &mut Options, _column: usize, _ascending: bool) {}
+
+/// The next chosen row after `after` with a value containing `text`.
+pub fn find(_list: &List, _options: &Options, _text: &str, _after: Option<usize>) -> Option<usize> {
+    None
+}
+
+/// What a merge would go wrong on.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Check {
+    pub unmatched: Vec<String>,
+    pub blanks: Vec<Blank>,
+}
+
+/// What would go wrong merging, without merging.
+pub fn check(_doc: &Document, _list: &List, _options: &Options) -> Check {
+    Check::default()
+}
+
+/// One recipient's copy.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Copy {
+    pub row: usize,
+    pub doc: Document,
+}
+
+/// A copy per chosen row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Each {
+    pub copies: Vec<Copy>,
+    pub blanks: Vec<Blank>,
+}
+
+/// A document of its own for each chosen row.
+pub fn merge_each(_doc: &Document, _list: &List, _options: &Options) -> Each {
+    Each {
+        copies: Vec::new(),
+        blanks: Vec::new(),
+    }
+}
+
+/// File names, without extension, for `rows` from `column`.
+pub fn file_names(list: &List, rows: &[usize], column: usize) -> Vec<String> {
+    rows.iter()
+        .map(|r| {
+            list.rows
+                .get(*r)
+                .and_then(|v| v.get(column))
+                .cloned()
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+/// A list as CSV in UTF-8 with a byte order mark, as spreadsheet programs open it.
+pub fn write_csv(_list: &List) -> Vec<u8> {
+    Vec::new()
 }
