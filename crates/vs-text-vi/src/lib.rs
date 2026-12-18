@@ -9,15 +9,19 @@
 //!   PLT-NFR-VI-04).
 //! - [`letters`]: the 134 Vietnamese letters with diacritics, for font coverage checks
 //!   (PLT-NFR-VI-05).
+//! - [`numwords`]: numbers and amounts of money in Vietnamese words, the North's or the
+//!   South's way (WRD-F8.2).
 //!
 //! Every function works on clusters: a base character and the combining marks after it.
 
 pub mod collate;
 pub mod fold;
 pub mod letters;
+pub mod numwords;
 
 pub use collate::{SortKey, collate, sort_key};
 pub use fold::{Folded, Marks, find, fold};
+pub use numwords::{Region, money_words, number_words, parse_amount};
 
 /// Splits `s` into clusters: a character and the combining marks that follow it. Yields the
 /// byte range of each cluster. A combining mark at the very start forms a cluster of its own.

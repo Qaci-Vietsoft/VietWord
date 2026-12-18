@@ -1455,6 +1455,29 @@ impl Editor {
         Ok(())
     }
 
+    /// A mail merge field at the caret, in place of the selection; the caret goes after it.
+    /// One undo step.
+    pub fn insert_merge_field(&mut self, s: &mut Session, name: &str) -> Result<(), CmdError> {
+        self.fix(s.doc());
+        let group = self.new_group();
+        self.delete_selection_in(s, &group)?;
+        let head = self.sel.head;
+        let target = reference(s.doc(), head.para)?;
+        Self::run(
+            s,
+            "merge.insert_field",
+            json!({"target": target, "at": head.offset, "name": name}),
+            &group,
+        )?;
+        let len = format!("«{}»", name.trim()).len();
+        self.sel = Selection::caret(Pos {
+            offset: head.offset + len,
+            ..head
+        });
+        self.burst = None;
+        Ok(())
+    }
+
     /// A caption such as "Hình 1. …" after the caret's paragraph; the caret goes to its end.
     pub fn insert_caption(
         &mut self,

@@ -26,21 +26,27 @@ const PLAIN: &str = "Mình thấy cái app này chạy cũng ok, dữ liệu th�
 const ACADEMIC: &str = "Ứng dụng vận hành ổn định, tuy nhiên dữ liệu thu thập còn hạn chế.";
 
 /// One person's computer: the settings folder, the key store, the organization's policy.
-struct Desk {
-    dir: PathBuf,
+pub(crate) struct Desk {
+    pub(crate) dir: PathBuf,
     keys: Shared,
     policy: Policy,
     /// The gateway for connecting in one step, at this address.
     gateway: Option<String>,
+    /// Claude Code at this place, instead of looking for it.
+    claude_code: Option<PathBuf>,
+    /// OpenAI's sign-in and API for the ChatGPT plan, at this address.
+    chatgpt: Option<String>,
 }
 
 impl Desk {
-    fn new() -> Desk {
+    pub(crate) fn new() -> Desk {
         Desk {
             dir: temp_dir(),
             keys: Shared::default(),
             policy: Policy::default(),
             gateway: None,
+            claude_code: None,
+            chatgpt: None,
         }
     }
 
@@ -61,7 +67,7 @@ impl Desk {
         desk
     }
 
-    fn file(&self, texts: &[&str]) -> PathBuf {
+    pub(crate) fn file(&self, texts: &[&str]) -> PathBuf {
         let mut doc = Document::with_seed(11);
         for t in texts {
             doc.push_paragraph(t, None);
@@ -69,13 +75,13 @@ impl Desk {
         self.save(&doc)
     }
 
-    fn save(&self, doc: &Document) -> PathBuf {
+    pub(crate) fn save(&self, doc: &Document) -> PathBuf {
         let path = self.dir.join("Báo cáo.docx");
         std::fs::write(&path, vw_docx::write(doc).expect("a docx")).expect("written");
         path
     }
 
-    fn open<'a>(&self, file: Option<&Path>) -> Window<'a> {
+    pub(crate) fn open<'a>(&self, file: Option<&Path>) -> Window<'a> {
         let keys = self.keys.clone();
         let setup = Setup {
             dir: self.dir.clone(),
@@ -84,6 +90,13 @@ impl Desk {
             gateway: self.gateway.as_ref().map(|url| {
                 let provider = Provider::at(Kind::OpenRouter, url).expect("an address");
                 (provider, format!("{url}/auth"))
+            }),
+            claude_code: (self.claude_code.as_deref())
+                .map(|path| Provider::program(Kind::ClaudeCode, path)),
+            chatgpt: self.chatgpt.as_ref().map(|url| {
+                let api = format!("{url}/v1");
+                let provider = Provider::at(Kind::ChatGpt, &api).expect("an address");
+                (provider, url.clone())
             }),
         };
         let file = file.map(Path::to_owned);
@@ -96,19 +109,19 @@ impl Desk {
     }
 }
 
-struct Window<'a>(Harness<'a, VietWordApp>);
+pub(crate) struct Window<'a>(pub(crate) Harness<'a, VietWordApp>);
 
 impl Window<'_> {
-    fn app(&self) -> &VietWordApp {
+    pub(crate) fn app(&self) -> &VietWordApp {
         self.0.state()
     }
 
-    fn texts(&self) -> Vec<String> {
+    pub(crate) fn texts(&self) -> Vec<String> {
         let doc = self.app().session().doc();
         doc.paragraphs().map(|p| p.text().to_owned()).collect()
     }
 
-    fn click(&mut self, label: &str) {
+    pub(crate) fn click(&mut self, label: &str) {
         self.wait(label, |w| w.has(label));
         let mut nodes: Vec<_> = self.0.get_all_by_label(label).collect();
         // A menu or a dialog comes after what it covers.
@@ -117,17 +130,17 @@ impl Window<'_> {
     }
 
     /// A control with this name is there.
-    fn has(&self, label: &str) -> bool {
+    pub(crate) fn has(&self, label: &str) -> bool {
         self.0.query_all_by_label(label).next().is_some()
     }
 
     /// Some text on screen contains this.
-    fn shows(&self, text: &str) -> bool {
+    pub(crate) fn shows(&self, text: &str) -> bool {
         self.everything().contains(text)
     }
 
     /// All text on screen, as a screen reader gets it.
-    fn everything(&self) -> String {
+    pub(crate) fn everything(&self) -> String {
         let mut out = String::new();
         for n in self.0.root().children_recursive() {
             let n = n.accesskit_node();
@@ -139,13 +152,13 @@ impl Window<'_> {
         out
     }
 
-    fn disabled(&self, label: &str) -> bool {
+    pub(crate) fn disabled(&self, label: &str) -> bool {
         let mut nodes = self.0.query_all_by_label(label);
         let node = nodes.next().expect("there");
         node.accesskit_node().is_disabled()
     }
 
-    fn wait(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+    pub(crate) fn wait(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
         let until = Instant::now() + Duration::from_secs(20);
         while !done(self) {
             assert!(
@@ -174,7 +187,7 @@ impl Window<'_> {
     }
 
     /// Every piece of text painted in the last frame, in order.
-    fn painted(&self) -> Vec<String> {
+    pub(crate) fn painted(&self) -> Vec<String> {
         fn texts(shape: &egui::Shape, out: &mut Vec<String>) {
             match shape {
                 egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
@@ -1089,10 +1102,14 @@ fn call_and(
     client.join().expect("an answer").map_err(|e| e.code)
 }
 
+/// The pane's sign that outside agents may come in.
+const GATE_ON: &str = "Cổng cho agent đang bật";
+
 /// The person opens the gate and lets the agent into the document.
 fn let_in(w: &mut Window<'_>, desk: &Desk) {
     w.open_assistant();
-    w.click("Cổng: tắt");
+    w.click("Cài đặt AI");
+    w.click("Agent bên ngoài");
     w.click("Cho phép AI điều khiển VietSoft");
     w.click("Đóng");
     call_and(w, desk, tools::OUTLINE, &json!({}), |w| {
@@ -1107,11 +1124,13 @@ fn an_agent_waits_for_the_person_to_allow_it() {
     let desk = Desk::new();
     let mut w = desk.open(Some(&desk.file(&[PLAIN])));
     w.open_assistant();
-    w.click("Cổng: tắt");
+    assert!(!w.has(GATE_ON), "nothing about the gate while it is closed");
+    w.click("Cài đặt AI");
+    w.click("Agent bên ngoài");
     w.click("Cho phép AI điều khiển VietSoft");
     assert!(announced(&desk.dir).is_some());
     w.click("Đóng");
-    assert!(w.has("Cổng: bật"));
+    assert!(w.has(GATE_ON));
 
     // The agent's call waits for the answer, and goes through with it.
     let outline = json!({});
@@ -1163,7 +1182,7 @@ fn what_an_agent_did_is_listed_and_undone_as_one() {
     assert!(!w.shows("đang chờ bạn duyệt"));
 
     // Cut off by hand: the next call is refused.
-    w.click("Cổng: bật");
+    w.click(GATE_ON);
     w.click("Ngắt kết nối");
     let refused = call(&mut w, &desk, tools::OUTLINE, &json!({})).expect_err("cut off");
     assert_eq!(refused, "disconnected");
@@ -1335,4 +1354,222 @@ fn every_tab_and_dialog_names_its_controls() {
     for name in ["Chân trang", "Số trang", "Canh số trang"] {
         assert!(w.has(name), "{name}");
     }
+}
+
+/// A stand-in `claude` that answers whether it is signed in with `auth`, as Claude Code does.
+fn claude_code(desk: &mut Desk, auth: &str) {
+    let dir = desk.dir.join("chuong-trinh");
+    std::fs::create_dir_all(&dir).expect("a folder");
+    std::fs::write(dir.join("auth.json"), auth).expect("written");
+    let d = dir.display();
+    #[cfg(windows)]
+    let (program, script) = (
+        dir.join("claude.cmd"),
+        format!("@echo off\r\ntype \"{d}\\auth.json\"\r\n"),
+    );
+    #[cfg(not(windows))]
+    let (program, script) = (
+        dir.join("claude"),
+        format!("#!/bin/sh\ncat '{d}/auth.json'\n"),
+    );
+    std::fs::write(&program, script).expect("written");
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(&program, mode).expect("set");
+    }
+    desk.claude_code = Some(program);
+}
+
+// platform-ai-gateway, Scenario: Đã đăng nhập Claude Code
+#[test]
+fn a_signed_in_claude_code_is_used_with_no_key_to_paste() {
+    let mut desk = Desk::new();
+    claude_code(&mut desk, r#"{"loggedIn":true,"authMethod":"claude.ai"}"#);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Claude Code trên máy");
+    w.wait("its models", |w| w.has("sonnet"));
+    assert!(!w.has("Khóa API"), "nothing to paste");
+    w.click("sonnet");
+    w.click("Dùng mô hình này");
+    let ready = match w.app().assistant().ai().status() {
+        vs_ai_client::Status::Ready { model, provider } => Some((provider, model.id)),
+        _ => None,
+    };
+    let (provider, model) = ready.expect("the assistant is ready");
+    assert_eq!(
+        (provider.kind, model.as_str()),
+        (Kind::ClaudeCode, "sonnet")
+    );
+    let key = w.app().assistant().ai().key(&provider);
+    assert!(matches!(key, Ok(None)), "no key kept");
+    // Where the text goes, said plainly: to Anthropic, through the program.
+    w.click("Đóng");
+    w.wait("where the text goes", |w| {
+        w.shows("gửi tới Anthropic qua Claude Code")
+    });
+}
+
+// platform-ai-gateway, Scenario: Chưa đăng nhập Claude Code
+#[test]
+fn a_signed_out_claude_code_offers_to_sign_in() {
+    let mut desk = Desk::new();
+    claude_code(&mut desk, r#"{"loggedIn":false}"#);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Claude Code trên máy");
+    w.wait("the reason", |w| w.shows("Claude Code chưa đăng nhập"));
+    assert!(w.has("Đăng nhập") && w.has("Kiểm tra lại"));
+}
+
+// platform-ai-gateway, Scenario: Chưa cài Claude Code
+#[test]
+fn without_claude_code_the_way_to_install_it_is_shown() {
+    let mut desk = Desk::new();
+    desk.claude_code = Some(desk.dir.join("không-có").join("claude.cmd"));
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Claude Code trên máy");
+    w.wait("the reason", |w| w.shows("Chưa tìm thấy Claude Code"));
+    assert!(w.has("Hướng dẫn cài Claude Code") && w.has("Kiểm tra lại"));
+    assert!(!w.has("Đăng nhập"));
+}
+
+/// OpenAI's sign-in and API for the ChatGPT plan, on this computer: issues a session for any
+/// code, lists one model, answers with one sentence.
+fn openai_stand_in() -> String {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+    let url = format!("http://{}", listener.local_addr().expect("an address"));
+    thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut first = String::new();
+            if reader.read_line(&mut first).is_err() {
+                continue;
+            }
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_err() {
+                    break;
+                }
+                let Some((name, value)) = line.trim().split_once(':') else {
+                    break;
+                };
+                if name.eq_ignore_ascii_case("content-length") {
+                    length = value.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut body = vec![0; length];
+            let _ = reader.read_exact(&mut body);
+            let (kind, text) = if first.contains("/oauth/token") {
+                ("application/json", json!({
+                    "access_token": "ma-truy-cap", "refresh_token": "ma-gia-han",
+                    "expires_in": 3600, "token_type": "Bearer",
+                    "scope": "chatgpt.tokens.use.direct email offline_access openid profile resource.invoke",
+                }).to_string())
+            } else if first.contains("/models") {
+                (
+                    "application/json",
+                    json!({"models": [
+                        {"slug": "gpt-6.1-sol", "visibility": "list"},
+                    ]})
+                    .to_string(),
+                )
+            } else {
+                let delta = json!({"type": "response.output_text.delta", "delta": ACADEMIC});
+                let done = json!({"type": "response.completed", "response": {}});
+                (
+                    "text/event-stream",
+                    format!("data: {delta}\n\ndata: {done}\n\n"),
+                )
+            };
+            let mut out = &stream;
+            let head = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                text.len()
+            );
+            let _ = out.write_all(head.as_bytes());
+            let _ = out.write_all(text.as_bytes());
+        }
+    });
+    url
+}
+
+// platform-ai-gateway, Scenario: Đăng nhập ChatGPT là dùng
+#[test]
+fn signing_in_with_chatgpt_then_the_assistant_uses_the_plan() {
+    let mut desk = Desk::new();
+    desk.chatgpt = Some(openai_stand_in());
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Gói ChatGPT của bạn");
+    w.click("Tiếp tục với ChatGPT");
+    let page = w.app().assistant().sign_in_url().map(str::to_owned);
+    let page = page.expect("OpenAI's page is open in the browser");
+    assert!(page.contains("/api/accounts/authorize?"), "{page}");
+    let redirect = query_param(&page, "redirect_uri").expect("where to come back");
+    let state = query_param(&page, "state").expect("a state");
+    let rest = redirect
+        .strip_prefix("http://127.0.0.1:")
+        .expect("on this computer");
+    let (port, path) = rest.split_once('/').expect("a path");
+    let (port, path): (u16, String) = (port.parse().expect("a port"), path.to_owned());
+    thread::spawn(move || {
+        use std::io::{Read, Write};
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).expect("the app listens");
+        let get = format!(
+            "GET /{path}?code=ma-cho-phep&state={state}&client_id=khach-da-cap HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+        );
+        s.write_all(get.as_bytes()).expect("sent");
+        let mut page = String::new();
+        let _ = s.read_to_string(&mut page);
+    });
+    w.wait("the plan's models", |w| w.has("gpt-6.1-sol"));
+    assert!(!w.has("Khóa API"), "nothing to paste");
+    w.click("gpt-6.1-sol");
+    w.click("Dùng mô hình này");
+    let kind = match w.app().assistant().ai().status() {
+        vs_ai_client::Status::Ready { provider, .. } => Some(provider.kind),
+        _ => None,
+    };
+    assert_eq!(kind, Some(Kind::ChatGpt));
+    w.click("Đóng");
+    w.wait("the plan named", |w| w.shows("Đang dùng gói ChatGPT"));
+    assert!(w.has("Quản lý hạn mức"));
+}
+
+// AI-F01, AI-F04: the pane and the settings say what is needed and no more: the request box
+// is named for screen readers without a caption, a placed answer is not explained at length,
+// and no paragraph introduces the cards or the task packs.
+#[test]
+fn the_assistant_says_only_what_is_needed() {
+    let server = Server::start(reply("- Ý chính của bài"));
+    let desk = Desk::with_model(Kind::OpenAi, &server);
+    let mut w = desk.open(Some(&desk.file(&[PLAIN])));
+    w.open_assistant();
+    assert!(w.has("Yêu cầu cho trợ lý"), "the box has a name");
+    let words = w.everything();
+    for long in ["Shift+Enter", "Trợ lý chỉ sửa tài liệu khi", "Cổng: tắt"] {
+        assert!(!words.contains(long), "{long}");
+    }
+    w.click("Tóm tắt bài");
+    w.click("Cả tài liệu");
+    w.click("Đồng ý");
+    w.click("Gửi đi");
+    w.click("Chèn vào tài liệu");
+    assert!(w.texts().iter().any(|t| t.contains("Ý chính")));
+    assert!(
+        !w.shows("để hoàn tác") && !w.shows("có nhãn"),
+        "{}",
+        w.everything()
+    );
+    w.click("Cài đặt AI");
+    assert!(w.has("Mô hình trên máy"));
+    assert!(!w.shows("Nhanh nhất"), "no paragraph above the cards");
+    w.click("Gói tác vụ");
+    assert!(!w.shows("Gói tác vụ là"), "no paragraph above the packs");
 }

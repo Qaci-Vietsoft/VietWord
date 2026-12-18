@@ -95,7 +95,7 @@ Theo [ghi chép tham khảo WordCraft §4.8](../../../docs/vietsoft/03-ung-dung/
 | veraPDF | Kép GPL-3.0+ / MPL-2.0 [Cần kiểm chứng] | Chỉ chạy trong CI như công cụ ngoài, không liên kết và không phân phối cùng VietWord |
 | Nội dung mẫu | Do VietSoft soạn | Ghi nguồn cho ảnh minh họa nếu có |
 
-Không thêm crate Rust mới cho phần mã chạy trong ứng dụng. [PIC] Ghi lại nếu nhận diện bảng mã cần thêm crate.
+Không thêm crate bên ngoài nào cho phần mã chạy trong ứng dụng. Crate mới `vw-mailmerge` (tầng L2) của VietWord chỉ dùng các phụ thuộc đã có trong workspace: `quick-xml` và `zip` (MIT) để đọc .xlsx, `unicode-normalization` (MIT/Apache-2.0). Bảng mã Windows-1258 là bảng 128 ký tự tự viết theo bảng mã của Microsoft, không cần crate.
 
 ## Hiệu năng trên máy chuẩn
 
@@ -115,11 +115,21 @@ Không thêm crate Rust mới cho phần mã chạy trong ứng dụng. [PIC] Gh
 
 Không có dữ liệu cũ. Tài liệu trộn thư tạo bằng Word mở bình thường; chỉ hỏi khi có nguồn dữ liệu ngoài.
 
+## Đã làm (17/12/2026)
+
+> Nhánh `feat/mail-merge`. Ghi lại chỗ cài đặt khác bản phác thảo ở trên.
+
+- **Vị trí mã (D7):** đọc danh sách và trộn nằm trong crate `vw-mailmerge` (L2); trường trộn là định dạng của chữ (`TextFormat::merge`, `vw-doc`); lệnh chèn trường là `merge.insert_field` của `vw-engine`; đọc/ghi `MERGEFIELD` và đọc `w:mailMerge` trong `vw-docx`; dòng lệnh `vietword-cli merge`. Trộn tạo tài liệu mới, không sửa tài liệu đang mở, nên không đi qua `Session::run`.
+- **D1.1:** thử BOM, rồi UTF-8 hợp lệ, còn lại coi là Windows-1258 và báo trong `List::encoding` để giao diện đề xuất; người dùng đổi được.
+- **D1.3:** `vw_docx::read` chỉ trả đường dẫn nguồn (`Loaded::merge_source`), không mở gì.
+- **D2:** cột dẫn xuất nhận theo tên: trường `<cột>_BangChu` đọc số tiền của `<cột>` thành chữ, kèm "đồng", miền chọn lúc trộn. **Chưa** lưu khai báo cột dẫn xuất trong `customXml`; cần Tech Lead quyết có giữ cách đặt tên này không.
+- **Chưa làm:** nguồn .xls, .ods, danh sách gõ tay; lọc bản ghi; IF, SKIPIF, ADDRESSBLOCK, GREETINGLINE; phong bì, nhãn; trường trộn trong đầu/chân trang (không được điền); bộ 50 test vector do kế toán duyệt (mới có bộ test của nhóm, task 2.5); QA chạy mẫu bằng Word (task 2.8).
+
 ## Open Questions
 
 | # | Câu hỏi | Người trả lời | Hạn |
 |---|---|---|---|
-| FT-Q1 | Upstream có nhận diện CSV Windows-1258 không? | LamTHH | S1 |
-| FT-Q2 | Khi mở tài liệu, upstream có tự đọc nguồn `mailMergeSource` không? | LamTHH (T-WRD-24) | S1 |
+| FT-Q1 | Upstream có nhận diện CSV Windows-1258 không? | LamTHH | S1. Đã trả lời bằng cách làm: VietWord tự nhận diện (mục "Đã làm") |
+| FT-Q2 | Khi mở tài liệu, upstream có tự đọc nguồn `mailMergeSource` không? | LamTHH (T-WRD-24) | S1. VietWord không đọc; test `a_network_data_source_is_named_in_full_and_not_opened` |
 | FT-Q3 | Danh sách 7 mẫu tối thiểu đã đủ chưa, nhóm nào cần thêm? | PO, giảng viên, khảo sát M1 | Cổng 1 |
 | FT-Q4 | Hồ sơ lưu trữ mà P4 nộp yêu cầu PDF/A mức nào (2b, 2u, 3)? | BA hỏi văn thư, pháp chế | Beta |

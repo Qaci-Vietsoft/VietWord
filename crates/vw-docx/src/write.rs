@@ -540,6 +540,10 @@ impl<'a> Out<'a> {
                     escape(&r.author)
                 );
             }
+            let merge = format.merge.as_deref().map(merge_instr);
+            if let Some(instr) = &merge {
+                field_start(xml, instr);
+            }
             xml.push_str("<w:r>");
             let mut rpr = run_props(&format);
             if link.is_some() {
@@ -566,6 +570,9 @@ impl<'a> Out<'a> {
             }
             push_run_text(xml, &p.text()[x..next], deleted);
             xml.push_str("</w:r>");
+            if merge.is_some() {
+                field_end(xml);
+            }
             if let Some(r) = revision {
                 let tag = if matches!(r.kind, RevisionKind::Delete { .. }) {
                     "del"
@@ -799,8 +806,18 @@ fn field_start(xml: &mut String, instr: &str) {
     let _ = write!(
         xml,
         r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> {} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
-        escape(instr)
+        // Quotes stay as they are: Word reads them in the instruction.
+        quick_xml::escape::partial_escape(instr)
     );
+}
+
+/// Word's instruction for a merge field; a name with a space in it is quoted.
+fn merge_instr(name: &str) -> String {
+    if name.chars().any(char::is_whitespace) {
+        format!("MERGEFIELD \"{name}\" \\* MERGEFORMAT")
+    } else {
+        format!("MERGEFIELD {name} \\* MERGEFORMAT")
+    }
 }
 
 fn field_end(xml: &mut String) {

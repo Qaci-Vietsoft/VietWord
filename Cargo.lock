@@ -4009,7 +4009,9 @@ dependencies = [
  "vw-docx",
  "vw-engine",
  "vw-layout",
+ "vw-mailmerge",
  "vw-mcp",
+ "zip",
 ]
 
 [[package]]
@@ -4017,11 +4019,13 @@ name = "vw-cli"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "vs-text-vi",
  "vw-agent",
  "vw-doc",
  "vw-docx",
  "vw-engine",
  "vw-layout",
+ "vw-mailmerge",
 ]
 
 [[package]]
@@ -4057,6 +4061,17 @@ dependencies = [
  "epaint",
  "vw-doc",
  "vw-docx",
+]
+
+[[package]]
+name = "vw-mailmerge"
+version = "0.1.0"
+dependencies = [
+ "quick-xml 0.42.0",
+ "unicode-normalization",
+ "vs-text-vi",
+ "vw-doc",
+ "zip",
 ]
 
 [[package]]

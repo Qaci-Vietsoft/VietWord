@@ -93,6 +93,8 @@ fn window(dir: &std::path::Path, doc: &Document) -> Result<(), Failure> {
         policy: Policy::default(),
         keys: Box::new(move || Box::new(SharedKeys(Arc::clone(&keys)))),
         gateway: None,
+        claude_code: None,
+        chatgpt: None,
     };
     let start = Instant::now();
     let mut w = Harness::builder()

@@ -207,6 +207,9 @@ pub struct TextFormat {
     /// The AI model or agent that wrote this text, for the "do AI tạo" label (PLT-LEG-20).
     /// Not a format a command can set: the engine puts it on text an AI wrote.
     pub ai: Option<String>,
+    /// The column of a mail merge list this text stands for (Word's `MERGEFIELD`); the text is
+    /// what shows until the merge, such as «HoTen» (WRD-F8.1).
+    pub merge: Option<String>,
 }
 
 /// A stretch of a paragraph's text with one format; `len` is in bytes.
@@ -478,7 +481,8 @@ impl Paragraph {
         runs.get(a..b).map(<[Run]>::to_vec).unwrap_or_default()
     }
     /// The format text typed at byte `at` gets: the character before's, else the first
-    /// character's, else the paragraph's. Never the AI label: that is for what an AI wrote.
+    /// character's, else the paragraph's. Never the AI label, which is for what an AI wrote,
+    /// and never a merge field, which is not typed into.
     pub fn format_at(&self, at: usize) -> TextFormat {
         let probe = at.saturating_sub(1);
         let spans = self.spans();
@@ -487,7 +491,11 @@ impl Paragraph {
             .find(|(r, _)| r.contains(&probe))
             .or_else(|| spans.first())
             .map_or_else(|| self.format.clone(), |(_, f)| (*f).clone());
-        TextFormat { ai: None, ..format }
+        TextFormat {
+            ai: None,
+            merge: None,
+            ..format
+        }
     }
     pub fn id(&self) -> BlockId {
         self.id
@@ -884,6 +892,92 @@ impl Document {
         let loc = self.locate(after)?;
         self.insert_at(after_of(loc), para);
         Ok(())
+    }
+
+    /// The body `copies` times over, each copy from a new page, with the text of each merge
+    /// field replaced by `value(copy, field)` (WRD-F8.1). The page, header and footer stay;
+    /// tracked changes count as accepted, and comments and footnotes are left out.
+    pub fn merged(&self, copies: usize, mut value: impl FnMut(usize, &str) -> String) -> Document {
+        let mut source = self.clone();
+        source.accept_revisions(|_| true);
+        let mut out = Document::with_seed(self.rng);
+        out.settings = self.settings.clone();
+        for copy in 0..copies {
+            let start = out.blocks.len();
+            for block in &source.blocks {
+                let block = match block {
+                    Block::Para(p) => Block::Para(out.filled(p, &mut |f| value(copy, f))),
+                    Block::Table(t) => {
+                        let rows = t
+                            .rows
+                            .iter()
+                            .map(|row| {
+                                row.iter()
+                                    .map(|cell| Cell {
+                                        paras: cell
+                                            .paras
+                                            .iter()
+                                            .map(|p| out.filled(p, &mut |f| value(copy, f)))
+                                            .collect(),
+                                        ..cell.clone()
+                                    })
+                                    .collect()
+                            })
+                            .collect();
+                        Block::Table(Table {
+                            id: out.new_id(),
+                            rows,
+                        })
+                    }
+                };
+                out.blocks.push(block);
+            }
+            if copy > 0 {
+                match out.blocks.get_mut(start) {
+                    Some(Block::Para(p)) => p.props.page_break_before = true,
+                    Some(Block::Table(_)) => {
+                        let id = out.new_id();
+                        let mut p = Paragraph::new(id, "", None);
+                        p.props.page_break_before = true;
+                        out.blocks.insert(start, Block::Para(p));
+                    }
+                    None => {}
+                }
+            }
+        }
+        out
+    }
+
+    /// A copy of `p` with an id of its own and each merge field's text replaced by `value`.
+    fn filled(&mut self, p: &Paragraph, value: &mut dyn FnMut(&str) -> String) -> Paragraph {
+        let mut text = String::new();
+        let mut runs = Vec::new();
+        for (range, format) in p.spans() {
+            let piece = match &format.merge {
+                Some(field) => value(field),
+                None => p.text[range].to_owned(),
+            };
+            text.push_str(&piece);
+            runs.push(Run {
+                len: piece.len(),
+                format: TextFormat {
+                    merge: None,
+                    ..format.clone()
+                },
+            });
+        }
+        normalize(&mut runs);
+        let mut props = p.props.clone();
+        // An entry of a table of contents points at a heading of the template.
+        props.toc = None;
+        Paragraph {
+            id: self.new_id(),
+            text,
+            runs,
+            props,
+            revisions: Vec::new(),
+            ..p.clone()
+        }
     }
 
     /// The blocks of the body, in order.

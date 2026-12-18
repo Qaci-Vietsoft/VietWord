@@ -23,6 +23,7 @@ vw-mcp = { workspace = true }
 vs-ai-client = { workspace = true }
 vs-task-pack = { workspace = true }
 vs-text-vi = { workspace = true }
+vw-mailmerge = { workspace = true }
 eframe = { workspace = true }
 rfd = { workspace = true }
 arboard = { workspace = true }
@@ -32,3 +33,4 @@ chrono = { workspace = true }
 
 [dev-dependencies]
 egui_kittest = { workspace = true }
+zip = { workspace = true }

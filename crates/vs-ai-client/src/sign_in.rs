@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use crate::chatgpt::{self, Session};
+use crate::wire::encode;
 use crate::{AiError, Cancel, Model, Provider, Secret, wire};
 
 /// A family of models with a one-click button.
@@ -90,6 +92,19 @@ pub fn featured(models: &[Model]) -> Vec<(Family, &Model)> {
         .collect()
 }
 
+/// Where a sign-in is going.
+enum Mode {
+    /// A gateway that gives the app a key of the person's account.
+    Gateway,
+    /// OpenAI, for the person's ChatGPT plan.
+    ChatGpt {
+        auth: String,
+        redirect: String,
+        /// The client issued on an earlier sign-in, when there was one.
+        client: Option<String>,
+    },
+}
+
 /// A sign-in under way: the page to open, and the port the key comes back to.
 pub struct SignIn {
     provider: Provider,
@@ -97,6 +112,21 @@ pub struct SignIn {
     verifier: String,
     state: String,
     url: String,
+    mode: Mode,
+}
+
+/// A port on this computer only, for the browser to come back to.
+fn listen(port: u16) -> Result<(TcpListener, u16), AiError> {
+    let failed = |e: std::io::Error| {
+        AiError::SignIn(format!(
+            "Không mở được cổng trên máy để nhận kết nối ({e})."
+        ))
+    };
+    let listener = TcpListener::bind(("127.0.0.1", port))
+        .or_else(|_| TcpListener::bind(("127.0.0.1", 0)))
+        .map_err(failed)?;
+    let port = listener.local_addr().map_err(failed)?.port();
+    Ok((listener, port))
 }
 
 const BASE64URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -120,19 +150,6 @@ fn random(n: usize) -> Result<String, AiError> {
         AiError::SignIn("Máy không tạo được mã ngẫu nhiên để kết nối an toàn.".into())
     })?;
     Ok(base64url(&bytes))
-}
-
-/// Percent-encodes a value for a query string.
-fn encode(value: &str) -> String {
-    value
-        .bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                char::from(b).to_string()
-            }
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
 }
 
 fn decode(value: &str) -> String {
@@ -207,15 +224,7 @@ impl SignIn {
     /// Opens a port on this computer for the key to come back to, and makes the page address.
     /// `page` is the gateway's page for allowing an app, such as [`crate::Kind::sign_in_page`].
     pub fn start(provider: Provider, page: &str) -> Result<SignIn, AiError> {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| {
-            AiError::SignIn(format!(
-                "Không mở được cổng trên máy để nhận kết nối ({e})."
-            ))
-        })?;
-        let port = listener
-            .local_addr()
-            .map_err(|e| AiError::SignIn(format!("Không mở được cổng trên máy ({e}).")))?
-            .port();
+        let (listener, port) = listen(0)?;
         let verifier = random(32)?;
         let state = random(16)?;
         let challenge = base64url(&Sha256::digest(verifier.as_bytes()));
@@ -230,6 +239,63 @@ impl SignIn {
             verifier,
             state,
             url,
+            mode: Mode::Gateway,
+        })
+    }
+
+    /// Starts signing in with the person's ChatGPT plan at OpenAI (`auth`, such as
+    /// [`crate::CHATGPT_AUTH`]), for this computer's `host` id; `previous` is the session of an
+    /// earlier sign-in, whose issued client is used again.
+    pub fn chatgpt(
+        provider: Provider,
+        auth: &str,
+        host: &str,
+        previous: Option<&Secret>,
+    ) -> Result<SignIn, AiError> {
+        let auth = auth.trim_end_matches('/').to_owned();
+        // OpenAI's example port first; only the port may change between sign-ins.
+        let (listener, port) = listen(1455)?;
+        let redirect = format!("http://127.0.0.1:{port}/auth/callback");
+        let verifier = random(32)?;
+        let state = random(16)?;
+        let nonce = random(16)?;
+        let challenge = base64url(&Sha256::digest(verifier.as_bytes()));
+        let client = chatgpt::issued_client(previous);
+        let mut fields = vec![(
+            "client_id",
+            client.clone().unwrap_or(chatgpt::FIRST_CLIENT.into()),
+        )];
+        if client.is_none() {
+            // Shown to the person when they agree; only on the first registration.
+            fields.push(("agent_name_hint", chatgpt::APP_NAME.into()));
+        }
+        fields.extend([
+            ("ext_agent_host_id", host.to_owned()),
+            ("response_type", "code".into()),
+            ("redirect_uri", redirect.clone()),
+            ("scope", chatgpt::SCOPES.into()),
+            ("resource", chatgpt::RESOURCE.into()),
+            ("code_challenge", challenge),
+            ("code_challenge_method", "S256".into()),
+            ("state", state.clone()),
+            ("nonce", nonce),
+        ]);
+        let query: Vec<String> = fields
+            .iter()
+            .map(|(k, v)| format!("{k}={}", encode(v)))
+            .collect();
+        let url = format!("{auth}/api/accounts/authorize?{}", query.join("&"));
+        Ok(SignIn {
+            provider,
+            listener,
+            verifier,
+            state,
+            url,
+            mode: Mode::ChatGpt {
+                auth,
+                redirect,
+                client,
+            },
         })
     }
 
@@ -272,6 +338,18 @@ impl SignIn {
     fn callback(&self, stream: &mut TcpStream) -> Option<Result<Secret, AiError>> {
         let target = read_target(stream)?;
         let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+        if let Mode::ChatGpt {
+            auth,
+            redirect,
+            client,
+        } = &self.mode
+        {
+            if path != "/auth/callback" {
+                answer(stream, "404 Not Found", "Không có trang này", "");
+                return None;
+            }
+            return Some(self.chatgpt_callback(stream, query, auth, redirect, client.as_deref()));
+        }
         if path != "/callback" {
             answer(stream, "404 Not Found", "Không có trang này", "");
             return None;
@@ -319,6 +397,93 @@ impl SignIn {
             }
             Ok(None) => failed(stream, "Cổng kết nối không trả về khóa.".into()),
             Err(e) => failed(stream, e.message_vi()),
+        }
+    }
+
+    /// OpenAI came back: checks it, then swaps the code for the person's session.
+    fn chatgpt_callback(
+        &self,
+        stream: &mut TcpStream,
+        query: &str,
+        auth: &str,
+        redirect: &str,
+        client: Option<&str>,
+    ) -> Result<Secret, AiError> {
+        let param = |name: &str| {
+            query
+                .split('&')
+                .filter_map(|pair| pair.split_once('='))
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| decode(v))
+                .filter(|v| !v.is_empty())
+        };
+        let failed = |stream: &mut TcpStream, why: &str| {
+            answer(stream, "400 Bad Request", "Chưa kết nối được", why);
+            Err(AiError::SignIn(why.to_owned()))
+        };
+        if param("state").as_deref() != Some(self.state.as_str()) {
+            return failed(
+                stream,
+                "Kết quả trả về không khớp với lần bấm đăng nhập này, nên VietWord không dùng nó. Hãy bấm Tiếp tục với ChatGPT lần nữa.",
+            );
+        }
+        if param("error").is_some() {
+            return failed(
+                stream,
+                "Bạn chưa cho phép VietWord dùng gói ChatGPT. Bấm Tiếp tục với ChatGPT nếu muốn thử lại.",
+            );
+        }
+        let Some(code) = param("code") else {
+            return failed(stream, "OpenAI không trả về mã đăng nhập. Hãy thử lại.");
+        };
+        let issued = param("client_id");
+        let client_id = match (client, issued.as_deref()) {
+            (Some(kept), Some(other)) if kept != other => {
+                return failed(
+                    stream,
+                    "Kết quả đăng nhập mang mã ứng dụng khác với lần trước, nên VietWord không dùng nó. Hãy đăng nhập lại.",
+                );
+            }
+            (Some(kept), _) => kept.to_owned(),
+            (None, Some(issued)) => issued.to_owned(),
+            (None, None) => return failed(stream, "OpenAI không trả về mã ứng dụng. Hãy thử lại."),
+        };
+        if let Some(scope) = param("scope")
+            && !scope.split(' ').any(|s| s == "chatgpt.tokens.use.direct")
+        {
+            return failed(stream, chatgpt::NO_PLAN);
+        }
+        let url = format!("{auth}/api/accounts/oauth/token");
+        let fields = [
+            ("grant_type", "authorization_code"),
+            ("client_id", client_id.as_str()),
+            ("code", code.as_str()),
+            ("code_verifier", self.verifier.as_str()),
+            ("redirect_uri", redirect),
+            ("resource", chatgpt::RESOURCE),
+        ];
+        let tokens = match chatgpt::post_form(&self.provider, &url, &fields) {
+            Ok(Ok(tokens)) => tokens,
+            Ok(Err(code)) => {
+                return failed(
+                    stream,
+                    &format!("OpenAI không đổi được mã đăng nhập ({code}). Hãy thử lại."),
+                );
+            }
+            Err(e) => return failed(stream, &e.message_vi()),
+        };
+        // The ID token is not read: VietWord does not need to know who the person is.
+        match Session::from_tokens(auth, &client_id, &tokens, None) {
+            Ok(session) => {
+                answer(
+                    stream,
+                    "200 OK",
+                    "VietWord đã kết nối gói ChatGPT",
+                    "Bạn có thể đóng trang này và quay lại VietWord.",
+                );
+                Ok(session.secret())
+            }
+            Err(e) => failed(stream, &e.message_vi()),
         }
     }
 }

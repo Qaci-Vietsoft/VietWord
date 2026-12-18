@@ -20,6 +20,12 @@ pub enum Kind {
     Gateway,
     Ollama,
     LmStudio,
+    /// Claude Code installed on this computer and signed in by the person with their own Claude
+    /// plan; run as a program for each request (ADR-0012, decision 9).
+    ClaudeCode,
+    /// The person's ChatGPT plan, through OpenAI's "ChatGPT plan usage" sign-in (ADR-0012,
+    /// decision 10).
+    ChatGpt,
 }
 
 /// How to talk to it.
@@ -35,7 +41,7 @@ pub(crate) enum Protocol {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 10] = [
         Kind::Anthropic,
         Kind::OpenAi,
         Kind::Gemini,
@@ -44,6 +50,8 @@ impl Kind {
         Kind::Gateway,
         Kind::Ollama,
         Kind::LmStudio,
+        Kind::ClaudeCode,
+        Kind::ChatGpt,
     ];
 
     /// The name in settings, policies and the key store.
@@ -57,6 +65,8 @@ impl Kind {
             Kind::Gateway => "gateway",
             Kind::Ollama => "ollama",
             Kind::LmStudio => "lm_studio",
+            Kind::ClaudeCode => "claude_code",
+            Kind::ChatGpt => "chatgpt_plan",
         }
     }
 
@@ -74,6 +84,8 @@ impl Kind {
             Kind::Gateway => "Cổng AI của tổ chức",
             Kind::Ollama => "Ollama (trên máy)",
             Kind::LmStudio => "LM Studio (trên máy)",
+            Kind::ClaudeCode => "Claude Code trên máy (gói Claude của bạn)",
+            Kind::ChatGpt => "Gói ChatGPT của bạn",
         }
     }
 
@@ -86,6 +98,8 @@ impl Kind {
             Kind::Custom | Kind::Gateway => "",
             Kind::Ollama => "http://localhost:11434",
             Kind::LmStudio => "http://127.0.0.1:1234/v1",
+            Kind::ClaudeCode => "program://claude",
+            Kind::ChatGpt => "https://api.openai.com/v1",
         }
     }
 
@@ -105,7 +119,7 @@ impl Kind {
     /// The country data is processed in, for the consent dialog.
     pub fn country(self) -> &'static str {
         match self {
-            Kind::Anthropic | Kind::OpenAi | Kind::Gemini => {
+            Kind::Anthropic | Kind::OpenAi | Kind::Gemini | Kind::ClaudeCode | Kind::ChatGpt => {
                 "Hoa Kỳ (và nước khác theo điều khoản của nhà cung cấp)"
             }
             Kind::OpenRouter => "Hoa Kỳ, rồi chuyển tiếp tới nơi chạy mô hình bạn chọn",
@@ -137,6 +151,12 @@ impl Kind {
             Kind::Custom | Kind::Ollama | Kind::LmStudio => {
                 "Không rõ: hãy hỏi người quản lý máy chủ này."
             }
+            Kind::ChatGpt => {
+                "Theo điều khoản gói ChatGPT của bạn: OpenAI có thể dùng dữ liệu để cải thiện mô hình trừ khi bạn tắt tùy chọn đó trong phần kiểm soát dữ liệu của ChatGPT."
+            }
+            Kind::ClaudeCode => {
+                "Theo điều khoản gói Claude của bạn: với gói cá nhân, Anthropic chỉ dùng dữ liệu để huấn luyện khi bạn bật tùy chọn đó trong phần quyền riêng tư của tài khoản Claude."
+            }
         }
     }
 
@@ -147,6 +167,8 @@ impl Kind {
             Kind::OpenAi => Some("https://openai.com/policies/"),
             Kind::Gemini => Some("https://ai.google.dev/gemini-api/terms"),
             Kind::OpenRouter => Some("https://openrouter.ai/privacy"),
+            Kind::ClaudeCode => Some("https://www.anthropic.com/legal/consumer-terms"),
+            Kind::ChatGpt => Some("https://openai.com/policies/row-terms-of-use/"),
             _ => None,
         }
     }
@@ -189,6 +211,14 @@ impl Provider {
         }
     }
 
+    /// A program at a known place on this computer, instead of looking for it by name.
+    pub fn program(kind: Kind, path: &std::path::Path) -> Provider {
+        Provider {
+            kind,
+            url: format!("program://{}", path.display()),
+        }
+    }
+
     pub fn url(&self) -> &str {
         &self.url
     }
@@ -196,6 +226,10 @@ impl Provider {
     /// Host and port, as written in the address.
     pub fn host(&self) -> &str {
         let rest = self.url.split_once("://").map_or("", |(_, r)| r);
+        if self.kind.runs_program() {
+            // The program's name, not the folder it is in.
+            return rest.rsplit(['/', '\\']).next().unwrap_or_default();
+        }
         rest.split('/').next().unwrap_or_default()
     }
 
@@ -217,7 +251,13 @@ impl Provider {
 
     /// Own servers and programs may not ask for a key; the named providers do.
     pub(crate) fn works_without_key(&self) -> bool {
-        self.kind.is_program() || self.kind == Kind::Custom
+        self.kind.is_program() || matches!(self.kind, Kind::Custom | Kind::ClaudeCode)
+    }
+
+    /// Whether requests are paid by the token. A model on this computer costs nothing more, and
+    /// a plan run through a program is paid by the month.
+    pub(crate) fn is_metered(&self) -> bool {
+        !self.is_local() && !self.kind.runs_program() && self.kind != Kind::ChatGpt
     }
 
     /// The name of its key in the key store. With the host in it, so a key is never sent to
@@ -242,8 +282,8 @@ impl Kind {
     /// The context length to assume when the provider does not say.
     pub(crate) fn usual_context(self) -> u32 {
         match self {
-            Kind::Anthropic => 200_000,
-            Kind::OpenAi => 128_000,
+            Kind::Anthropic | Kind::ClaudeCode => 200_000,
+            Kind::OpenAi | Kind::ChatGpt => 128_000,
             Kind::Gemini => 1_000_000,
             Kind::OpenRouter | Kind::Custom | Kind::Gateway => 32_000,
             Kind::Ollama | Kind::LmStudio => 4_096,
@@ -263,7 +303,10 @@ impl Kind {
             Kind::OpenRouter => Some("https://openrouter.ai/settings/keys"),
             Kind::Ollama => Some("https://ollama.com/download"),
             Kind::LmStudio => Some("https://lmstudio.ai"),
-            Kind::Custom | Kind::Gateway => None,
+            // How to install Claude Code; signing in happens in Claude Code itself.
+            Kind::ClaudeCode => Some("https://code.claude.com/docs/en/setup"),
+            // Signing in happens on OpenAI's own page, opened from the card.
+            Kind::Custom | Kind::Gateway | Kind::ChatGpt => None,
         }
     }
 

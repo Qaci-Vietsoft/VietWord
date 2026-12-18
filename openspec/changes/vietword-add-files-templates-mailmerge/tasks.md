@@ -6,19 +6,19 @@
 
 ## 1. Chuẩn bị
 
-- [ ] 1.1 Viết test trộn thư với CSV Windows-1258 và .xlsx tiếng Việt; đọc cách bản tham khảo đọc nguồn dữ liệu, trả lời FT-Q1
-- [ ] 1.2 Viết test: mở tệp có `mailMergeSource` không tự kết nối nguồn, trả lời FT-Q2 (T-WRD-24)
+- [x] 1.1 Viết test trộn thư với CSV Windows-1258 và .xlsx tiếng Việt; đọc cách bản tham khảo đọc nguồn dữ liệu, trả lời FT-Q1 (`feat/mail-merge`; VietWord tự nhận diện, xem design.md mục "Đã làm")
+- [x] 1.2 Viết test: mở tệp có `mailMergeSource` không tự kết nối nguồn, trả lời FT-Q2 (T-WRD-24) (`feat/mail-merge`)
 - [ ] 1.3 Lập bảng năng lực của .odt, .rtf, .html, .md, .txt (D3)
 
 ## 2. Trộn thư (dòng 8)
 
-- [ ] 2.1 Nhận diện bảng mã CSV (D1.1); test "CSV lưu bằng Windows-1258"
-- [ ] 2.2 Hộp thoại ánh xạ trường không khớp (D1.2); test "Thiếu cột trong nguồn dữ liệu"
-- [ ] 2.3 Chặn tự kết nối nguồn ngoài (D1.3); test "Nguồn dữ liệu trỏ tới ổ mạng" (ghi lưu lượng mạng và truy cập tệp trong test)
-- [ ] 2.4 Test "Giấy mời từ danh sách Excel" và benchmark 200 bản ghi
-- [ ] 2.5 `vs-text-vi::numwords` có tùy chọn miền Bắc/miền Nam và 50 test vector do kế toán duyệt
-- [ ] 2.6 Cột dẫn xuất `<cột>_BangChu` và khai báo trong `customXml` (D2)
-- [ ] 2.7 Test "Giấy báo học phí", "Ô trống", "Cách đọc miền Nam"
+- [x] 2.1 Nhận diện bảng mã CSV (D1.1); test "CSV lưu bằng Windows-1258" (`feat/mail-merge`)
+- [x] 2.2 Hộp thoại ánh xạ trường không khớp (D1.2); test "Thiếu cột trong nguồn dữ liệu" (`feat/mail-merge`; ánh xạ chưa lưu vào tài liệu)
+- [x] 2.3 Chặn tự kết nối nguồn ngoài (D1.3); test "Nguồn dữ liệu trỏ tới ổ mạng" (`feat/mail-merge`; test chưa ghi lưu lượng mạng, chỉ kiểm tra danh sách chưa được đọc trước khi bấm "Kết nối")
+- [x] 2.4 Test "Giấy mời từ danh sách Excel" và benchmark 200 bản ghi (`feat/mail-merge`; đo thời gian trong test, chưa có benchmark trong CI)
+- [ ] 2.5 `vs-text-vi::numwords` có tùy chọn miền Bắc/miền Nam và 50 test vector do kế toán duyệt (`feat/mail-merge`: hàm và tùy chọn miền xong, 23 test vector của nhóm và test thuộc tính; chờ kế toán duyệt bộ 50 vector)
+- [ ] 2.6 Cột dẫn xuất `<cột>_BangChu` và khai báo trong `customXml` (D2) (`feat/mail-merge`: cột dẫn xuất xong, nhận theo tên; khai báo trong `customXml` chưa làm)
+- [x] 2.7 Test "Giấy báo học phí", "Ô trống", "Cách đọc miền Nam" (`feat/mail-merge`)
 - [ ] 2.8 Nhờ QA chạy "Mở mẫu trộn bằng Word" và ghi kết quả
 
 ## 3. Nhập, xuất file (dòng 10)
@@ -46,5 +46,5 @@
 
 - [ ] 5.1 Chạy ma trận IME cho ô tìm kiếm mẫu, hộp thoại lọc bản ghi và chỗ cần điền trong mẫu
 - [ ] 5.2 Benchmark trong CI: trộn 200 bản ghi, mở .doc 50 trang, xuất PDF/A 50 trang
-- [ ] 5.3 Cập nhật hướng dẫn người dùng tiếng Việt: trộn thư có số tiền bằng chữ, lưu sang định dạng khác, xuất PDF/A, tạo và lưu mẫu
+- [ ] 5.3 Cập nhật hướng dẫn người dùng tiếng Việt: trộn thư có số tiền bằng chữ, lưu sang định dạng khác, xuất PDF/A, tạo và lưu mẫu (phần trộn thư xong: `docs/vietsoft/03-ung-dung/vietword/huong-dan-tron-thu.md`)
 - [ ] 5.4 Chạy `openspec validate vietword-add-files-templates-mailmerge --strict`; nhờ BA archive sau Cổng 3

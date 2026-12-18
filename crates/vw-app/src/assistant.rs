@@ -110,6 +110,10 @@ pub struct Assistant {
     sign_in: Option<(Cancel, String)>,
     /// The gateway for one-step connections, when not OpenRouter's own.
     gateway: Option<(Provider, String)>,
+    /// Where Claude Code is looked for.
+    claude_code: Provider,
+    /// OpenAI's API and sign-in for the ChatGPT plan.
+    chatgpt: (Provider, String),
 }
 
 /// How long a one-step connection waits for the person in the browser.
@@ -192,6 +196,11 @@ impl Assistant {
             found: None,
             sign_in: None,
             gateway: None,
+            claude_code: Provider::new(Kind::ClaudeCode),
+            chatgpt: (
+                Provider::new(Kind::ChatGpt),
+                vs_ai_client::CHATGPT_AUTH.to_owned(),
+            ),
         };
         a.read_packs();
         a
@@ -409,6 +418,8 @@ impl Assistant {
 
     /// Completes the entry in the AI log and counts the cost.
     fn record(&mut self, run: &Run, result: &Result<Answer, AiError>) {
+        // A session renewed while sending replaces the old one, logged or not.
+        let _ = self.ai.keep_session(&run.prepared);
         if let Some(entry) = run.entry {
             // A log that cannot be written must not take the answer away.
             let _ = self.ai.finished(entry, &run.prepared, result, &today());
@@ -460,6 +471,29 @@ impl Assistant {
         self.probe_with(vs_ai_client::find_local);
     }
 
+    /// Looks for Claude Code and asks whether it is signed in, on another thread.
+    pub fn find_claude_code(&mut self) {
+        self.probe(self.claude_code.clone(), None);
+    }
+
+    /// Opens Claude Code's own sign-in in a terminal window: the person signs in on
+    /// Anthropic's page, and Claude Code keeps it. The error is in Vietnamese.
+    pub fn sign_in_claude_code(&self) -> Result<(), String> {
+        vs_ai_client::open_sign_in(&self.claude_code).map_err(|e| e.message_vi())
+    }
+
+    /// Uses OpenAI's API and sign-in at other addresses, for the ChatGPT plan.
+    pub fn set_chatgpt(&mut self, at: Option<(Provider, String)>) {
+        if let Some(at) = at {
+            self.chatgpt = at;
+        }
+    }
+
+    /// Uses Claude Code at a known place instead of looking for it by name.
+    pub fn set_claude_code(&mut self, at: Option<Provider>) {
+        self.claude_code = at.unwrap_or_else(|| Provider::new(Kind::ClaudeCode));
+    }
+
     /// Uses another gateway for one-step connections, such as an organization's own.
     pub fn set_gateway(&mut self, gateway: Option<(Provider, String)>) {
         self.gateway = gateway;
@@ -485,6 +519,25 @@ impl Assistant {
         self.probe_with(move || {
             let key = sign.finish(&stop, SIGN_IN_WAIT)?;
             vs_ai_client::check(&provider, Some(key))
+        });
+        self.sign_in = Some((cancel, url.clone()));
+        Ok(url)
+    }
+
+    /// Starts signing in with the person's ChatGPT plan: returns OpenAI's page to open in the
+    /// browser, and waits on another thread for the session, then lists the plan's models.
+    pub fn sign_in_chatgpt(&mut self) -> Result<String, String> {
+        let (provider, auth) = self.chatgpt.clone();
+        let host = self.ai.host_id().map_err(|e| e.message_vi())?;
+        let previous = self.ai.key(&provider).ok().flatten();
+        let sign = SignIn::chatgpt(provider.clone(), &auth, &host, previous.as_ref())
+            .map_err(|e| e.message_vi())?;
+        let url = sign.url().to_owned();
+        let cancel = Cancel::default();
+        let stop = cancel.clone();
+        self.probe_with(move || {
+            let session = sign.finish(&stop, SIGN_IN_WAIT)?;
+            vs_ai_client::check(&provider, Some(session))
         });
         self.sign_in = Some((cancel, url.clone()));
         Ok(url)
@@ -541,6 +594,10 @@ impl Assistant {
 
     /// The saved key of a provider, with only its last four characters.
     pub fn key_hint(&self, provider: &Provider) -> Option<String> {
+        // A ChatGPT session is not a key the person typed.
+        if provider.kind == Kind::ChatGpt {
+            return None;
+        }
         let key = self.ai.key(provider).ok().flatten()?;
         Some(key.hint())
     }

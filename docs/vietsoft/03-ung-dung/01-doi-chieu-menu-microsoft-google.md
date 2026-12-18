@@ -29,7 +29,7 @@
 
 | Ở Microsoft/Google | Ở VietSoft | Vì sao |
 |---|---|---|
-| **Copilot** (Microsoft), **Gemini** "Help me write/organize/visualize" (Google) | **Plug-in AI**: người dùng tự đưa API key (Claude, OpenAI, Gemini…), dùng mô hình trên máy (Ollama, LM Studio), hoặc để Claude Desktop/Cursor điều khiển qua MCP | [ADR-0012](../02-nen-tang-chung/adr/ADR-0012-ai-byok-va-cong-mcp.md). Không có "Đăng nhập bằng Claude" vì Anthropic không cho phép |
+| **Copilot** (Microsoft), **Gemini** "Help me write/organize/visualize" (Google) | **Plug-in AI**: người dùng tự đưa API key (Claude, OpenAI, Gemini…), dùng mô hình trên máy (Ollama, LM Studio), dùng gói Claude của chính họ qua Claude Code đã cài trên máy, hoặc để Claude Desktop/Cursor điều khiển qua MCP | [ADR-0012](../02-nen-tang-chung/adr/ADR-0012-ai-byok-va-cong-mcp.md), quyết định 9. App không có nút "Đăng nhập bằng Claude" của riêng mình: việc đăng nhập do Claude Code làm |
 | **Add-ins** (Microsoft), **Extensions › Add-ons, Apps Script** (Google) | Cổng MCP cho agent; gói tác vụ AI chỉ chứa chữ; macro ghi lại bằng chuỗi lệnh (VietCell) | Không cho chạy mã bên thứ ba ở MVP (rủi ro bảo mật) |
 | **Share**, **Copy link**, cùng sửa thời gian thực | Bậc chia sẻ S0 (gửi file) và S1 (bình luận, track changes trong file): MVP. S3 (link VietSoft mở app hoặc bản xem trước): Beta. Cùng sửa: GA (riêng VietNotion có từ MVP) | [Desktop-first và chia sẻ](../02-nen-tang-chung/04-desktop-first-va-chia-se.md) |
 | **Version history** | Trên máy: lưu tự động và các bản chụp, khôi phục được (MVP). Trên cloud: theo S3 (Beta) | Desktop không có server vẫn cần lịch sử |

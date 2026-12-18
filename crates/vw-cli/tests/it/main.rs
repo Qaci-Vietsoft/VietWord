@@ -183,3 +183,77 @@ fn the_commands_are_the_engines() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("Cách dùng"));
 }
+
+/// A tuition notice template with the name, the amount and the amount in words.
+fn notice(dir: &Path) -> PathBuf {
+    use vw_doc::TextFormat;
+    let field = |name: &str| TextFormat {
+        merge: Some(name.to_owned()),
+        ..TextFormat::default()
+    };
+    let mut doc = Document::with_seed(8);
+    let p = doc.push_paragraph("Kính gửi ", None);
+    for (text, format) in [
+        ("«HoTen»", field("HoTen")),
+        (": học phí ", TextFormat::default()),
+        ("«SoTien_BangChu»", field("SoTien_BangChu")),
+        (", lớp ", TextFormat::default()),
+        ("«Lop»", field("Lop")),
+    ] {
+        doc.append_run(p, text, format).expect("a paragraph");
+    }
+    let path = dir.join("giấy báo.docx");
+    fs::write(&path, vw_docx::write(&doc).expect("a docx")).expect("written");
+    path
+}
+
+/// `vietword-add-files-templates-mailmerge`, WRD-F8.1 and WRD-F8.2, for agents (AR-01): a
+/// merge from the command line, the South's reading, a field mapped, and the report.
+#[test]
+fn a_merge_runs_from_the_command_line_and_reports_blank_amounts() {
+    let dir = temp_dir();
+    let template = notice(&dir);
+    let list = dir.join("danh sách.csv");
+    fs::write(
+        &list,
+        "HoTen;SoTien;LopHoc\r\nTrần Thị Hằng;105000;K18\r\nLê Văn Đức;;K19\r\n",
+    )
+    .expect("written");
+    let out = dir.join("kết quả.docx");
+    // A field the list lacks stops the merge and is named.
+    let refused = cli(&[&"merge", &template, &list, &out]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("Lop"));
+    assert!(!out.exists());
+    let done = cli(&[
+        &"merge",
+        &template,
+        &list,
+        &out,
+        &"--mien-nam",
+        &"--map",
+        &"Lop=LopHoc",
+    ]);
+    assert!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    let report = stdout_json(&done);
+    assert_eq!(report["records"], 2);
+    assert_eq!(
+        report["blanks"],
+        json!([{"row": 2, "field": "SoTien_BangChu"}])
+    );
+    let merged = vw_docx::read(&fs::read(&out).expect("written"))
+        .expect("a docx")
+        .doc;
+    let text: Vec<String> = merged.paragraphs().map(|p| p.text().to_owned()).collect();
+    assert_eq!(
+        text,
+        [
+            "Kính gửi Trần Thị Hằng: học phí Một trăm lẻ năm ngàn đồng, lớp K18",
+            "Kính gửi Lê Văn Đức: học phí , lớp K19",
+        ]
+    );
+}

@@ -1,0 +1,20 @@
+[package]
+name = "vw-mailmerge"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "VietWord mail merge (L2): recipient lists from CSV in any Vietnamese encoding and from .xlsx, merge fields, amounts in words"
+
+[lints]
+workspace = true
+
+[dependencies]
+vs-text-vi = { workspace = true }
+vw-doc = { workspace = true }
+quick-xml = { workspace = true }
+zip = { workspace = true }
+unicode-normalization = { workspace = true }
+
+[dev-dependencies]
+zip = { workspace = true }

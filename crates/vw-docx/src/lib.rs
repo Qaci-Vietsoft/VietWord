@@ -35,6 +35,9 @@ pub struct Loaded {
     pub doc: Document,
     /// Paragraphs whose id in the file was taken or out of range, by their new id.
     pub remapped: Vec<BlockId>,
+    /// The list a mail merge document takes its rows from (`w:mailMerge` in the settings), as
+    /// the file names it. Never opened here: the app asks first (WRD-SEC-08).
+    pub merge_source: Option<String>,
 }
 
 /// Why a file could not be read or written.
@@ -81,11 +84,13 @@ pub fn read(bytes: &[u8]) -> Result<Loaded, DocxError> {
     };
     let mut styles = None;
     let mut theme = None;
+    let mut settings = None;
     for r in rels {
         let name = resolve(&r.target);
         match r.kind.as_str() {
             "styles" => styles = part(&mut zip, &name)?,
             "theme" => theme = part(&mut zip, &name)?,
+            "settings" => settings = part(&mut zip, &name)?.map(|xml| (name, xml)),
             "hyperlink" => {
                 parts.links.insert(r.id, r.target);
             }
@@ -123,6 +128,18 @@ pub fn read(bytes: &[u8]) -> Result<Loaded, DocxError> {
         parts.style_ids = ids;
     }
     let mut loaded = read::document(&document, &parts)?;
+    // A damaged settings part costs the merge source, not the document.
+    if let Some((name, xml)) = settings {
+        let rels_name = match name.rsplit_once('/') {
+            Some((dir, file)) => format!("{dir}/_rels/{file}.rels"),
+            None => format!("_rels/{name}.rels"),
+        };
+        let rels = match part(&mut zip, &rels_name) {
+            Ok(Some(x)) => read::rels(&x).unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        loaded.merge_source = read::merge_source(&xml, &rels).unwrap_or(None);
+    }
     // A damaged property part costs the label, not the document.
     if let Ok(Some(xml)) = part(&mut zip, ai::PART)
         && let Ok(Some(ranges)) = read::custom_property(&xml, ai::RANGES)

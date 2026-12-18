@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Color32, Id, Margin, Response, RichText, Stroke, Ui, vec2};
 use serde_json::json;
-use vs_ai_client::{Provider, Status, Stop, group as thousands};
+use vs_ai_client::{Kind, Provider, Status, Stop, group as thousands};
 use vw_agent::PageFacts;
 use vw_agent::assist::{Scope, Selection, Task, Tone};
 use vw_doc::{BlockId, Document};
@@ -493,7 +493,7 @@ impl VietWordApp {
                 self.editor.fix(self.session.doc());
                 self.page.reveal_caret();
                 match done {
-                    Ok(()) => self.say(ctx, "Đã đưa vào tài liệu. Ctrl+Z để hoàn tác.", false),
+                    Ok(()) => self.say(ctx, "Đã đưa vào tài liệu.", false),
                     Err(why) => self.say(ctx, why, true),
                 }
             }
@@ -712,10 +712,17 @@ impl VietWordApp {
         };
         let place = if provider.is_local() {
             "chạy trên máy, không gửi đi đâu".to_owned()
+        } else if provider.kind == Kind::ClaudeCode {
+            "gửi tới Anthropic qua Claude Code".to_owned()
+        } else if provider.kind == Kind::ChatGpt {
+            "Đang dùng gói ChatGPT".to_owned()
         } else {
             format!("gửi tới {}", provider.host())
         };
         self.account_menu(ui, &provider, &format!("{} · {place}", model.id), &mut out);
+        if provider.kind == Kind::ChatGpt {
+            ui.hyperlink_to("Quản lý hạn mức", vs_ai_client::CHATGPT_USAGE);
+        }
         // What to do with the proposal and the request box stay in sight at the bottom.
         egui::Panel::bottom("assistant-foot")
             .resizable(false)
@@ -734,11 +741,6 @@ impl VietWordApp {
             .stick_to_bottom(true)
             .show(ui, |ui| {
                 ui.add_space(6.0);
-                if self.panes.history.is_empty() && self.assistant.card().is_none() {
-                    ui.label(muted(
-                        "Hỏi, giao việc, hoặc bôi đen một đoạn rồi chọn Viết lại, Tóm tắt. Trợ lý chỉ sửa tài liệu khi bạn bấm Chấp nhận hoặc Chèn.",
-                    ));
-                }
                 for turn in &self.panes.history {
                     you_said(ui, &turn.you);
                     boxed(ui, theme::CARD, |ui| {
@@ -804,16 +806,7 @@ impl VietWordApp {
                 if tool_small(ui, Icon::New, "Cuộc trò chuyện mới").clicked() {
                     out.push(Act::NewChat);
                 }
-                let gate = if agents_on {
-                    "Cổng: bật"
-                } else {
-                    "Cổng: tắt"
-                };
-                let r = quick(ui, Icon::Plug, gate, true)
-                    .on_hover_text("Cho một ứng dụng AI có hỗ trợ MCP điều khiển VietWord");
-                if r.clicked() {
-                    out.push(Act::Settings(SettingsTab::Agents));
-                }
+                gate_sign(ui, agents_on, out);
             });
         });
         ui.horizontal_wrapped(|ui| {
@@ -965,7 +958,6 @@ impl VietWordApp {
             }
         }
         let rows = if self.panes.task.is_some() { 8 } else { 3 };
-        let name = ui.label(muted("Yêu cầu cho trợ lý"));
         let field = ui.add(
             egui::TextEdit::multiline(&mut self.panes.request)
                 .desired_width(f32::INFINITY)
@@ -974,9 +966,9 @@ impl VietWordApp {
                     egui::Modifiers::SHIFT,
                     egui::Key::Enter,
                 ))
-                .hint_text("Hỏi hoặc giao việc, ví dụ: viết mở đầu cho báo cáo về thư viện số. Enter để gửi, Shift+Enter xuống dòng."),
+                .hint_text("Hỏi hoặc giao việc…"),
         );
-        let field = field.labelled_by(name.id);
+        let field = field.accessible_name("Yêu cầu cho trợ lý");
         let enter = field.has_focus()
             && ui.input(|i| i.key_pressed(egui::Key::Enter) && i.modifiers.is_none());
         if enter && !self.panes.request.trim().is_empty() {
@@ -1239,18 +1231,16 @@ fn pane_head(ui: &mut Ui, title: &str, close: Act, gate: bool, out: &mut Vec<Act
             if tool_small(ui, Icon::Gear, "Cài đặt AI").clicked() {
                 out.push(Act::Settings(SettingsTab::Model));
             }
-            let label = if gate {
-                "Cổng: bật"
-            } else {
-                "Cổng: tắt"
-            };
-            let r = quick(ui, Icon::Plug, label, true)
-                .on_hover_text("Cho một ứng dụng AI có hỗ trợ MCP điều khiển VietWord");
-            if r.clicked() {
-                out.push(Act::Settings(SettingsTab::Agents));
-            }
+            gate_sign(ui, gate, out);
         });
     });
+}
+
+/// While outside agents may come in, a plug that opens their settings; nothing otherwise.
+fn gate_sign(ui: &mut Ui, open: bool, out: &mut Vec<Act>) {
+    if open && tool_small(ui, Icon::Plug, "Cổng cho agent đang bật").clicked() {
+        out.push(Act::Settings(SettingsTab::Agents));
+    }
 }
 
 fn card_view(
@@ -1404,11 +1394,9 @@ fn card_foot(ui: &mut Ui, card: &Card, out: &mut Vec<Act>) {
         Stage::Done(stop) => stop,
         Stage::Placed => {
             ui.label(
-                RichText::new(
-                    "Đã đưa vào tài liệu, có nhãn \u{201c}do AI tạo\u{201d}. Ctrl+Z để hoàn tác.",
-                )
-                .size(12.5)
-                .color(theme::SAVED_FG),
+                RichText::new("Đã đưa vào tài liệu.")
+                    .size(12.5)
+                    .color(theme::SAVED_FG),
             );
             return;
         }

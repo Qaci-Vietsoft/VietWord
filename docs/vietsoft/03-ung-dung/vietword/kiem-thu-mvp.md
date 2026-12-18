@@ -99,7 +99,7 @@ Chỉ xét các dòng có đợt MVP. "Có": dùng được trong bản này. "M
 | Tham chiếu | Trích dẫn và danh mục tài liệu | Chưa có | Hoãn theo yêu cầu (không cần cho MVP hôm nay) |
 | Tham chiếu | Chú thích hình, bảng; danh mục hình | Một phần | Chú thích "Hình", "Bảng" có; danh mục hình chưa |
 | Tham chiếu | Tham chiếu chéo | Chưa có | |
-| Gửi thư | Trộn thư cơ bản | Chưa có | |
+| Gửi thư | Trộn thư cơ bản | Có (17/12/2026) | Danh sách .xlsx, .csv (UTF-8, Windows-1258); chèn trường; xem trước từng bản; trộn ra tài liệu mới; số tiền bằng chữ miền Bắc/Nam; hỏi trước khi kết nối nguồn ghi trong tệp. Chưa có .xls/.ods, lọc bản ghi, quy tắc IF, phong bì, nhãn, gửi email |
 | Xem lại | Chính tả | Chưa có | |
 | Xem lại | Đếm từ | Có | |
 | Xem lại | Bình luận (mới, trả lời, xong) | Một phần | Thêm, xóa, ngăn bình luận có; trả lời từ Word được giữ, chưa trả lời được trong VietWord |

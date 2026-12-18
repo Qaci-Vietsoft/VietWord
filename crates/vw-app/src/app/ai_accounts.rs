@@ -22,8 +22,10 @@ pub(super) enum Pick {
 }
 
 impl Pick {
-    pub(super) const ALL: [Pick; 8] = [
+    pub(super) const ALL: [Pick; 10] = [
         Pick::Gateway,
+        Pick::Key(Kind::ClaudeCode),
+        Pick::Key(Kind::ChatGpt),
         Pick::Key(Kind::Anthropic),
         Pick::Key(Kind::OpenAi),
         Pick::Key(Kind::Gemini),
@@ -42,6 +44,8 @@ impl Pick {
             Pick::Key(Kind::OpenRouter) => "OpenRouter",
             Pick::Key(Kind::Custom) => "Máy chủ khác",
             Pick::Key(Kind::Gateway) => "Tài khoản tổ chức",
+            Pick::Key(Kind::ClaudeCode) => "Claude Code trên máy",
+            Pick::Key(Kind::ChatGpt) => "Gói ChatGPT của bạn",
             Pick::Key(Kind::Ollama | Kind::LmStudio) | Pick::Local => "Mô hình trên máy",
             Pick::Agents => "Ứng dụng AI bạn đang dùng",
         }
@@ -49,21 +53,17 @@ impl Pick {
 
     pub(super) fn about(self) -> &'static str {
         match self {
-            Pick::Gateway => {
-                "Nhanh nhất: vào tài khoản trên trình duyệt, bấm cho phép là dùng được. Không phải dán khóa."
-            }
-            Pick::Key(Kind::Anthropic) => "Khóa API từ Claude Console. Trả theo lượng dùng.",
-            Pick::Key(Kind::OpenAi) => "Khóa API từ OpenAI Platform. Trả theo lượng dùng.",
-            Pick::Key(Kind::Gemini) => "Khóa từ Google AI Studio. Có gói miễn phí.",
-            Pick::Key(Kind::OpenRouter) => "Một khóa dùng được mô hình của nhiều hãng.",
-            Pick::Key(Kind::Custom) => "Địa chỉ tương thích OpenAI, ví dụ máy chủ của trường.",
-            Pick::Key(Kind::Gateway) => {
-                "Đăng nhập bằng tài khoản trường hoặc công ty là dùng được. Tổ chức lo khóa và chi phí."
-            }
-            Pick::Key(Kind::Ollama | Kind::LmStudio) | Pick::Local => {
-                "Ollama hoặc LM Studio. Miễn phí, không gửi đi đâu."
-            }
-            Pick::Agents => "Claude Desktop, Cursor… làm việc trong VietWord bằng gói của bạn.",
+            Pick::Gateway => "Một chạm qua OpenRouter",
+            Pick::Key(Kind::Anthropic) => "Khóa API Claude",
+            Pick::Key(Kind::OpenAi) => "Khóa API OpenAI",
+            Pick::Key(Kind::Gemini) => "Khóa API Gemini",
+            Pick::Key(Kind::OpenRouter) => "Khóa API OpenRouter",
+            Pick::Key(Kind::Custom) => "Máy chủ tương thích OpenAI",
+            Pick::Key(Kind::Gateway) => "Tài khoản trường, công ty",
+            Pick::Key(Kind::Ollama | Kind::LmStudio) | Pick::Local => "Ollama, LM Studio",
+            Pick::Key(Kind::ChatGpt) => "Gói Plus, Pro",
+            Pick::Key(Kind::ClaudeCode) => "Gói Claude Pro, Max",
+            Pick::Agents => "Claude Desktop, Cursor qua MCP",
         }
     }
 
@@ -77,6 +77,8 @@ impl Pick {
             Pick::Key(Kind::OpenRouter) => ("R", Color32::from_rgb(0x5B, 0x4B, 0xC4)),
             Pick::Key(Kind::Custom) => ("…", theme::MUTED_FG),
             Pick::Key(Kind::Gateway) => ("T", Color32::from_rgb(0x0F, 0x76, 0x6E)),
+            Pick::Key(Kind::ClaudeCode) => ("C", Color32::from_rgb(0x8A, 0x45, 0x2A)),
+            Pick::Key(Kind::ChatGpt) => ("G", Color32::from_rgb(0x10, 0x7C, 0x5E)),
             Pick::Key(Kind::Ollama | Kind::LmStudio) | Pick::Local => {
                 ("M", Color32::from_rgb(0x16, 0x65, 0x34))
             }
