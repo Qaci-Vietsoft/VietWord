@@ -284,6 +284,12 @@ fn the_tab_goes_step_by_step_and_asks_how_to_read_amounts_only_when_needed() {
     w.click("Chèn trường");
     w.click("SoTien bằng chữ");
     assert!(w.has("Miền Nam") && w.has("Miền Bắc"));
+    let width = w.0.ctx.content_rect().width();
+    let last = w.0.get_by_label("Lưu mỗi người một tệp").rect().right();
+    assert!(
+        last <= width,
+        "the tab fits a laptop window: {last} > {width}"
+    );
 }
 
 // WRD-F8.1 "Chỉ trộn những người được chọn, theo thứ tự đã xếp".
