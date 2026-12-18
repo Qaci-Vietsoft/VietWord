@@ -494,6 +494,28 @@ impl Assistant {
         })
     }
 
+    /// Puts the answer in after the paragraph the caret was in, laid out as written, and
+    /// applies the theme that came with it, all as one undo step (WRD-F12.6).
+    pub fn accept_styled(&mut self, s: &mut Session) -> Result<(), String> {
+        let (tracking, user) = (s.tracking(), s.user_name().to_owned());
+        self.place(s, |doc, card| {
+            let t = card.theme.as_ref().ok_or(AssistError::NoTheme)?;
+            let mut calls = assist::insert_calls(doc, card.ask.after, &card.text)?;
+            // The theme goes on the paragraphs as they will be: a copy takes the same ids.
+            let mut scratch = Session::new(doc.clone());
+            scratch.set_tracking(tracking);
+            scratch.set_user_name(&user);
+            let origin = Origin::Assistant {
+                model: card.model.clone(),
+            };
+            scratch
+                .run_batch(&calls, &origin, false)
+                .map_err(|_| AssistError::Moved)?;
+            calls.extend(theme::calls(scratch.doc(), t)?);
+            Ok(calls)
+        })
+    }
+
     /// Puts the proposed theme into the document, as one undo step (WRD-F12.6).
     pub fn apply_theme(&mut self, s: &mut Session) -> Result<(), String> {
         self.place(s, |doc, card| {

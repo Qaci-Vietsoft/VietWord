@@ -712,5 +712,6 @@ fn kind(k: ParamKind) -> &'static str {
         ParamKind::Bool => "boolean",
         ParamKind::Number => "number",
         ParamKind::Object => "object",
+        ParamKind::Array => "array",
     }
 }

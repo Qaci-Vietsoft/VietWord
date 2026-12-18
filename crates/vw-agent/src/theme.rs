@@ -136,7 +136,14 @@ pub fn prose(answer: &str) -> String {
 /// What of an answer goes into the document: the answer without its theme block, or nothing
 /// when that is only a line about the theme.
 pub fn body(answer: &str) -> Option<String> {
-    Some(answer.to_owned())
+    let prose = prose(answer);
+    let lines = prose.lines().filter(|l| !l.trim().is_empty()).count();
+    let content = if block(answer).is_some() {
+        lines >= 2 || prose.trim_start().starts_with('#')
+    } else {
+        lines >= 1
+    };
+    content.then_some(prose)
 }
 
 fn parse(inside: &str) -> Option<Theme> {
@@ -395,21 +402,20 @@ pub fn calls(doc: &Document, theme: &Theme) -> Result<Vec<Call>, AssistError> {
     let text = p.text();
     let mut len = text.len();
     if let Some(ornament) = t.ornament {
+        // A theme's ornament is the same either side; one emoji at an end is the title's own.
         let end = ornament_len(text, true);
-        if end > 0 {
+        let start = ornament_len(&text[..len - end], false);
+        let paired = end > 0 && start > 0 && text[..start].trim() == text[len - end..].trim();
+        if paired {
             calls.push(call(
                 "text.delete",
                 json!({"target": target, "start": len - end, "end": len}),
             ));
-            len -= end;
-        }
-        let start = ornament_len(&text[..len], false);
-        if start > 0 {
             calls.push(call(
                 "text.delete",
                 json!({"target": target, "start": 0, "end": start}),
             ));
-            len -= start;
+            len -= end + start;
         }
         if let Some(c) = ornament.filter(|_| len > 0) {
             let (before, after) = (format!("{c} "), format!(" {c}"));
@@ -482,5 +488,23 @@ pub(crate) fn guide(doc: &Document) -> String {
             "không có"
         },
     );
+    g.push_str(LAYOUT);
     g
 }
+
+/// How the model lays out what it writes (WRD-F12.6); VietWord reads these marks into styles and
+/// character formats.
+const LAYOUT: &str = "\n\nKhi soạn nội dung (thư, thiệp, thông báo, lời mời, báo cáo…), luôn trình bày sẵn, đừng trả chữ trơn. VietWord đọc các dấu sau thành định dạng thật:\n\
+- \"# \" đầu dòng: tiêu đề của tài liệu; \"## \" đề mục; \"### \" đề mục nhỏ; \"- \" một ý trong danh sách.\n\
+- **chữ đậm**, *chữ nghiêng*, [chữ màu]{color=#RRGGBB}.\n\
+- {.center} hoặc {.right} ở cuối dòng để canh giữa hoặc canh phải dòng đó.\n\
+- Thư, thiệp mừng: dòng tiêu đề \"# \"; lời chào in đậm, tên người nhận tô màu nhấn; tô đậm hoặc nghiêng vài cụm quan trọng; lời chúc chính canh giữa; ký tên canh phải; điểm xuyết vài emoji hợp dịp (🎄🎁⭐🌸🧧…) ở tiêu đề và lời chúc, đừng lạm dụng.\n\
+- Nội dung cho một dịp hay chủ đề (Giáng sinh, Tết, sinh nhật, khai trương…) thì sau nội dung thêm đúng một khối dinh-dang hợp với nó, màu nhấn trong nội dung cùng bảng màu với khối.\n\
+- Khi chỉ được nhờ định dạng tài liệu có sẵn, chỉ viết một câu giới thiệu rồi khối dinh-dang.\n\
+Ví dụ cách trình bày một tấm thiệp:\n\
+# Thiệp mừng năm mới 🌸\n\
+**Kính gửi** [Quý đối tác]{color=#C62828},\n\
+Năm qua, sự đồng hành của Quý đối tác là *món quà quý giá nhất* với chúng tôi.\n\
+**Chúc Quý đối tác năm mới an khang, thịnh vượng!** 🧧 {.center}\n\
+Trân trọng, {.right}\n\
+**Công ty Hoa Mai** {.right}";

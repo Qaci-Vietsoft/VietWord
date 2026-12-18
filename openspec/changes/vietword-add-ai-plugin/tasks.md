@@ -63,5 +63,6 @@
 - [x] 8.1 `design.set` nhận `heading_font`: phông của tiêu đề và đề mục, lưu vào kiểu trong .docx, đọc lại được — *nhánh `feat/ai-theme`*
 - [x] 8.2 `vw_agent::theme`: đọc bộ định dạng từ câu trả lời, giữ tương phản, lọc phông và hoa văn, ra lệnh `design.set`, `text.*`, `para.set_props`; áp lại thay hoa văn cũ — *nhánh `feat/ai-theme`*
 - [x] 8.3 Câu lệnh "Hỏi trợ lý" dạy mô hình trả bộ định dạng khi được nhờ định dạng; thẻ xem trước và nút Áp dụng định dạng, một bước Hoàn tác — *nhánh `feat/ai-theme`: đã thử với Claude Code (haiku) thật trên Windows*
+- [x] 8.6 Nội dung trợ lý soạn được trình bày sẵn: `# ` thành Tiêu đề tài liệu, `##` đề mục, `- ` danh sách, **đậm**, *nghiêng*, màu chữ, canh giữa/phải; `para.insert` nhận `align` và `runs`. Thư cho một dịp đi kèm bộ định dạng: nút Chèn và định dạng (một bước Hoàn tác) và Chỉ chèn chữ — *nhánh `feat/ai-theme`*
 - [x] 8.4 Phông emoji của hệ điều hành làm phông dự phòng; thêm Palatino Linotype, Constantia, Candara, Corbel — *nhánh `feat/ai-theme`: Windows có Segoe UI Emoji/Symbol; macOS, Linux tìm Apple Color Emoji, Noto Color Emoji nhưng chưa thử*
 - [x] 8.5 Hướng dẫn người dùng: nhờ trợ lý định dạng — *nhánh `feat/ai-theme`: [huong-dan-ai.md](../../../docs/vietsoft/03-ung-dung/vietword/huong-dan-ai.md)*
