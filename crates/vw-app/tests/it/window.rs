@@ -506,7 +506,13 @@ fn the_policy_switches_the_buttons_off_and_editing_goes_on() {
         w.shows("Tổ chức của bạn đã tắt tính năng AI"),
         "the pane says why"
     );
-    for button in ["Viết lại", "Tóm tắt", "Tóm tắt bài", "Dàn ý", "Tác vụ mẫu"] {
+    for button in [
+        "Viết lại",
+        "Tóm tắt",
+        "Tóm tắt bài",
+        "Dàn ý",
+        "Trình bày tài liệu này bằng AI",
+    ] {
         assert!(w.disabled(button), "{button}");
     }
     w.click("Cài đặt AI");
@@ -529,8 +535,8 @@ fn the_assistant_sits_beside_the_page_and_keeps_the_conversation() {
     let pane = egui::Modifiers::COMMAND | egui::Modifiers::ALT;
     w.0.key_press_modifiers(pane, egui::Key::I);
     w.0.run_ok();
-    assert!(w.has("Gửi yêu cầu"), "Ctrl+Alt+I opens the pane");
-    let send = w.0.get_by_label("Gửi yêu cầu").rect();
+    assert!(w.has("Gửi"), "Ctrl+Alt+I opens the pane");
+    let send = w.0.get_by_label("Gửi").rect();
     let write = w.0.get_by_label("Viết lại").rect();
     let width = w.0.ctx.content_rect().width();
     assert!(
@@ -566,7 +572,7 @@ fn the_assistant_sits_beside_the_page_and_keeps_the_conversation() {
     assert!(!w.shows(&first) && !w.shows(question));
     w.0.key_press_modifiers(pane, egui::Key::I);
     w.0.run_ok();
-    assert!(!w.has("Gửi yêu cầu"), "Ctrl+Alt+I closes it again");
+    assert!(!w.has("Gửi"), "Ctrl+Alt+I closes it again");
 }
 
 /// The addresses the window asked the system to open in the last frame.
@@ -1067,26 +1073,18 @@ fn the_page_takes_keys_while_an_answer_comes() {
     assert!(!w.shows("Ý hai"));
 }
 
-// AI-F11, Scenario: Cài gói của khoa: the prompt is shown whole and changed before it is sent.
+// AI-F11 (bỏ khỏi VietWord), Scenario: Không có tác vụ mẫu
 #[test]
-fn a_pack_task_is_read_and_changed_before_it_is_sent() {
-    let server = Server::start(reply("Em xin cảm ơn thầy cô."));
+fn there_are_no_task_packs_in_the_pane_or_the_settings() {
+    let server = Server::start(reply("ok"));
     let desk = Desk::with_model(Kind::Custom, &server);
     let mut w = desk.open(Some(&desk.file(&[PLAIN])));
-    let pack = vs_task_pack::Pack::sample().expect("our pack");
-    let task = &pack.tasks[0];
     w.open_assistant();
-    w.click("Tác vụ mẫu");
-    w.click(&task.name);
-    assert!(w.shows(task.prompt.trim()));
-    assert!(server.sent().is_empty());
-    w.type_in(
-        "Yêu cầu cho trợ lý",
-        "Viết lời cảm ơn thật ngắn, nhắc tên cô Hà.",
-    );
-    w.click("Gửi yêu cầu");
-    w.wait("the answer", |w| w.shows("Em xin cảm ơn"));
-    assert!(server.sent()[0].contains("nhắc tên cô Hà"));
+    assert!(w.has("Dàn ý"), "the pane is open");
+    assert!(!w.has("Tác vụ mẫu"));
+    w.click("Cài đặt AI");
+    assert!(w.has("Nhật ký AI"), "the other settings are there");
+    assert!(!w.has("Gói tác vụ"));
 }
 
 type Outcome = Result<Value, String>;
@@ -1591,8 +1589,8 @@ fn the_assistant_says_only_what_is_needed() {
     w.click("Cài đặt AI");
     assert!(w.has(MORE));
     assert!(!w.shows("Nhanh nhất"), "no paragraph above the cards");
-    w.click("Gói tác vụ");
-    assert!(!w.shows("Gói tác vụ là"), "no paragraph above the packs");
+    w.click("Nhật ký AI");
+    assert!(!w.shows("Nhật ký AI là"), "no paragraph above the log");
 }
 
 const OPENING: &str = "Viết đoạn mở đầu cho báo cáo về thư viện số";
@@ -2040,5 +2038,79 @@ fn one_touch_without_an_account_opens_the_setup() {
     w.click("Thiết lập tự động");
     w.wait("the setup", |w| w.shows(SETUP));
     assert!(w.shows("Chưa tìm thấy tài khoản AI đã đăng nhập trên máy"));
+    assert_eq!(in_use(&w), None);
+}
+
+// vietword-ai, "Ngăn Trợ lý AI cùng kiểu với VietSlide", Scenario: Ngăn trống khi đã kết nối
+#[test]
+fn the_empty_pane_is_laid_out_as_in_vietslide() {
+    let server = Server::start(reply("ok"));
+    let desk = Desk::with_model(Kind::Custom, &server);
+    let mut w = desk.open(Some(&desk.file(&[PLAIN])));
+    w.open_assistant();
+    assert!(w.shows("Trợ lý AI VietWord"));
+    assert!(w.shows(&format!("Mô hình trên máy · {MODEL}")));
+    assert!(w.shows("Sẵn sàng hỗ trợ tài liệu"));
+    for button in [
+        "Trình bày tài liệu này bằng AI",
+        "Viết lại",
+        "Tóm tắt",
+        "Tóm tắt bài",
+        "Dàn ý",
+        "Cuộc trò chuyện mới",
+        "Cài đặt AI",
+        "Đóng bảng",
+        "Nhãn AI",
+        "Hoàn tác thay đổi vừa rồi",
+        "Gửi",
+    ] {
+        assert!(w.has(button), "{button}");
+    }
+    assert!(w.shows("AI đã kết nối"));
+    // A hint is painted in the empty box; it is not a name a screen reader reads.
+    let painted = w.painted();
+    assert!(
+        painted
+            .iter()
+            .any(|t| t.contains("Nhập yêu cầu cho AI VietWord")),
+        "{painted:?}"
+    );
+}
+
+// vietword-ai, "Ngăn Trợ lý AI cùng kiểu với VietSlide", Scenario: Trình bày tài liệu bằng một nút
+#[test]
+fn one_button_asks_to_lay_out_the_whole_document() {
+    let server = Server::start(reply("Đã xem tài liệu."));
+    let desk = Desk::with_model(Kind::Custom, &server);
+    let mut w = desk.open(Some(&desk.file(&[PLAIN])));
+    w.open_assistant();
+    let before = w.texts();
+    w.click("Trình bày tài liệu này bằng AI");
+    w.wait("the request", |_| !server.sent().is_empty());
+    let sent = server.sent()[0].clone();
+    assert!(sent.contains("Trình bày"), "a request to lay it out");
+    assert!(
+        sent.contains("dữ liệu thì chưa nhiều lắm"),
+        "with the document"
+    );
+    w.wait("the answer", |w| w.shows("Đã xem tài liệu"));
+    assert_eq!(w.texts(), before, "nothing changes before it is applied");
+}
+
+// platform-ai-gateway, "Cấu hình Trợ lý AI chung", Scenario: Gỡ Claude Code khỏi danh sách tài khoản
+#[test]
+fn claude_code_in_use_can_be_removed_from_the_accounts() {
+    let mut desk = Desk::new();
+    claude_code(&mut desk, r#"{"loggedIn":true,"authMethod":"claude.ai"}"#);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Cài đặt AI");
+    w.wait("Claude Code signed in", |w| w.shows("Đã đăng nhập"));
+    w.click("Dùng");
+    w.wait("in use", |w| in_use(w).is_some());
+    assert_eq!(in_use(&w).map(|(k, _)| k), Some(Kind::ClaudeCode));
+    w.click("Gỡ");
+    let kept = w.app().assistant().ai().accounts();
+    assert!(kept.iter().all(|p| p.kind != Kind::ClaudeCode), "{kept:?}");
     assert_eq!(in_use(&w), None);
 }
