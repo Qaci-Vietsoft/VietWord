@@ -55,6 +55,9 @@ impl With {
     }
 }
 
+/// How another theme is asked for, before the request it is for (WRD-F12.6).
+const ANOTHER: &str = "Một bộ định dạng khác hẳn bộ vừa rồi, vẫn đúng yêu cầu: ";
+
 /// An AI matter a button asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Act {
@@ -445,10 +448,12 @@ impl VietWordApp {
                 self.remember(None);
                 self.share_history();
                 self.panes.show_card = true;
-                let other = Ask {
-                    request: "Thử một kiểu khác.".to_owned(),
-                    ..ask
+                // The request is said again, or the model drifts from it.
+                let request = match ask.request.strip_prefix(ANOTHER) {
+                    Some(_) => ask.request.clone(),
+                    None => format!("{ANOTHER}{}", ask.request.trim()),
                 };
+                let other = Ask { request, ..ask };
                 self.assistant.ask(self.session.doc(), other);
             }
             Act::ApplyTheme => {
@@ -1489,24 +1494,27 @@ fn theme_view(ui: &mut Ui, prose: &str, t: &Theme, fonts: &Fonts) {
                 ("Màu tiêu đề", t.title_color),
                 ("Màu viền", border.as_ref().map(|b| b.color)),
             ];
-            for (what, c) in colours {
-                if let Some(c) = c {
-                    ui.horizontal(|ui| {
-                        let (r, resp) =
-                            ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
-                        resp.widget_info(|| {
-                            egui::WidgetInfo::labeled(egui::Role::Image, true, what)
-                        });
-                        ui.painter().rect_filled(r, 3, theme::rgb(c));
-                        ui.painter().rect_stroke(
-                            r,
-                            3,
-                            Stroke::new(1.0, theme::BORDER),
-                            egui::StrokeKind::Inside,
-                        );
-                        ui.label(RichText::new(what).size(12.5));
-                    });
-                }
+            for (what, c) in colours.into_iter().filter_map(|(w, c)| Some((w, c?))) {
+                // A square of the colour and its name, on one short line.
+                let (r, resp) = ui.allocate_exact_size(vec2(160.0, 18.0), egui::Sense::hover());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, what));
+                let chip =
+                    egui::Rect::from_min_size(r.left_center() - vec2(0.0, 6.0), vec2(12.0, 12.0));
+                let p = ui.painter();
+                p.rect_filled(chip, 3, theme::rgb(c));
+                p.rect_stroke(
+                    chip,
+                    3,
+                    Stroke::new(1.0, theme::BORDER),
+                    egui::StrokeKind::Inside,
+                );
+                p.text(
+                    r.left_center() + vec2(20.0, 0.0),
+                    egui::Align2::LEFT_CENTER,
+                    what,
+                    egui::FontId::proportional(12.5),
+                    ui.visuals().text_color(),
+                );
             }
             match &t.border {
                 Some(Some(b)) => {
