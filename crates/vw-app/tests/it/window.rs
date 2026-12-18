@@ -1747,6 +1747,75 @@ fn another_theme_is_asked_for_the_same_request() {
     );
 }
 
+/// A Christmas letter with its theme, as a model writes it.
+const LETTER: &str = r##"# Thư chúc mừng Giáng sinh 🎄
+**Kính gửi** [Quý khách hàng]{color=#B71C1C},
+Chúc Quý khách một mùa Giáng sinh *an lành*! {.center}
+Trân trọng, {.right}
+```dinh-dang
+{"name": "Giáng sinh", "body_font": "Cambria", "heading_color": "#B71C1C", "page_color": "#FFF8E7",
+ "border": {"style": "double", "color": "#1B5E20", "width": 1.5}, "ornament": "❄"}
+```"##;
+
+/// The paragraphs' texts that are not empty.
+fn written(w: &Window<'_>) -> Vec<String> {
+    w.texts().into_iter().filter(|t| !t.is_empty()).collect()
+}
+
+// WRD-F12.6, Scenario: Làm thư chúc Giáng sinh
+#[test]
+fn a_letter_goes_in_laid_out_and_in_its_theme_as_one_undo_step() {
+    let server = Server::start(reply(LETTER));
+    let desk = Desk::with_model(Kind::OpenAi, &server);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    ask_pane(&mut w, "làm thư chúc giáng sinh cho khách hàng");
+    w.click("Đồng ý");
+    w.click("Gửi đi");
+    w.wait("the letter", |w| w.has("Chèn và định dạng"));
+    assert!(w.has("Chỉ chèn chữ"));
+    assert!(w.shows("Kính gửi") && w.shows("Thư chúc mừng Giáng sinh"));
+    assert!(
+        !w.shows("**") && !w.shows("{.center}") && !w.shows("```"),
+        "no marks"
+    );
+    let before = w.app().session().doc().settings().clone();
+
+    w.click("Chèn và định dạng");
+    let doc = w.app().session().doc();
+    let title = doc.paragraphs().find(|p| p.style() == Some("Title"));
+    let title = title.expect("the title line is a Title");
+    assert_eq!(title.text(), "❄ Thư chúc mừng Giáng sinh 🎄 ❄");
+    assert_eq!(doc.settings().design.page_color, Some([0xFF, 0xF8, 0xE7]));
+    assert!(doc.settings().design.border.is_some());
+    let wished = doc.paragraphs().find(|p| p.text().starts_with("Chúc"));
+    assert_eq!(wished.map(|p| p.props().align), Some(vw_doc::Align::Center));
+
+    w.key(egui::Key::Z);
+    assert_eq!(w.app().session().doc().settings(), &before);
+    assert!(written(&w).is_empty(), "{:?}", w.texts());
+}
+
+// WRD-F12.6, Scenario: Chỉ chèn chữ
+#[test]
+fn only_the_letter_goes_in_when_asked() {
+    let server = Server::start(reply(LETTER));
+    let desk = Desk::with_model(Kind::OpenAi, &server);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    ask_pane(&mut w, "làm thư chúc giáng sinh cho khách hàng");
+    w.click("Đồng ý");
+    w.click("Gửi đi");
+    w.wait("the letter", |w| w.has("Chỉ chèn chữ"));
+    let before = w.app().session().doc().settings().clone();
+    w.click("Chỉ chèn chữ");
+    let doc = w.app().session().doc();
+    assert_eq!(doc.settings(), &before, "the theme stays out");
+    let title = doc.paragraphs().find(|p| p.style() == Some("Title"));
+    assert_eq!(title.map(|p| p.text()), Some("Thư chúc mừng Giáng sinh 🎄"));
+    assert_eq!(written(&w).len(), 4);
+}
+
 // WRD-F12.6, Scenario: Câu trả lời không phải bộ định dạng
 #[test]
 fn a_theme_that_cannot_be_read_is_not_offered() {

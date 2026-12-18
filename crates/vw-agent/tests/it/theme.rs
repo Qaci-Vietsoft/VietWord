@@ -276,3 +276,99 @@ fn asking_the_assistant_tells_the_model_how_to_answer_with_a_theme() {
     let rewrite = prompt(doc, &Task::Rewrite(Tone::Concise), &selection, "").expect("a prompt");
     assert!(!rewrite.system.contains("dinh-dang"));
 }
+
+// ---- content written with marks (WRD-F12.6, Scenario: Làm thư chúc Giáng sinh)
+
+/// A letter as a model writes it, the name in combining marks (NFD).
+const LETTER: &str = "# Thư chúc mừng Giáng sinh 🎄
+**Kính gửi** [Quy\u{301} kha\u{301}ch ha\u{300}ng]{color=#B71C1C},
+Chúc Quý khách một mùa Giáng sinh *an lành*! {.center}
+- Giảm giá 20% cho đơn hàng tháng 12
+Trân trọng, {.right}
+Giá 5 * 3 = 15 và **chưa đóng";
+
+/// The paragraphs after `after`, with their style, alignment and list.
+fn put_in(after_text: &str) -> (Session, Vec<BlockId>) {
+    let mut doc = Document::with_seed(33);
+    let after = doc.push_paragraph(after_text, None);
+    let mut s = Session::new(doc);
+    let calls = vw_agent::assist::insert_calls(s.doc(), after, LETTER).expect("commands");
+    s.run_batch(&calls, &assistant(), false)
+        .unwrap_or_else(|e| panic!("{}", e.error.message_vi()));
+    let ids = s.doc().paragraphs().map(|p| p.id()).collect();
+    (s, ids)
+}
+
+/// The format of the text at the first place `needle` is.
+fn format_at(s: &Session, id: BlockId, needle: &str) -> vw_doc::TextFormat {
+    let p = s.doc().paragraph(id).expect("known");
+    let start = p.text().find(needle).unwrap_or_else(|| panic!("{needle}"));
+    p.spans()
+        .into_iter()
+        .find(|(r, _)| r.contains(&start))
+        .map(|(_, f)| f.clone())
+        .expect("a span")
+}
+
+// WRD-F12.6, Scenario: Làm thư chúc Giáng sinh ("chữ đậm, chữ màu, căn giữa và emoji giữ đúng"):
+// a title line becomes a Title, marks become bold, italic and colour, a line's alignment comes
+// from its end, a dash makes a list, and marks that do not close stay as written; whether the
+// answer starts in an empty paragraph or after one with text.
+#[test]
+fn an_answer_written_with_marks_goes_in_formatted() {
+    let name = "Quy\u{301} kha\u{301}ch ha\u{300}ng";
+    for after in ["", "Ghi chú"] {
+        let (s, ids) = put_in(after);
+        let ids = if after.is_empty() {
+            ids
+        } else {
+            ids[1..].to_vec()
+        };
+        let p = |k: usize| s.doc().paragraph(ids[k]).expect("a paragraph");
+        let texts: Vec<&str> = (0..6).map(|k| p(k).text()).collect();
+        assert_eq!(
+            texts,
+            [
+                "Thư chúc mừng Giáng sinh 🎄",
+                &format!("Kính gửi {name},"),
+                "Chúc Quý khách một mùa Giáng sinh an lành!",
+                "Giảm giá 20% cho đơn hàng tháng 12",
+                "Trân trọng,",
+                "Giá 5 * 3 = 15 và **chưa đóng",
+            ],
+            "after {after:?}"
+        );
+        assert_eq!(p(0).style(), Some("Title"));
+        assert_eq!(format_at(&s, ids[1], "Kính").bold, Some(true));
+        assert_eq!(format_at(&s, ids[1], name).color, Some([0xB7, 0x1C, 0x1C]));
+        assert_ne!(format_at(&s, ids[1], ",").bold, Some(true));
+        assert_eq!(p(2).props().align, Align::Center);
+        assert_eq!(format_at(&s, ids[2], "an lành").italic, Some(true));
+        assert!(p(3).props().list.is_some());
+        assert_eq!(p(4).props().align, Align::Right);
+        assert!(format_at(&s, ids[1], "Kính").ai.is_some(), "labelled AI");
+    }
+}
+
+// WRD-F12.6: what goes into the document is the answer without its theme block; a theme with
+// only a line about it has nothing to put in.
+#[test]
+fn the_part_to_put_in_is_the_answer_without_its_theme() {
+    let with_theme = format!(
+        "{LETTER}\n```dinh-dang\n{{\"name\": \"Giáng sinh\", \"page_color\": \"#FFF8E7\"}}\n```"
+    );
+    let body = theme::body(&with_theme).expect("a letter");
+    assert!(body.starts_with("# Thư chúc mừng") && !body.contains("dinh-dang"));
+    assert_eq!(theme::body(CHRISTMAS), None);
+    assert_eq!(theme::body("Chào bạn").as_deref(), Some("Chào bạn"));
+}
+
+// WRD-F12.6: the model is told how to write a title, bold, colour and alignment.
+#[test]
+fn asking_tells_the_model_how_to_lay_out_what_it_writes() {
+    let (s, _) = report();
+    let p = prompt(s.doc(), &Task::Ask, &Scope::None, "làm thư chúc giáng sinh").expect("a prompt");
+    for mark in ["# ", "**", "{color=#", "{.center}"] {
+        assert!(p.system.contains(mark), "{mark}");
+    }
+}

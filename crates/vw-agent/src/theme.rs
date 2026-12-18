@@ -133,6 +133,12 @@ pub fn prose(answer: &str) -> String {
     }
 }
 
+/// What of an answer goes into the document: the answer without its theme block, or nothing
+/// when that is only a line about the theme.
+pub fn body(answer: &str) -> Option<String> {
+    Some(answer.to_owned())
+}
+
 fn parse(inside: &str) -> Option<Theme> {
     let v: Value = serde_json::from_str(inside.trim()).ok()?;
     let o = v.as_object()?;

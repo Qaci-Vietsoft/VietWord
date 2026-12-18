@@ -91,7 +91,7 @@ Trong một cuộc trò chuyện của bảng trợ lý, mỗi yêu cầu SHALL 
 - **THEN** chỉ có nút Chèn vào tài liệu, không có Thay bản đã chèn
 
 ### Requirement: Trợ lý định dạng tài liệu theo chủ đề (WRD-F12.6)
-Khi người dùng nhờ bảng trợ lý định dạng, trang trí hay đổi chủ đề ("định dạng theme giáng sinh", "thêm viền trang", "đổi phông cho trang trọng"), mô hình SHALL trả về một bộ định dạng chứ không phải chữ, và thẻ trả lời SHALL cho xem trước bộ đó (tên, màu, phông chữ thân bài và đề mục, mẫu viền) với nút "Áp dụng định dạng". Một bộ định dạng SHALL gồm những gì người dùng nhờ: phông và cỡ chữ thân bài, phông và màu của tiêu đề và đề mục, màu trang, viền trang, màu và hoa văn của dòng tiêu đề tài liệu. Áp dụng SHALL đi qua lệnh của `vw-engine` với nguồn là trợ lý và là một bước Hoàn tác; áp dụng một bộ mới SHALL thay bộ trước, không chồng thêm hoa văn. Hệ thống SHALL tự giữ cho chữ đọc được (độ tương phản chữ và nền từ 4,5:1, màu trang sáng), SHALL chỉ dùng phông có chữ tiếng Việt trong danh sách phông của VietWord, chỉ dùng hoa văn trong danh sách ký tự vẽ được, và câu trả lời không đọc được thành bộ định dạng SHALL được báo bằng tiếng Việt. Biểu tượng cảm xúc (emoji) trong câu trả lời và trong tài liệu SHALL hiện đúng hình, không thành ô vuông. Mã WRD-F12.6 là mã mới, cần BA thêm vào PRD.
+Khi người dùng nhờ bảng trợ lý định dạng, trang trí hay đổi chủ đề ("định dạng theme giáng sinh", "thêm viền trang", "đổi phông cho trang trọng"), mô hình SHALL trả về một bộ định dạng chứ không phải chữ, và thẻ trả lời SHALL cho xem trước bộ đó (tên, màu, phông chữ thân bài và đề mục, mẫu viền) với nút "Áp dụng định dạng". Một bộ định dạng SHALL gồm những gì người dùng nhờ: phông và cỡ chữ thân bài, phông và màu của tiêu đề và đề mục, màu trang, viền trang, màu và hoa văn của dòng tiêu đề tài liệu. Áp dụng SHALL đi qua lệnh của `vw-engine` với nguồn là trợ lý và là một bước Hoàn tác; áp dụng một bộ mới SHALL thay bộ trước, không chồng thêm hoa văn. Hệ thống SHALL tự giữ cho chữ đọc được (độ tương phản chữ và nền từ 4,5:1, màu trang sáng), SHALL chỉ dùng phông có chữ tiếng Việt trong danh sách phông của VietWord, chỉ dùng hoa văn trong danh sách ký tự vẽ được, và câu trả lời không đọc được thành bộ định dạng SHALL được báo bằng tiếng Việt. Biểu tượng cảm xúc (emoji) trong câu trả lời và trong tài liệu SHALL hiện đúng hình, không thành ô vuông. Khi người dùng nhờ soạn nội dung ("làm thư chúc Giáng sinh", "viết thiệp mời"), câu trả lời SHALL được trình bày sẵn: dòng tiêu đề dùng kiểu Tiêu đề tài liệu, đề mục dùng kiểu Đề mục, chữ đậm, nghiêng, chữ màu, căn lề và emoji trang trí; nội dung theo một dịp hay chủ đề SHALL kèm bộ định dạng hợp chủ đề, và thẻ trả lời SHALL có nút "Chèn và định dạng" đưa cả nội dung lẫn bộ định dạng vào tài liệu trong một bước Hoàn tác, cùng nút "Chỉ chèn chữ". Mã WRD-F12.6 là mã mới, cần BA thêm vào PRD.
 
 #### Scenario: Định dạng theo chủ đề Giáng sinh
 - **GIVEN** báo cáo có dòng tiêu đề kiểu Tiêu đề tài liệu, các đề mục và thân bài chữ đen trên nền trắng
@@ -115,6 +115,19 @@ Khi người dùng nhờ bảng trợ lý định dạng, trang trí hay đổi 
 - **GIVEN** trợ lý vừa đề xuất bộ "Giáng sinh ấm áp" cho yêu cầu "format theme giáng sinh cho tôi"
 - **WHEN** người dùng chọn Thử kiểu khác
 - **THEN** yêu cầu gửi đi nhắc lại yêu cầu ban đầu và kèm bộ vừa đề xuất, để bộ mới khác bộ cũ mà vẫn theo chủ đề Giáng sinh
+
+#### Scenario: Làm thư chúc Giáng sinh
+- **GIVEN** tài liệu trống
+- **WHEN** người dùng gõ "làm thư chúc giáng sinh cho khách hàng" và mô hình trả về lá thư có dòng tiêu đề, lời chào in đậm, tên khách màu đỏ, lời chúc căn giữa, emoji 🎄, kèm bộ định dạng "Giáng sinh"
+- **THEN** thẻ trả lời hiện lá thư đã trình bày, không hiện các dấu trình bày như `**` hay `{.center}`
+- **WHEN** người dùng chọn Chèn và định dạng
+- **THEN** dòng tiêu đề có kiểu Tiêu đề tài liệu, màu và hoa văn của bộ; chữ đậm, chữ màu, căn giữa và emoji giữ đúng; màu trang và viền trang đổi theo bộ
+- **AND** một lần Hoàn tác đưa tài liệu về như trước
+
+#### Scenario: Chỉ chèn chữ
+- **GIVEN** thẻ trả lời có lá thư và bộ định dạng
+- **WHEN** người dùng chọn Chỉ chèn chữ
+- **THEN** lá thư được chèn với cách trình bày của nó, còn màu trang, viền và phông của tài liệu giữ nguyên
 
 #### Scenario: Màu khó đọc được sửa
 - **GIVEN** mô hình đề xuất màu đề mục vàng nhạt trên màu trang trắng và màu trang tím đậm
