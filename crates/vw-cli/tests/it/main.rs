@@ -257,3 +257,60 @@ fn a_merge_runs_from_the_command_line_and_reports_blank_amounts() {
         ]
     );
 }
+
+/// `vietword-add-files-templates-mailmerge`, WRD-F8.1 "Chỉ trộn những người được chọn, theo thứ
+/// tự đã xếp" and "Lưu mỗi người một tệp", for agents (AR-01): rows left out, then one file a
+/// person named after a column.
+#[test]
+fn a_merge_from_the_command_line_leaves_rows_out_and_saves_one_file_each() {
+    let dir = temp_dir();
+    let template = notice(&dir);
+    let list = dir.join("danh sách.csv");
+    fs::write(
+        &list,
+        "HoTen,SoTien,Lop\nTrần Thị Hằng,105000,K18\nLê Văn Đức,200000,K19\nÂu Thị Bích,300000,K20\n",
+    )
+    .expect("written");
+    let out = dir.join("kết quả.docx");
+    let done = cli(&[&"merge", &template, &list, &out, &"--bo-dong", &"2"]);
+    assert!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    assert_eq!(stdout_json(&done)["records"], 2);
+    let merged = vw_docx::read(&fs::read(&out).expect("written"))
+        .expect("a docx")
+        .doc;
+    let text: Vec<String> = merged.paragraphs().map(|p| p.text().to_owned()).collect();
+    assert!(text.iter().all(|t| !t.contains("Lê Văn Đức")), "{text:?}");
+
+    let folder = dir.join("từng người");
+    let each = cli(&[
+        &"merge",
+        &template,
+        &list,
+        &folder,
+        &"--bo-dong",
+        &"2",
+        &"--tung-nguoi",
+        &"HoTen",
+    ]);
+    assert!(
+        each.status.success(),
+        "{}",
+        String::from_utf8_lossy(&each.stderr)
+    );
+    let mut names: Vec<String> = fs::read_dir(&folder)
+        .expect("a folder")
+        .map(|e| {
+            e.expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    assert_eq!(names, ["Trần Thị Hằng.docx", "Âu Thị Bích.docx"]);
+    assert_eq!(stdout_json(&each)["records"], 2);
+}
