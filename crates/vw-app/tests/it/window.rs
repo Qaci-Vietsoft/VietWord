@@ -1573,3 +1573,79 @@ fn the_assistant_says_only_what_is_needed() {
     w.click("Gói tác vụ");
     assert!(!w.shows("Gói tác vụ là"), "no paragraph above the packs");
 }
+
+const OPENING: &str = "Viết đoạn mở đầu cho báo cáo về thư viện số";
+const FIRST_TRY: &str = "Thư viện số giúp sinh viên tìm tài liệu nhanh hơn.";
+const SECOND_TRY: &str = "Thư viện số là nền tảng tra cứu học thuật của nhà trường.";
+
+/// A model that answers a request to do it again with another text.
+fn tries() -> Server {
+    Server::start(|body: &str| {
+        if body.contains("trang trọng hơn") {
+            SECOND_TRY.to_owned()
+        } else {
+            FIRST_TRY.to_owned()
+        }
+    })
+}
+
+/// Types a request in the pane and sends it.
+fn ask_pane(w: &mut Window<'_>, request: &str) {
+    w.type_in("Yêu cầu cho trợ lý", request);
+    w.0.key_press(egui::Key::Enter);
+    w.0.run_ok();
+}
+
+// WRD-F12.2, Scenario: Làm lại thay bản đã chèn
+#[test]
+fn asking_again_replaces_the_answer_put_in_before() {
+    let server = tries();
+    let desk = Desk::with_model(Kind::OpenAi, &server);
+    let mut w = desk.open(Some(&desk.file(&[PLAIN])));
+    w.open_assistant();
+    ask_pane(&mut w, OPENING);
+    w.click("Đồng ý");
+    w.click("Gửi đi");
+    w.click("Chèn vào tài liệu");
+    assert_eq!(w.texts(), [PLAIN, FIRST_TRY]);
+    assert!(w.has("Thử lại"), "the placed answer can be tried again");
+
+    ask_pane(&mut w, "Làm lại, trang trọng hơn");
+    w.click("Gửi đi");
+    w.wait("the second answer", |w| w.has("Thay bản đã chèn"));
+    let sent = server.sent();
+    assert!(
+        sent[1].contains(OPENING) && sent[1].contains(FIRST_TRY),
+        "the earlier turn goes with it"
+    );
+    assert!(w.has("Chèn thêm"));
+    w.click("Thay bản đã chèn");
+    assert_eq!(w.texts(), [PLAIN, SECOND_TRY]);
+    let doc = w.app().session().doc();
+    let placed = doc.paragraphs().nth(1).expect("the answer");
+    assert!(
+        placed.spans().iter().all(|(_, f)| f.ai.is_some()),
+        "labelled as written by AI"
+    );
+    w.key(egui::Key::Z);
+    assert_eq!(w.texts(), [PLAIN, FIRST_TRY]);
+}
+
+// WRD-F12.2, Scenario: Bản đã chèn không còn trong tài liệu
+#[test]
+fn an_answer_undone_is_not_offered_to_replace() {
+    let server = tries();
+    let desk = Desk::with_model(Kind::OpenAi, &server);
+    let mut w = desk.open(Some(&desk.file(&[PLAIN])));
+    w.open_assistant();
+    ask_pane(&mut w, OPENING);
+    w.click("Đồng ý");
+    w.click("Gửi đi");
+    w.click("Chèn vào tài liệu");
+    w.key(egui::Key::Z);
+    assert_eq!(w.texts(), [PLAIN]);
+    ask_pane(&mut w, "Làm lại, trang trọng hơn");
+    w.click("Gửi đi");
+    w.wait("the second answer", |w| w.has("Chèn vào tài liệu"));
+    assert!(!w.has("Thay bản đã chèn"));
+}

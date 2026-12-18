@@ -114,7 +114,12 @@ pub struct Assistant {
     claude_code: Provider,
     /// OpenAI's API and sign-in for the ChatGPT plan.
     chatgpt: (Provider, String),
+    /// The conversation so far, oldest first: what was asked and what came back.
+    earlier: Vec<(String, String)>,
 }
+
+/// How many earlier turns go with a request.
+const EARLIER_TURNS: usize = 6;
 
 /// How long a one-step connection waits for the person in the browser.
 const SIGN_IN_WAIT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
@@ -201,6 +206,7 @@ impl Assistant {
                 Provider::new(Kind::ChatGpt),
                 vs_ai_client::CHATGPT_AUTH.to_owned(),
             ),
+            earlier: Vec::new(),
         };
         a.read_packs();
         a
@@ -282,13 +288,27 @@ impl Assistant {
             card.title.clone_from(&prompt.name);
         }
         card.hidden = prompt.hidden.iter().map(|h| h.block).collect();
+        // The last turns go first, so that "again" or "shorter" means something.
+        let from = self.earlier.len().saturating_sub(EARLIER_TURNS);
+        let mut messages = Vec::new();
+        for (asked, answer) in &self.earlier[from..] {
+            messages.push(Message {
+                role: Role::Person,
+                text: asked.clone(),
+            });
+            messages.push(Message {
+                role: Role::Model,
+                text: answer.clone(),
+            });
+        }
+        messages.push(Message {
+            role: Role::Person,
+            text: prompt.user,
+        });
         let request = Request {
             task: card.title.clone(),
             system: prompt.system,
-            messages: vec![Message {
-                role: Role::Person,
-                text: prompt.user,
-            }],
+            messages,
             expect_chars: prompt.expect_chars,
         };
         let prepared = self.ai.prepare(request, &today());
@@ -426,9 +446,49 @@ impl Assistant {
         }
     }
 
+    /// The conversation the next request belongs to, oldest first: what was asked and what
+    /// came back. Empty for a new conversation.
+    pub fn set_earlier(&mut self, turns: Vec<(String, String)>) {
+        self.earlier = turns;
+    }
+
+    /// Puts the proposal in place of an earlier answer that became the paragraphs `placed`,
+    /// as [`Self::accept`] does.
+    pub fn accept_over(&mut self, s: &mut Session, placed: &[BlockId]) -> Result<(), String> {
+        self.place(s, |doc, card| {
+            if card.ask.task == Task::Outline {
+                assist::parse_outline(&card.text)
+                    .and_then(|items| assist::outline_over_calls(doc, placed, &items))
+            } else {
+                assist::answer_over_calls(doc, placed, &card.text)
+            }
+        })
+    }
+
     /// Puts the proposal into the document, labelled as written by the model, as one undo
     /// step. The error is in Vietnamese, and then nothing changed.
     pub fn accept(&mut self, s: &mut Session, place: Place) -> Result<(), String> {
+        self.place(s, |doc, card| {
+            let after = card.ask.after;
+            match (place, &card.ask.scope) {
+                (Place::Replace, Scope::Selection(sel)) if original(doc, sel) == card.original => {
+                    assist::replace_calls(doc, sel, &card.text)
+                }
+                (Place::Replace, _) => Err(AssistError::Moved),
+                (Place::Insert, _) if card.ask.task == Task::Outline => {
+                    assist::parse_outline(&card.text)
+                        .and_then(|items| assist::outline_calls(doc, after, &items))
+                }
+                (Place::Insert, _) => assist::insert_calls(doc, after, &card.text),
+            }
+        })
+    }
+
+    fn place(
+        &mut self,
+        s: &mut Session,
+        calls: impl FnOnce(&Document, &Card) -> Result<Vec<vw_engine::Call>, AssistError>,
+    ) -> Result<(), String> {
         let done = self
             .card
             .as_mut()
@@ -436,20 +496,7 @@ impl Assistant {
         let Some(card) = done else {
             return Err("Chưa có đề xuất nào để đưa vào tài liệu.".to_owned());
         };
-        let doc = s.doc();
-        let after = card.ask.after;
-        let calls = match (place, &card.ask.scope) {
-            (Place::Replace, Scope::Selection(sel)) if original(doc, sel) == card.original => {
-                assist::replace_calls(doc, sel, &card.text)
-            }
-            (Place::Replace, _) => Err(AssistError::Moved),
-            (Place::Insert, _) if card.ask.task == Task::Outline => {
-                assist::parse_outline(&card.text)
-                    .and_then(|items| assist::outline_calls(doc, after, &items))
-            }
-            (Place::Insert, _) => assist::insert_calls(doc, after, &card.text),
-        };
-        let calls = calls.map_err(|e| e.message_vi().to_owned())?;
+        let calls = calls(s.doc(), card).map_err(|e| e.message_vi().to_owned())?;
         let origin = Origin::Assistant {
             model: card.model.clone(),
         };

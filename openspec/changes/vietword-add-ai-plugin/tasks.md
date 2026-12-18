@@ -18,6 +18,7 @@
 - [x] 2.4 [NT] Test "Lần đầu gửi ra ngoài máy", "Che dữ liệu cá nhân trước khi gửi" trên VietWord — *nhánh `feat/ai-plugin`*
 - [x] 2.5 Ghi thay đổi với tác giả "AI (<tên mô hình>)" khi theo dõi thay đổi bật (D4) — *nhánh `feat/ai-plugin`*
 - [x] 2.6 Test "Viết lại văn phong học thuật", "Tổ chức tắt AI", "Theo dõi thay đổi đang bật" — *nhánh `feat/ai-plugin`*
+- [x] 2.7 Gửi kèm các lượt trước của cuộc trò chuyện; nút "Thay bản đã chèn", "Chèn thêm", "Thử lại" sau khi chèn; test "Làm lại thay bản đã chèn", "Bản đã chèn không còn trong tài liệu". Requirement mới, cần BA duyệt — *nhánh `fix/ai-ask-again`*
 
 ## 3. Tóm tắt và dàn ý
 

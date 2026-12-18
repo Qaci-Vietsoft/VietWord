@@ -74,6 +74,22 @@ Hệ thống SHALL tóm tắt tài liệu hoặc vùng chọn và tạo dàn ý 
 - **THEN** hệ thống báo tài liệu vượt giới hạn của mô hình và đề xuất tóm tắt theo từng chương hoặc chọn mô hình khác
 - **AND** hệ thống không tự cắt bớt tài liệu mà không báo
 
+### Requirement: Hỏi tiếp và làm lại trong một cuộc trò chuyện (WRD-F12.1, WRD-F12.2)
+Trong một cuộc trò chuyện của bảng trợ lý, mỗi yêu cầu SHALL gửi kèm các lượt trước (yêu cầu và câu trả lời, tối đa 6 lượt gần nhất) để mô hình hiểu những yêu cầu như "làm lại", "ngắn hơn"; "Cuộc trò chuyện mới" SHALL bỏ các lượt đó. Khi câu trả lời trước của cuộc trò chuyện đã được chèn vào tài liệu và phần đó còn trong tài liệu, câu trả lời sau SHALL có nút "Thay bản đã chèn" để thay phần đó bằng câu trả lời mới trong một bước Hoàn tác, vẫn có nhãn "do AI tạo"; nút "Chèn thêm" SHALL vẫn có. Thẻ của câu trả lời đã chèn SHALL có nút "Thử lại".
+
+#### Scenario: Làm lại thay bản đã chèn
+- **GIVEN** người dùng hỏi "Viết đoạn mở đầu cho báo cáo về thư viện số" và chọn Chèn vào tài liệu
+- **WHEN** người dùng gõ "Làm lại, trang trọng hơn" và gửi
+- **THEN** yêu cầu gửi đi có cả yêu cầu và câu trả lời lần trước
+- **WHEN** người dùng chọn Thay bản đã chèn
+- **THEN** câu trả lời mới nằm đúng chỗ câu trả lời cũ, câu trả lời cũ không còn, và có nhãn "do AI tạo"
+- **AND** một lần Hoàn tác đưa câu trả lời cũ trở lại
+
+#### Scenario: Bản đã chèn không còn trong tài liệu
+- **GIVEN** câu trả lời lần trước đã được chèn rồi người dùng bấm Hoàn tác
+- **WHEN** câu trả lời mới xong
+- **THEN** chỉ có nút Chèn vào tài liệu, không có Thay bản đã chèn
+
 ### Requirement: Cổng MCP cho agent bên ngoài (AI-F10)
 VietWord SHALL có cổng MCP tắt mặc định, chỉ nhận kết nối từ chính máy kèm mã truy cập, cho agent bên ngoài đọc tài liệu dạng gọn (dàn ý, đoạn theo ID) và chạy lệnh soạn thảo trên tệp trong các thư mục người dùng cho phép; sửa đổi của agent SHALL hiện dưới dạng thay đổi được theo dõi mang tên agent, mỗi lô lệnh hoàn tác được bằng một lần Hoàn tác; lệnh nhạy cảm (chia sẻ link, xóa tệp, ghi ra ngoài thư mục cho phép) SHALL cần người dùng xác nhận.
 
