@@ -8,7 +8,7 @@ use std::process::ExitCode;
 
 use serde_json::{Value, json};
 use vw_agent::CheckKind;
-use vw_doc::BlockId;
+use vw_doc::{BlockId, Document};
 use vw_engine::{Call, Origin, Positions, Session};
 use vw_layout::{Pages, Paginator};
 
@@ -24,10 +24,12 @@ const HELP: &str = "Cách dùng:
       Chạy một lô lệnh, đúng hết hoặc không gì cả. Lô là một mảng JSON các
       {\"command\": …, \"params\": {…}}; vị trí trong đoạn tính bằng ký tự.
       Kết quả ghi ra tệp --out, không bao giờ ghi đè tệp gốc.
-  vietword-cli merge <mẫu.docx> <danh sách.xlsx|.csv> <tệp ra.docx> [--mien-nam] [--map Trường=Cột]…
+  vietword-cli merge <mẫu.docx> <danh sách.xlsx|.csv> <tệp ra.docx | thư mục> [--mien-nam] [--map Trường=Cột]… [--bo-dong 2,5] [--tung-nguoi Cột]
       Trộn thư: mỗi dòng của danh sách thành một bản, mỗi bản một trang.
       Trường <cột>_BangChu đọc số tiền thành chữ (--mien-nam: lẻ, ngàn).
-      --map Trường=Cột lấy trường từ cột khác; --map Trường= để trống trường đó.";
+      --map Trường=Cột lấy trường từ cột khác; --map Trường= để trống trường đó.
+      --bo-dong 2,5 bỏ dòng 2 và 5 (dòng 1 là dòng đầu dưới tên cột).
+      --tung-nguoi Cột lưu mỗi người một tệp vào thư mục ra, tên tệp lấy từ cột đó.";
 
 /// Why the program stops: the person asked for something it does not take, or the work failed.
 enum Failure {
@@ -264,6 +266,7 @@ fn apply(rest: &[OsString]) -> Result<Value> {
 fn merge(rest: &[OsString]) -> Result<Value> {
     let mut files = Vec::new();
     let mut options = vw_mailmerge::Options::default();
+    let mut each_by: Option<String> = None;
     let mut it = rest.iter();
     while let Some(a) = it.next() {
         match a.to_str() {
@@ -278,6 +281,30 @@ fn merge(rest: &[OsString]) -> Result<Value> {
                     field.trim().to_owned(),
                     (!column.is_empty()).then(|| column.to_owned()),
                 );
+            }
+            Some("--bo-dong") => {
+                let rows = it.next().and_then(|m| m.to_str()).unwrap_or_default();
+                for part in rows.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+                    match part.parse::<usize>() {
+                        Ok(n) if n >= 1 => {
+                            options.skip.insert(n - 1);
+                        }
+                        _ => {
+                            return Err(Failure::Usage(format!(
+                                "Sau --bo-dong cần số dòng, ví dụ 2,5; \"{part}\" không phải số dòng."
+                            )));
+                        }
+                    }
+                }
+            }
+            Some("--tung-nguoi") => {
+                let column = it.next().and_then(|m| m.to_str()).unwrap_or_default();
+                if column.trim().is_empty() {
+                    return Err(Failure::Usage(
+                        "Sau --tung-nguoi cần tên cột đặt tên tệp, ví dụ HoTen.".into(),
+                    ));
+                }
+                each_by = Some(column.trim().to_owned());
             }
             _ => files.push(PathBuf::from(a)),
         }
@@ -302,6 +329,9 @@ fn merge(rest: &[OsString]) -> Result<Value> {
             list.columns.join(", ")
         )));
     }
+    if let Some(column) = each_by {
+        return merge_each(&doc, &list, &options, &column, out);
+    }
     let merged = vw_mailmerge::merge(&doc, &list, &options);
     let bytes = vw_docx::write(&merged.doc).map_err(|e| Failure::Failed(e.message_vi()))?;
     std::fs::write(out, bytes)
@@ -316,6 +346,57 @@ fn merge(rest: &[OsString]) -> Result<Value> {
         "blanks": blanks,
         "encoding": list.encoding.map(vw_mailmerge::Encoding::label),
         "out": out.display().to_string(),
+    }))
+}
+
+/// One file a person in the folder `out`, named after `column`; a file already there is kept.
+fn merge_each(
+    doc: &Document,
+    list: &vw_mailmerge::List,
+    options: &vw_mailmerge::Options,
+    column: &str,
+    out: &Path,
+) -> Result<Value> {
+    let wanted: String = column.to_lowercase();
+    let Some(at) = list
+        .columns
+        .iter()
+        .position(|c| c.trim().to_lowercase() == wanted)
+    else {
+        return Err(Failure::Failed(format!(
+            "Danh sách không có cột {column} để đặt tên tệp. Các cột có: {}. Chưa ghi tệp nào.",
+            list.columns.join(", ")
+        )));
+    };
+    let each = vw_mailmerge::merge_each(doc, list, options);
+    let rows: Vec<usize> = each.copies.iter().map(|c| c.row).collect();
+    let names = vw_mailmerge::file_names(list, &rows, at);
+    std::fs::create_dir_all(out)
+        .map_err(|e| Failure::Failed(format!("Không tạo được {}: {e}", out.display())))?;
+    let mut files = Vec::new();
+    for (copy, name) in each.copies.iter().zip(&names) {
+        let mut path = out.join(format!("{name}.docx"));
+        let mut n = 2;
+        while path.exists() {
+            path = out.join(format!("{name} ({n}).docx"));
+            n += 1;
+        }
+        let bytes = vw_docx::write(&copy.doc).map_err(|e| Failure::Failed(e.message_vi()))?;
+        std::fs::write(&path, bytes)
+            .map_err(|e| Failure::Failed(format!("Không ghi được {}: {e}", path.display())))?;
+        files.push(path.display().to_string());
+    }
+    let blanks: Vec<Value> = each
+        .blanks
+        .iter()
+        .map(|b| json!({"row": b.row, "field": b.field}))
+        .collect();
+    Ok(json!({
+        "records": each.copies.len(),
+        "blanks": blanks,
+        "encoding": list.encoding.map(vw_mailmerge::Encoding::label),
+        "out": out.display().to_string(),
+        "files": files,
     }))
 }
 

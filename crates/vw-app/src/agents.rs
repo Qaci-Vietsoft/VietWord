@@ -296,6 +296,39 @@ pub fn cursor_here() -> Option<PathBuf> {
 
 /// Adds VietSoft to an AI app's MCP settings file, keeping everything else in it. The file as it
 /// was is copied next to it once, and a file that is not JSON is not touched.
+/// Whether the AI app's settings file names VietSoft.
+pub fn is_in_app(config: &Path) -> bool {
+    let read = fs::read_to_string(config).ok();
+    let settings = read.and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    settings.is_some_and(|s| s["mcpServers"].get("VietSoft").is_some())
+}
+
+/// Takes VietSoft out of an AI app's settings file, keeping everything else. A file without
+/// it is left as it is.
+pub fn remove_from_app(config: &Path) -> Result<(), String> {
+    let shown = config.display();
+    let text = match fs::read_to_string(config) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("Không đọc được {shown} ({e}).")),
+    };
+    let mut settings: Value = serde_json::from_str(&text)
+        .map_err(|_| format!("Tệp cài đặt {shown} không đúng dạng JSON nên VietWord không sửa."))?;
+    let servers = settings
+        .get_mut("mcpServers")
+        .and_then(Value::as_object_mut);
+    let Some(servers) = servers else {
+        return Ok(());
+    };
+    if servers.remove("VietSoft").is_none() {
+        return Ok(());
+    }
+    let text = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
+    let part = config.with_extension("json.vietsoft-tmp");
+    let written = fs::write(&part, text).and_then(|()| fs::rename(&part, config));
+    written.map_err(|e| format!("Không ghi được {shown} ({e})."))
+}
+
 pub fn add_to_app(config: &Path, bridge: &Path) -> Result<(), String> {
     let shown = config.display();
     let not_json = || {

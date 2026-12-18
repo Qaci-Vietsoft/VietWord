@@ -117,6 +117,8 @@ pub enum AssistError {
     NoOutline,
     /// The text the answer was for changed or is gone.
     Moved,
+    /// The answer's theme block cannot be read (WRD-F12.6).
+    NoTheme,
 }
 
 impl AssistError {
@@ -130,6 +132,7 @@ impl AssistError {
             AssistError::Moved => {
                 "Đoạn gốc đã thay đổi, không thay vào được. Hãy chọn lại và thử lại."
             }
+            AssistError::NoTheme => "Câu trả lời không đọc được thành bộ định dạng. Hãy thử lại.",
         }
     }
 }
@@ -195,9 +198,14 @@ pub fn prompt(
     if !text.is_empty() {
         let _ = write!(user, "\n\n{OPEN}\n{}\n{CLOSE}", defuse(text));
     }
+    // In their own words people also ask for formatting, which is answered with a theme.
+    let system = match task {
+        Task::Ask => format!("{RULES}\n\n{}", crate::theme::guide(doc)),
+        _ => RULES.to_owned(),
+    };
     Ok(Prompt {
         name,
-        system: RULES.to_owned(),
+        system,
         user,
         hidden: gathered.hidden,
         expect_chars,
@@ -457,11 +465,97 @@ pub fn replace_calls(
     Ok(calls)
 }
 
-/// A paragraph to insert.
-struct NewPara {
-    text: String,
-    style: Option<String>,
-    list: Option<&'static str>,
+/// A stretch of an answer's text and how it looks (WRD-F12.6).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Run {
+    pub text: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub color: Option<[u8; 3]>,
+}
+
+impl Run {
+    /// The character format of the run, every property said, so that a run does not take the
+    /// format of the one before it.
+    fn format(&self) -> serde_json::Value {
+        json!({
+            "bold": self.bold.then_some(true),
+            "italic": self.italic.then_some(true),
+            "color": self.color.map(|c| format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])),
+        })
+    }
+
+    fn plain(&self) -> bool {
+        !self.bold && !self.italic && self.color.is_none()
+    }
+}
+
+/// A paragraph of an answer, laid out as the model wrote it (WRD-F12.6).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NewPara {
+    pub runs: Vec<Run>,
+    /// `Title`, `Heading1`…, or None for body text.
+    pub style: Option<String>,
+    /// `bullet` for a list.
+    pub list: Option<&'static str>,
+    /// `center`, `right`, `justify` or `left`, when the line said so.
+    pub align: Option<&'static str>,
+}
+
+impl NewPara {
+    fn plain(text: String, style: Option<String>, list: Option<&'static str>) -> NewPara {
+        NewPara {
+            runs: vec![Run {
+                text,
+                ..Run::default()
+            }],
+            style,
+            list,
+            align: None,
+        }
+    }
+
+    pub fn text(&self) -> String {
+        self.runs.iter().map(|r| r.text.as_str()).collect()
+    }
+
+    /// The `para.insert` parameters of the paragraph, after `target`.
+    fn insert(&self, target: &str) -> serde_json::Value {
+        let mut p =
+            json!({"target": target, "text": self.text(), "style": self.style, "list": self.list});
+        if let Some(a) = self.align {
+            p["align"] = json!(a);
+        }
+        if self.runs.iter().any(|r| !r.plain()) {
+            let runs: Vec<_> = (self.runs.iter())
+                .map(|r| json!({"text": r.text, "format": r.format()}))
+                .collect();
+            p["runs"] = json!(runs);
+        }
+        p
+    }
+
+    /// The commands that fill the empty paragraph `target` with this one.
+    fn fill(&self, target: &str) -> Vec<Call> {
+        let mut calls = Vec::new();
+        if self.list.is_some() || self.align.is_some() {
+            let mut p = json!({"target": target, "list": self.list});
+            if let Some(a) = self.align {
+                p["align"] = json!(a);
+            }
+            calls.push(call("para.set_props", p));
+        }
+        let mut at = 0;
+        for r in &self.runs {
+            let mut p = json!({"target": target, "text": r.text, "at": at});
+            if !self.runs.iter().all(Run::plain) {
+                p["format"] = r.format();
+            }
+            calls.push(call("text.insert", p));
+            at += r.text.len();
+        }
+        calls
+    }
 }
 
 /// Inserts paragraphs after `after`, starting in it when it is empty.
@@ -481,23 +575,11 @@ fn insert_paras(
                 json!({"target": target, "style": first.style}),
             ));
         }
-        if first.list.is_some() {
-            calls.push(call(
-                "para.set_props",
-                json!({"target": target, "list": first.list}),
-            ));
-        }
-        calls.push(call(
-            "text.insert",
-            json!({"target": target, "text": first.text}),
-        ));
+        calls.extend(first.fill(&target));
     }
     // All go right after the same paragraph, so the last one goes first.
     for n in paras.into_iter().rev() {
-        calls.push(call(
-            "para.insert",
-            json!({"target": target, "text": n.text, "style": n.style, "list": n.list}),
-        ));
+        calls.push(call("para.insert", n.insert(&target)));
     }
     Ok(calls)
 }
@@ -537,38 +619,161 @@ fn over_paras(
     ));
     calls.push(call(
         "para.set_props",
-        json!({"target": target, "list": head.list}),
+        json!({"target": target, "list": head.list, "align": head.align.unwrap_or("left")}),
     ));
-    calls.push(call(
-        "text.insert",
-        json!({"target": target, "text": head.text}),
-    ));
+    calls.extend(head.fill(&target));
     for n in paras.into_iter().rev() {
-        calls.push(call(
-            "para.insert",
-            json!({"target": target, "text": n.text, "style": n.style, "list": n.list}),
-        ));
+        calls.push(call("para.insert", n.insert(&target)));
     }
     Ok(calls)
 }
 
-/// An answer as paragraphs: `- ` lines become a list, `#` marks go.
-fn answer_paras(answer: &str) -> Result<Vec<NewPara>, AssistError> {
-    Ok(lines(answer)?
-        .into_iter()
-        .map(|l| {
-            let bullet = ["- ", "* ", "• "].iter().find_map(|b| l.strip_prefix(b));
-            NewPara {
-                text: bullet
-                    .unwrap_or_else(|| l.trim_start_matches('#'))
-                    .trim()
-                    .to_owned(),
-                style: None,
-                list: bullet.map(|_| "bullet"),
+/// An answer as paragraphs, laid out as the model wrote it (WRD-F12.6): `# ` a Title, `## ` and
+/// `### ` headings, `- ` a list, `**bold**`, `*italic*`, `[text]{color=#RRGGBB}`, and
+/// `{.center}`, `{.right}`, `{.justify}` or `{.left}` at the end of a line for its alignment.
+/// Marks that do not close stay as written.
+pub fn rich(answer: &str) -> Vec<NewPara> {
+    answer
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("```"))
+        .filter_map(rich_line)
+        .collect()
+}
+
+fn rich_line(line: &str) -> Option<NewPara> {
+    let mut l = line.trim();
+    let mut align = None;
+    for (mark, a) in [
+        ("{.center}", "center"),
+        ("{.right}", "right"),
+        ("{.justify}", "justify"),
+        ("{.left}", "left"),
+    ] {
+        if let Some(rest) = l.strip_suffix(mark) {
+            (l, align) = (rest.trim_end(), Some(a));
+        }
+    }
+    let hashes = l.chars().take_while(|c| *c == '#').count();
+    let mut style = None;
+    if (1..=6).contains(&hashes) && l[hashes..].starts_with(' ') {
+        style = Some(match hashes {
+            1 => "Title".to_owned(),
+            n => format!("Heading{}", (n - 1).min(3)),
+        });
+        l = l[hashes..].trim();
+    }
+    let mut list = None;
+    if let Some(rest) = ["- ", "* ", "• "].iter().find_map(|b| l.strip_prefix(b)) {
+        (l, list) = (rest.trim_start(), Some("bullet"));
+    }
+    let runs = inline(l);
+    let p = NewPara {
+        runs,
+        style,
+        list,
+        align,
+    };
+    (!p.text().trim().is_empty()).then_some(p)
+}
+
+/// The runs of a line's text, its marks read.
+fn inline(s: &str) -> Vec<Run> {
+    let mut runs: Vec<Run> = Vec::new();
+    let (mut bold, mut italic) = (false, false);
+    let push = |runs: &mut Vec<Run>, text: &str, bold: bool, italic: bool, color| {
+        if text.is_empty() {
+            return;
+        }
+        match runs.last_mut() {
+            Some(r) if (r.bold, r.italic, r.color) == (bold, italic, color) => {
+                r.text.push_str(text)
             }
-        })
-        .filter(|p| !p.text.is_empty())
-        .collect())
+            _ => runs.push(Run {
+                text: text.to_owned(),
+                bold,
+                italic,
+                color,
+            }),
+        }
+    };
+    let mut i = 0;
+    while i < s.len() {
+        let rest = &s[i..];
+        if let Some(after) = rest.strip_prefix("**") {
+            // Opens only when it closes later; closes when open.
+            if bold || after.contains("**") {
+                bold = !bold;
+                i += 2;
+                continue;
+            }
+        } else if let Some(after) = rest.strip_prefix('*') {
+            let opens = !italic
+                && after.starts_with(|c: char| !c.is_whitespace())
+                && single_star(after).is_some();
+            let closes = italic && !s[..i].ends_with(char::is_whitespace);
+            if opens || closes {
+                italic = !italic;
+                i += 1;
+                continue;
+            }
+        } else if let Some((text, color, used)) = colored(rest) {
+            push(&mut runs, text, bold, italic, color);
+            i += used;
+            continue;
+        }
+        let ch = rest.chars().next().map_or(1, char::len_utf8);
+        push(&mut runs, &rest[..ch], bold, italic, None);
+        i += ch;
+    }
+    runs
+}
+
+/// Where a lone `*` closing an italic stretch is in `s`.
+fn single_star(s: &str) -> Option<usize> {
+    let b = s.as_bytes();
+    (0..b.len()).find(|&k| {
+        b[k] == b'*'
+            && k > 0
+            && !b[k - 1].is_ascii_whitespace()
+            && b.get(k + 1) != Some(&b'*')
+            && b[k - 1] != b'*'
+    })
+}
+
+/// `[text]{color=#RRGGBB}` at the start of `s`: the text, its colour, and the bytes it takes.
+fn colored(s: &str) -> Option<(&str, Option<[u8; 3]>, usize)> {
+    let inner = s.strip_prefix('[')?;
+    let close = inner.find("]{")?;
+    let text = &inner[..close];
+    if text.contains('[') {
+        return None;
+    }
+    let attrs_from = 1 + close + 2;
+    let end = s[attrs_from..].find('}')?;
+    let attrs = &s[attrs_from..attrs_from + end];
+    let color = attrs
+        .split_whitespace()
+        .find_map(|a| a.strip_prefix("color="))
+        .and_then(hex_color);
+    Some((text, color, attrs_from + end + 1))
+}
+
+fn hex_color(s: &str) -> Option<[u8; 3]> {
+    let hex = s.trim_matches(['"', '\'']).trim_start_matches('#');
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    Some([byte(0)?, byte(2)?, byte(4)?])
+}
+
+/// An answer as paragraphs to insert.
+fn answer_paras(answer: &str) -> Result<Vec<NewPara>, AssistError> {
+    let paras = rich(&crate::theme::prose(answer));
+    if paras.is_empty() {
+        return Err(AssistError::EmptyAnswer);
+    }
+    Ok(paras)
 }
 
 /// Inserts an answer (a summary, a reply) after a paragraph; `- ` lines become a list.
@@ -596,10 +801,12 @@ fn outline_paras(items: &[OutlineItem]) -> Result<Vec<NewPara>, AssistError> {
     }
     Ok(items
         .iter()
-        .map(|i| NewPara {
-            text: i.text.clone(),
-            style: Some(format!("Heading{}", i.level.clamp(1, 3))),
-            list: None,
+        .map(|i| {
+            NewPara::plain(
+                i.text.clone(),
+                Some(format!("Heading{}", i.level.clamp(1, 3))),
+                None,
+            )
         })
         .collect())
 }

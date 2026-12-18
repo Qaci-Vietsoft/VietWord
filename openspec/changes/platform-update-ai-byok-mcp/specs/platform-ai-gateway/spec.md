@@ -165,6 +165,48 @@ Danh sách tài khoản AI SHALL có thẻ "Gói ChatGPT của bạn". Thẻ SHA
 - **THEN** yêu cầu dùng `client_id` đã cấp, không gửi `agent_name_hint`, cùng `ext_agent_host_id` như lần trước
 - **AND** kết quả mang `client_id` khác thì bị từ chối
 
+### Requirement: Cấu hình Trợ lý AI chung cho các ứng dụng VietSoft (AI-F01, AI-F07)
+Mọi ứng dụng VietSoft SHALL dùng chung một hộp thoại "Cấu hình Trợ lý AI" (cùng bố cục với VietSlide): đầu hộp thoại có biểu tượng bánh răng, tiêu đề, dòng "Chọn nhà cung cấp, mô hình và xác thực khóa API" và nút đóng. Mục "Tài khoản AI của bạn" có nút "Kiểm tra lại" và mỗi tài khoản chạy bằng gói của người dùng là một dòng: "ChatGPT" (theo requirement "Dùng gói ChatGPT của người dùng") và "Claude Code" (theo requirement "Dùng Claude Code đã đăng nhập trên máy"). Mỗi dòng SHALL ghi trạng thái ("Đã đăng nhập", "Chưa đăng nhập", "Chưa cài", "Chưa kết nối", kèm "Đang dùng" cho tài khoản đang dùng) và có đúng một nút cho bước tiếp theo ("Dùng", "Đăng nhập", "Cách cài", "Tiếp tục với ChatGPT"). Tài khoản khác đã kết nối (khóa API, mô hình trên máy, cổng) SHALL hiện thành dòng cùng kiểu, có nút "Dùng" và "Gỡ". Mọi tài khoản đã thêm vào danh sách, ChatGPT và Claude Code cũng vậy, SHALL gỡ được bằng nút "Gỡ"; gỡ Claude Code chỉ bỏ nó khỏi danh sách tài khoản của ứng dụng, không đăng xuất Claude Code. Mục thu gọn "Tùy chọn khác: khóa API, Ollama, OpenRouter" SHALL có ba thẻ dịch vụ Google Gemini, OpenAI, Ollama, ô khóa hoặc mô hình của thẻ đang chọn, và mục "Thiết lập kết nối nâng cao" cho các cách kết nối còn lại. Dòng "Kiểm tra kết nối" SHALL kiểm tra thẻ đang mở, hoặc tài khoản đang dùng khi không mở thẻ nào. "Lưu cấu hình" SHALL dùng mô hình đã chọn rồi đóng hộp thoại; "Hủy" SHALL đóng mà không đổi tài khoản đang dùng. Riêng tư và chi phí, agent bên ngoài, nhật ký AI SHALL mở được từ hộp thoại này. Ngăn Trợ lý AI SHALL có thẻ "Kết nối AI một chạm" khi chưa kết nối (nút "Thiết lập tự động" và "Tùy chọn khác") và thẻ "AI đã kết nối" khi đã kết nối (nút "Kết nối lại" và "Tùy chọn khác"). Gemini CLI và Codex CLI không có dòng riêng (xem ghi chú ở task 1.14). Requirement mới, cần BA duyệt.
+
+#### Scenario: Claude Code đã đăng nhập dùng được bằng một nút
+- **GIVEN** máy có Claude Code đã đăng nhập, Trợ lý AI chưa kết nối
+- **WHEN** người dùng mở "Cấu hình Trợ lý AI"
+- **THEN** dòng "Claude Code" ghi "Đã đăng nhập" kèm nút "Dùng", dòng "ChatGPT" ghi "Chưa kết nối" kèm nút "Tiếp tục với ChatGPT"
+- **AND** bấm "Dùng" thì Trợ lý AI dùng Claude Code ngay và dòng ghi "Đang dùng"
+
+#### Scenario: Claude Code chưa cài hoặc chưa đăng nhập
+- **WHEN** máy không có Claude Code, hoặc có mà chưa đăng nhập
+- **THEN** dòng "Claude Code" ghi "Chưa cài" kèm nút "Cách cài", hoặc "Chưa đăng nhập" kèm nút "Đăng nhập"
+
+#### Scenario: Tùy chọn khác rồi Lưu cấu hình
+- **WHEN** người dùng mở "Tùy chọn khác", chọn một cách kết nối, bấm "Kiểm tra kết nối", chọn mô hình và bấm "Lưu cấu hình"
+- **THEN** Trợ lý AI dùng mô hình đó và hộp thoại đóng
+
+#### Scenario: Hủy không đổi gì
+- **GIVEN** Trợ lý AI đang dùng một tài khoản
+- **WHEN** người dùng kiểm tra một cách kết nối khác, chọn mô hình rồi bấm "Hủy"
+- **THEN** Trợ lý AI vẫn dùng tài khoản cũ
+
+#### Scenario: Kiểm tra tài khoản đang dùng
+- **GIVEN** Trợ lý AI đang dùng một tài khoản và không mở thẻ nào
+- **WHEN** người dùng bấm "Kiểm tra kết nối"
+- **THEN** dòng kiểm tra ghi "Kết nối tốt" kèm tên tài khoản, hoặc lý do lỗi bằng tiếng Việt
+
+#### Scenario: Kết nối AI một chạm
+- **GIVEN** máy có Claude Code đã đăng nhập, Trợ lý AI chưa kết nối
+- **WHEN** người dùng bấm "Thiết lập tự động" trên ngăn Trợ lý AI
+- **THEN** Trợ lý AI dùng Claude Code và ngăn ghi "AI đã kết nối" kèm tên tài khoản
+
+#### Scenario: Gỡ Claude Code khỏi danh sách tài khoản
+- **GIVEN** người dùng đang dùng Claude Code đã đăng nhập trên máy
+- **WHEN** người dùng bấm "Gỡ" trên dòng Claude Code
+- **THEN** Claude Code không còn trong danh sách tài khoản đã kết nối và không còn là tài khoản đang dùng
+
+#### Scenario: Một chạm khi máy chưa có tài khoản nào
+- **GIVEN** máy không có Claude Code và chưa kết nối gói ChatGPT
+- **WHEN** người dùng bấm "Thiết lập tự động"
+- **THEN** hộp thoại "Cấu hình Trợ lý AI" mở ra và nói chưa tìm thấy tài khoản AI đã đăng nhập trên máy
+
 ### Requirement: Mô hình chạy trên máy (AI-F01, AI-F03)
 Ứng dụng SHALL tự dò Ollama tại `http://localhost:11434` và LM Studio tại `http://127.0.0.1:1234/v1` khi người dùng chọn "Mô hình trên máy", không cần khóa; mỗi tác vụ AI SHALL khai báo năng lực tối thiểu (gọi công cụ, độ dài ngữ cảnh, đọc ảnh) và tác vụ vượt năng lực mô hình đang chọn SHALL bị làm mờ kèm lý do.
 

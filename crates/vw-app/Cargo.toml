@@ -33,4 +33,5 @@ chrono = { workspace = true }
 
 [dev-dependencies]
 egui_kittest = { workspace = true }
+unicode-normalization = { workspace = true }
 zip = { workspace = true }

@@ -71,8 +71,8 @@ pub(crate) fn infos() -> Vec<CommandInfo> {
         ),
         info(
             "design.set",
-            "Thiết kế trang cho cả tài liệu: watermark (chữ; rỗng để bỏ), watermark_layout (diagonal, horizontal), watermark_color, page_color (#RRGGBB hoặc null), border (none, single, dotted, dashed, double, triple, thick_thin, thin_thick, wave), border_color, border_width (pt), border_shadow, border_space (pt từ mép giấy, 0–31), border_pages (all, first, not_first), font và size của thân bài, heading_color (#RRGGBB hoặc null) của đề mục.",
-            "Design the pages of the whole document: watermark (text; empty to remove), watermark_layout (diagonal, horizontal), watermark_color, page_color (#RRGGBB or null), border (none, single, dotted, dashed, double, triple, thick_thin, thin_thick, wave), border_color, border_width (pt), border_shadow, border_space (pt from the paper's edge, 0–31), border_pages (all, first, not_first), body font and size, heading_color (#RRGGBB or null).",
+            "Thiết kế trang cho cả tài liệu: watermark (chữ; rỗng để bỏ), watermark_layout (diagonal, horizontal), watermark_color, page_color (#RRGGBB hoặc null), border (none, single, dotted, dashed, double, triple, thick_thin, thin_thick, wave), border_color, border_width (pt), border_shadow, border_space (pt từ mép giấy, 0–31), border_pages (all, first, not_first), font và size của thân bài, heading_font (hoặc null để dùng phông thân bài) và heading_color (#RRGGBB hoặc null) của tiêu đề và đề mục.",
+            "Design the pages of the whole document: watermark (text; empty to remove), watermark_layout (diagonal, horizontal), watermark_color, page_color (#RRGGBB or null), border (none, single, dotted, dashed, double, triple, thick_thin, thin_thick, wave), border_color, border_width (pt), border_shadow, border_space (pt from the paper's edge, 0–31), border_pages (all, first, not_first), body font and size, heading_font (or null for the body font) and heading_color (#RRGGBB or null) of the title and headings.",
             vec![
                 param("watermark", Str, false),
                 param("watermark_layout", Str, false),
@@ -87,6 +87,7 @@ pub(crate) fn infos() -> Vec<CommandInfo> {
                 param("font", OptionalString, false),
                 param("size", Number, false),
                 param("heading_color", OptionalString, false),
+                param("heading_font", OptionalString, false),
             ],
             true,
         ),
@@ -571,6 +572,7 @@ fn design_json(s: &vw_doc::Settings) -> Value {
         "font": s.base.font,
         "size": s.base.size_pt,
         "heading_color": s.base.heading_color.map(hex),
+        "heading_font": s.base.heading_font,
     })
 }
 
@@ -687,16 +689,21 @@ fn design_set(cx: &mut Cx<'_>) -> Result<Vec<Change>, CmdError> {
         }
     }
 
-    match p.get("font") {
-        Some(Value::Null) => s.base.font = None,
-        Some(Value::String(f)) => {
-            let f = f.trim();
-            if f.is_empty() || f.chars().count() > 64 {
-                return Err(bad("Tên phông phải có từ 1 đến 64 ký tự."));
+    for (name, font) in [
+        ("font", &mut s.base.font),
+        ("heading_font", &mut s.base.heading_font),
+    ] {
+        match p.get(name) {
+            Some(Value::Null) => *font = None,
+            Some(Value::String(f)) => {
+                let f = f.trim();
+                if f.is_empty() || f.chars().count() > 64 {
+                    return Err(bad("Tên phông phải có từ 1 đến 64 ký tự."));
+                }
+                *font = Some(f.to_owned());
             }
-            s.base.font = Some(f.to_owned());
+            _ => {}
         }
-        _ => {}
     }
     if let Some(size) = p.get("size").and_then(Value::as_f64) {
         if !(6.0..=72.0).contains(&size) {

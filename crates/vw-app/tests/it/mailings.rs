@@ -6,6 +6,7 @@ use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use eframe::egui;
+use egui_kittest::kittest::Queryable as _;
 use vw_doc::{Document, TextFormat};
 
 use crate::window::{Desk, Window};
@@ -235,4 +236,211 @@ fn a_list_named_in_the_document_is_read_only_when_allowed() {
     w.click("Kết nối");
     assert!(w.shows("1 người nhận"));
     assert!(!w.shows("Kết nối nguồn dữ liệu này?"));
+}
+
+/// Three people, the first written with its marks after the letters (NFD).
+fn three(desk: &Desk) -> PathBuf {
+    use unicode_normalization::UnicodeNormalization as _;
+    let hang: String = "Trần Thị Hằng".nfd().collect();
+    list(
+        desk,
+        "ba người.csv",
+        format!(
+            "HoTen,DonVi\n{hang},Phòng Đào tạo\nLê Văn Đức,Khoa Công nghệ\nÂu Thị Bích,Thư viện\n"
+        )
+        .as_bytes(),
+    )
+}
+
+// WRD-F8.1 "Tab nói rõ từng bước": the groups go in the order of the work, and how amounts
+// are read is asked only once the template has an amount in words.
+#[test]
+fn the_tab_goes_step_by_step_and_asks_how_to_read_amounts_only_when_needed() {
+    let desk = Desk::new();
+    let file = desk.file(&["Học phí: "]);
+    let fees = list(
+        &desk,
+        "học phí.csv",
+        "HoTen,SoTien\nVõ Thị Sáu,105000\n".as_bytes(),
+    );
+    let mut w = desk.open(Some(&file));
+    w.click("Gửi thư");
+    let steps = [
+        "1. Người nhận",
+        "2. Soạn thư",
+        "3. Xem trước",
+        "4. Hoàn tất",
+    ];
+    let lefts: Vec<f32> = steps
+        .iter()
+        .map(|s| w.0.get_by_label(s).rect().left())
+        .collect();
+    assert!(lefts.is_sorted(), "{steps:?} at {lefts:?}");
+    assert!(!w.has("Miền Nam") && !w.has("Miền Bắc"));
+    w.drop_file(&fees);
+    w.click("Chèn trường");
+    w.click("SoTien");
+    assert!(!w.has("Miền Nam"), "a plain amount is not read");
+    w.click("Chèn trường");
+    w.click("SoTien bằng chữ");
+    assert!(w.has("Miền Nam") && w.has("Miền Bắc"));
+    let width = w.0.ctx.content_rect().width();
+    let last = w.0.get_by_label("Lưu mỗi người một tệp").rect().right();
+    assert!(
+        last <= width,
+        "the tab fits a laptop window: {last} > {width}"
+    );
+}
+
+// WRD-F8.1 "Chỉ trộn những người được chọn, theo thứ tự đã xếp".
+#[test]
+fn only_the_recipients_chosen_are_merged_in_the_order_sorted() {
+    let desk = Desk::new();
+    let file = desk.file(&["Kính mời"]);
+    let people = three(&desk);
+    let mut w = desk.open(Some(&file));
+    w.click("Gửi thư");
+    assert!(w.disabled("Sửa danh sách người nhận"));
+    w.drop_file(&people);
+    w.click("Sửa danh sách người nhận");
+    w.click("Chọn Lê Văn Đức");
+    w.click("HoTen");
+    w.click("Xong");
+    assert!(w.shows("2/3 người nhận được chọn"), "{}", w.everything());
+    w.click("Chèn trường");
+    w.click("HoTen");
+    w.click("Trộn ra tài liệu mới");
+    assert_eq!(w.texts(), ["Âu Thị BíchKính mời", "Trần Thị HằngKính mời"]);
+}
+
+// WRD-F8.1 "Nhập danh sách mới".
+#[test]
+fn a_new_list_is_typed_in_and_used() {
+    let desk = Desk::new();
+    let file = desk.file(&["Kính mời"]);
+    let mut w = desk.open(Some(&file));
+    w.click("Gửi thư");
+    w.click("Chọn người nhận");
+    w.click("Nhập danh sách mới…");
+    w.type_in("HoTen, dòng 1", "Nguyễn Thị Hoà");
+    w.click("Xong");
+    assert!(w.shows("1 người nhận"), "{}", w.everything());
+    w.click("Chèn trường");
+    w.click("HoTen");
+    w.click("Trộn ra tài liệu mới");
+    assert_eq!(w.texts(), ["Nguyễn Thị HoàKính mời"]);
+}
+
+// WRD-F8.1 "Dòng chào".
+#[test]
+fn a_greeting_line_is_put_in_and_merged() {
+    let desk = Desk::new();
+    let file = desk.file(&[""]);
+    let people = three(&desk);
+    let mut w = desk.open(Some(&file));
+    w.click("Gửi thư");
+    w.drop_file(&people);
+    w.click("Dòng chào");
+    w.click("Kính gửi");
+    w.click("Ông/Bà");
+    w.click("HoTen");
+    w.click("Dấu phẩy");
+    assert!(
+        w.shows("Kính gửi Ông/Bà Trần Thị Hằng,"),
+        "a look at the first"
+    );
+    w.click("Chèn");
+    assert_eq!(w.texts(), ["Kính gửi Ông/Bà «HoTen»,"]);
+    w.click("Trộn ra tài liệu mới");
+    assert_eq!(w.texts()[0], "Kính gửi Ông/Bà Trần Thị Hằng,");
+    assert_eq!(w.texts().len(), 3);
+}
+
+// WRD-F8.1 "Duyệt và tìm bản xem trước".
+#[test]
+fn previews_are_stepped_through_and_found() {
+    let desk = Desk::new();
+    let file = desk.file(&["Kính mời"]);
+    let people = three(&desk);
+    let mut w = desk.open(Some(&file));
+    w.click("Gửi thư");
+    w.drop_file(&people);
+    w.click("Chèn trường");
+    w.click("HoTen");
+    w.click("Xem kết quả");
+    w.click("Bản cuối");
+    assert!(w.page_invites("Âu Thị Bích"));
+    assert!(w.shows("Bản 3/3"));
+    w.type_in("Tìm người nhận", "duc");
+    assert!(w.page_invites("Lê Văn Đức"), "{}", w.everything());
+    w.click("Bản đầu");
+    assert!(w.page_invites("Trần Thị Hằng"));
+}
+
+// WRD-F8.1 "Kiểm tra lỗi trước khi trộn".
+#[test]
+fn the_check_says_what_would_go_wrong_and_merges_nothing() {
+    let desk = Desk::new();
+    let file = template(
+        &desk,
+        &[
+            "Kính mời ",
+            "«HoTen»",
+            " ",
+            "«ChucVu»",
+            ": ",
+            "«SoTien_BangChu»",
+        ],
+    );
+    let fees = list(
+        &desk,
+        "học phí.csv",
+        "HoTen,SoTien\nVõ Thị Sáu,105000\nĐặng Thùy Trâm,\n".as_bytes(),
+    );
+    let mut w = desk.open(Some(&file));
+    w.click("Gửi thư");
+    w.drop_file(&fees);
+    let before = w.texts();
+    w.click("Kiểm tra lỗi");
+    assert!(w.shows("ChucVu"), "{}", w.everything());
+    assert!(w.shows("dòng 2"), "{}", w.everything());
+    assert_eq!(w.texts(), before);
+    assert!(!w.has("Quay lại mẫu"), "nothing merged");
+}
+
+// WRD-F8.1 "Lưu mỗi người một tệp".
+#[test]
+fn each_recipient_chosen_is_saved_to_a_file_of_their_own() {
+    let desk = Desk::new();
+    let file = desk.file(&["Kính mời"]);
+    let people = three(&desk);
+    let mut w = desk.open(Some(&file));
+    w.click("Gửi thư");
+    w.drop_file(&people);
+    w.click("Sửa danh sách người nhận");
+    w.click("Chọn Lê Văn Đức");
+    w.click("Xong");
+    w.click("Chèn trường");
+    w.click("HoTen");
+    w.click("Lưu mỗi người một tệp");
+    w.click("HoTen");
+    w.click("Lưu");
+    let folder = desk.dir.join("Báo cáo - từng người");
+    let mut names: Vec<String> = std::fs::read_dir(&folder)
+        .expect("a folder")
+        .map(|e| {
+            e.expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    assert_eq!(names, ["Trần Thị Hằng.docx", "Âu Thị Bích.docx"]);
+    let bytes = std::fs::read(folder.join("Âu Thị Bích.docx")).expect("a file");
+    let doc = vw_docx::read(&bytes).expect("a document").doc;
+    let texts: Vec<String> = doc.paragraphs().map(|p| p.text().to_owned()).collect();
+    assert_eq!(texts, ["Âu Thị BíchKính mời"]);
+    assert!(w.shows("Đã lưu 2 tệp"), "{}", w.everything());
+    assert_eq!(w.texts(), ["«HoTen»Kính mời"], "the template stays");
 }

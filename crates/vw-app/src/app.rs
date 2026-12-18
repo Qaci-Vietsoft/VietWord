@@ -791,7 +791,7 @@ impl VietWordApp {
         self.mail.template = None;
         self.mail.row = None;
         self.mail.preview = None;
-        self.mail.mapping = None;
+        self.mail.close_dialogs();
         self.mail.named = None;
     }
 
@@ -805,7 +805,7 @@ impl VietWordApp {
         self.confirm.is_some()
             || self.dialog.is_some()
             || self.settings.is_some()
-            || self.mail.mapping.is_some()
+            || self.mail.is_asking()
             || self.ai_asks()
     }
 
@@ -3670,7 +3670,7 @@ impl eframe::App for VietWordApp {
         self.dialogs(&ctx);
         self.settings_modal(&ctx);
         self.confirm_modal(&ctx);
-        self.mapping_modal(&ctx);
+        self.mail_modals(&ctx);
         if self.confirm.is_none() {
             self.ai_modals(&ctx);
         }

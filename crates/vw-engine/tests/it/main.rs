@@ -621,3 +621,50 @@ fn saving_clears_the_dirty_mark_until_the_next_edit() {
 mod assistant;
 mod mailmerge;
 mod tabs;
+
+// WRD-F12.6, Scenario: Làm thư chúc Giáng sinh: a new paragraph goes in with its stretches of
+// bold and colour, centred, in one command; the stretches must make up its text.
+#[test]
+fn a_paragraph_goes_in_with_stretches_of_format_and_its_alignment() {
+    let (mut s, ids) = session();
+    let greeting = "Kính gửi Quý khách,";
+    let params = json!({
+        "target": reference(&s, ids[0]),
+        "text": greeting,
+        "align": "center",
+        "runs": [
+            {"text": "Kính gửi ", "format": {"bold": true}},
+            {"text": "Quý khách", "format": {"color": "#B71C1C"}},
+            {"text": ","}
+        ]
+    });
+    let assistant = Origin::Assistant {
+        model: "haiku".into(),
+    };
+    s.run("para.insert", &params, &assistant).expect("inserted");
+    let p = s.doc().paragraphs().nth(1).expect("the new paragraph");
+    assert_eq!(p.text(), greeting);
+    assert_eq!(p.props().align, vw_doc::Align::Center);
+    let at = |needle: &str| {
+        let start = greeting.find(needle).expect("in the text");
+        p.spans()
+            .into_iter()
+            .find(|(r, _)| r.contains(&start))
+            .map(|(_, f)| f.clone())
+            .expect("a span")
+    };
+    assert_eq!(at("Kính").bold, Some(true));
+    assert_eq!(at("Quý").color, Some([0xB7, 0x1C, 0x1C]));
+    assert_eq!(at("Quý").bold, None, "each stretch its own format");
+    assert!(at(",").ai.is_some(), "labelled as written by AI");
+
+    let wrong = json!({
+        "target": reference(&s, ids[0]),
+        "text": greeting,
+        "runs": [{"text": "Kính gửi"}]
+    });
+    let err = s
+        .run("para.insert", &wrong, &assistant)
+        .expect_err("stretches that do not make up the text are refused");
+    assert_eq!(err.code(), "invalid_params");
+}

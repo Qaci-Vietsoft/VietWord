@@ -91,8 +91,12 @@ impl Desk {
                 let provider = Provider::at(Kind::OpenRouter, url).expect("an address");
                 (provider, format!("{url}/auth"))
             }),
-            claude_code: (self.claude_code.as_deref())
-                .map(|path| Provider::program(Kind::ClaudeCode, path)),
+            // Never the Claude Code of the computer running the tests.
+            claude_code: Some(Provider::program(
+                Kind::ClaudeCode,
+                &(self.claude_code.clone())
+                    .unwrap_or_else(|| self.dir.join("không-có").join("claude.cmd")),
+            )),
             chatgpt: self.chatgpt.as_ref().map(|url| {
                 let api = format!("{url}/v1");
                 let provider = Provider::at(Kind::ChatGpt, &api).expect("an address");
@@ -125,7 +129,12 @@ impl Window<'_> {
         self.wait(label, |w| w.has(label));
         let mut nodes: Vec<_> = self.0.get_all_by_label(label).collect();
         // A menu or a dialog comes after what it covers.
-        nodes.pop().expect("there").click();
+        let node = nodes.pop().expect("there");
+        // As a person does, scroll it into sight first; a hidden control takes no click.
+        node.scroll_to_me();
+        self.0.run_ok();
+        let mut nodes: Vec<_> = self.0.get_all_by_label(label).collect();
+        nodes.pop().expect("still there").click();
         self.0.run_ok();
     }
 
@@ -171,8 +180,10 @@ impl Window<'_> {
         }
     }
 
-    fn type_in(&mut self, label: &str, text: &str) {
+    pub(crate) fn type_in(&mut self, label: &str, text: &str) {
         self.wait(label, |w| w.has(label));
+        self.0.get_by_label(label).scroll_to_me();
+        self.0.run_ok();
         self.0.get_by_label(label).click();
         self.0.run_ok();
         let all = egui::Modifiers::COMMAND;
@@ -339,6 +350,8 @@ fn a_key_is_tried_then_only_its_end_shows() {
     let mut w = desk.open(None);
     w.open_assistant();
     w.click("Cài đặt AI");
+    w.click(MORE);
+    w.click("Thiết lập kết nối nâng cao");
     w.click("Máy chủ khác");
     w.type_in("Địa chỉ", &server.url());
     w.type_in("Khóa API", "sk-khoa-da-thu-hoi");
@@ -351,7 +364,9 @@ fn a_key_is_tried_then_only_its_end_shows() {
     w.click("Kiểm tra kết nối");
     w.wait("success", |w| w.shows("Kết nối thành công"));
     w.click(MODEL);
-    w.click("Dùng mô hình này");
+    w.click("Lưu cấu hình");
+    // The setup closes on saving; opened again, the account shows only the key's end.
+    w.click("Cài đặt AI");
     assert!(w.shows(&format!("••••{}", &KEY[KEY.len() - 4..])));
     assert!(!w.shows(KEY));
     drop(w);
@@ -367,11 +382,12 @@ fn a_key_pasted_under_another_provider_is_caught_before_it_is_sent() {
     let mut w = Desk::new().open(None);
     w.open_assistant();
     w.click("Cài đặt AI");
+    w.click(MORE);
     w.click("OpenAI");
     assert!(w.has("Mở trang lấy khóa OpenAI"));
     w.type_in("Khóa API", "sk-ant-api03-khoa-cua-toi");
     assert!(w.shows("Khóa này có vẻ là của Claude (Anthropic)"));
-    assert!(w.disabled("Bước 3. Kết nối"));
+    assert!(w.disabled("Kiểm tra kết nối"));
     w.click("Chuyển sang Claude (Anthropic)");
     assert!(w.shows("Kết nối Claude (Anthropic)"));
     assert!(!w.shows("Khóa này có vẻ là của"));
@@ -386,12 +402,15 @@ fn a_second_account_is_one_click_away_in_the_assistant() {
     let mut w = desk.open(None);
     w.open_assistant();
     w.click("Cài đặt AI");
+    w.click(MORE);
+    w.click("Thiết lập kết nối nâng cao");
     w.click("Máy chủ khác");
     w.type_in("Địa chỉ", &second.url());
     w.click("Kiểm tra kết nối");
     w.wait("success", |w| w.shows("Kết nối thành công"));
     w.click(MODEL);
-    w.click("Dùng mô hình này");
+    w.click("Lưu cấu hình");
+    w.click("Cài đặt AI");
     assert!(w.shows("Đang dùng"));
     w.click("Đóng");
     let host = |s: &Server| Provider::at(Kind::Custom, &s.url()).expect("an address");
@@ -487,7 +506,13 @@ fn the_policy_switches_the_buttons_off_and_editing_goes_on() {
         w.shows("Tổ chức của bạn đã tắt tính năng AI"),
         "the pane says why"
     );
-    for button in ["Viết lại", "Tóm tắt", "Tóm tắt bài", "Dàn ý", "Tác vụ mẫu"] {
+    for button in [
+        "Viết lại",
+        "Tóm tắt",
+        "Tóm tắt bài",
+        "Dàn ý",
+        "Trình bày tài liệu này bằng AI",
+    ] {
         assert!(w.disabled(button), "{button}");
     }
     w.click("Cài đặt AI");
@@ -510,8 +535,8 @@ fn the_assistant_sits_beside_the_page_and_keeps_the_conversation() {
     let pane = egui::Modifiers::COMMAND | egui::Modifiers::ALT;
     w.0.key_press_modifiers(pane, egui::Key::I);
     w.0.run_ok();
-    assert!(w.has("Gửi yêu cầu"), "Ctrl+Alt+I opens the pane");
-    let send = w.0.get_by_label("Gửi yêu cầu").rect();
+    assert!(w.has("Gửi"), "Ctrl+Alt+I opens the pane");
+    let send = w.0.get_by_label("Gửi").rect();
     let write = w.0.get_by_label("Viết lại").rect();
     let width = w.0.ctx.content_rect().width();
     assert!(
@@ -547,7 +572,7 @@ fn the_assistant_sits_beside_the_page_and_keeps_the_conversation() {
     assert!(!w.shows(&first) && !w.shows(question));
     w.0.key_press_modifiers(pane, egui::Key::I);
     w.0.run_ok();
-    assert!(!w.has("Gửi yêu cầu"), "Ctrl+Alt+I closes it again");
+    assert!(!w.has("Gửi"), "Ctrl+Alt+I closes it again");
 }
 
 /// The addresses the window asked the system to open in the last frame.
@@ -961,6 +986,8 @@ fn a_provider_the_organization_does_not_allow_is_not_offered() {
     let mut w = desk.open(None);
     w.open_assistant();
     w.click("Cài đặt AI");
+    w.click(MORE);
+    w.click("Thiết lập kết nối nâng cao");
     w.click("Claude (Anthropic)");
     assert!(w.shows("Tổ chức của bạn chỉ cho dùng mô hình trên máy"));
     assert!(!w.has("Khóa API"));
@@ -1046,26 +1073,18 @@ fn the_page_takes_keys_while_an_answer_comes() {
     assert!(!w.shows("Ý hai"));
 }
 
-// AI-F11, Scenario: Cài gói của khoa: the prompt is shown whole and changed before it is sent.
+// AI-F11 (bỏ khỏi VietWord), Scenario: Không có tác vụ mẫu
 #[test]
-fn a_pack_task_is_read_and_changed_before_it_is_sent() {
-    let server = Server::start(reply("Em xin cảm ơn thầy cô."));
+fn there_are_no_task_packs_in_the_pane_or_the_settings() {
+    let server = Server::start(reply("ok"));
     let desk = Desk::with_model(Kind::Custom, &server);
     let mut w = desk.open(Some(&desk.file(&[PLAIN])));
-    let pack = vs_task_pack::Pack::sample().expect("our pack");
-    let task = &pack.tasks[0];
     w.open_assistant();
-    w.click("Tác vụ mẫu");
-    w.click(&task.name);
-    assert!(w.shows(task.prompt.trim()));
-    assert!(server.sent().is_empty());
-    w.type_in(
-        "Yêu cầu cho trợ lý",
-        "Viết lời cảm ơn thật ngắn, nhắc tên cô Hà.",
-    );
-    w.click("Gửi yêu cầu");
-    w.wait("the answer", |w| w.shows("Em xin cảm ơn"));
-    assert!(server.sent()[0].contains("nhắc tên cô Hà"));
+    assert!(w.has("Dàn ý"), "the pane is open");
+    assert!(!w.has("Tác vụ mẫu"));
+    w.click("Cài đặt AI");
+    assert!(w.has("Nhật ký AI"), "the other settings are there");
+    assert!(!w.has("Gói tác vụ"));
 }
 
 type Outcome = Result<Value, String>;
@@ -1568,10 +1587,10 @@ fn the_assistant_says_only_what_is_needed() {
         w.everything()
     );
     w.click("Cài đặt AI");
-    assert!(w.has("Mô hình trên máy"));
+    assert!(w.has(MORE));
     assert!(!w.shows("Nhanh nhất"), "no paragraph above the cards");
-    w.click("Gói tác vụ");
-    assert!(!w.shows("Gói tác vụ là"), "no paragraph above the packs");
+    w.click("Nhật ký AI");
+    assert!(!w.shows("Nhật ký AI là"), "no paragraph above the log");
 }
 
 const OPENING: &str = "Viết đoạn mở đầu cho báo cáo về thư viện số";
@@ -1650,6 +1669,187 @@ fn an_answer_undone_is_not_offered_to_replace() {
     assert!(!w.has("Thay bản đã chèn"));
 }
 
+/// What a model answers when asked for a Christmas theme.
+const CHRISTMAS: &str = r##"Bộ "Giáng sinh ấm áp" 🎄: đỏ và xanh lá trên nền kem, viền đôi.
+```dinh-dang
+{"name": "Giáng sinh ấm áp", "body_font": "Cambria", "heading_font": "Palatino Linotype",
+ "body_size": 13, "heading_color": "#B71C1C", "title_color": "#1B5E20", "page_color": "#FFF8E7",
+ "border": {"style": "double", "color": "#1B5E20", "width": 1.5}, "ornament": "❄️"}
+```"##;
+const TITLE: &str = "Báo cáo tổng kết năm";
+
+/// A report with a title, a heading and body text.
+fn titled(desk: &Desk) -> PathBuf {
+    let mut doc = Document::with_seed(12);
+    doc.push_paragraph(TITLE, Some("Title"));
+    doc.push_paragraph("Mở đầu", Some("Heading1"));
+    doc.push_paragraph(PLAIN, None);
+    desk.save(&doc)
+}
+
+// WRD-F12.6, Scenario: Định dạng theo chủ đề Giáng sinh
+#[test]
+fn a_theme_from_the_assistant_is_shown_then_applied_as_one_undo_step() {
+    let server = Server::start(reply(CHRISTMAS));
+    let desk = Desk::with_model(Kind::OpenAi, &server);
+    let mut w = desk.open(Some(&titled(&desk)));
+    w.open_assistant();
+    ask_pane(&mut w, "format theme giáng sinh cho tôi");
+    w.click("Đồng ý");
+    w.click("Gửi đi");
+    w.wait("the theme", |w| w.has("Áp dụng định dạng"));
+    assert!(
+        server.sent()[0].contains("dinh-dang"),
+        "the model is told how"
+    );
+    assert!(w.shows("Giáng sinh ấm áp"));
+    assert!(
+        w.shows("Palatino Linotype") && w.shows("Cambria"),
+        "the fonts"
+    );
+    assert!(!w.shows("heading_color") && !w.shows("```"), "no JSON");
+    assert!(!w.has("Chèn vào tài liệu"), "a theme is not text to put in");
+    let before = w.app().session().doc().settings().clone();
+    assert_eq!(before.design.page_color, None, "nothing changes before");
+
+    w.click("Áp dụng định dạng");
+    let after = w.app().session().doc().settings().clone();
+    assert_eq!(after.design.page_color, Some([0xFF, 0xF8, 0xE7]));
+    assert_eq!(
+        after.design.border.map(|b| b.line),
+        Some(BorderLine::Double)
+    );
+    assert_eq!(after.base.heading_color, Some([0xB7, 0x1C, 0x1C]));
+    assert_eq!(
+        after.base.heading_font.as_deref(),
+        Some("Palatino Linotype")
+    );
+    assert_eq!(w.texts()[0], format!("❄ {TITLE} ❄"));
+    assert!(w.has("Thử kiểu khác"));
+
+    w.key(egui::Key::Z);
+    assert_eq!(w.app().session().doc().settings(), &before);
+    assert_eq!(w.texts()[0], TITLE);
+}
+
+/// What the person said last in a request to the model.
+fn last_said(body: &str) -> String {
+    let v: Value = serde_json::from_str(body).unwrap_or_default();
+    let messages = v["messages"].as_array().cloned().unwrap_or_default();
+    let last = messages.last().cloned().unwrap_or_default();
+    last["content"].as_str().unwrap_or_default().to_owned()
+}
+
+// WRD-F12.6, Scenario: Thử kiểu khác vẫn đúng yêu cầu
+#[test]
+fn another_theme_is_asked_for_the_same_request() {
+    let server = Server::start(reply(CHRISTMAS));
+    let desk = Desk::with_model(Kind::OpenAi, &server);
+    let mut w = desk.open(Some(&titled(&desk)));
+    w.open_assistant();
+    let request = "format theme giáng sinh cho tôi";
+    ask_pane(&mut w, request);
+    w.click("Đồng ý");
+    w.click("Gửi đi");
+    w.wait("the theme", |w| w.has("Áp dụng định dạng"));
+    w.click("Thử kiểu khác");
+    w.click("Gửi đi");
+    w.wait("another theme", |w| {
+        server.sent().len() == 2 && w.has("Áp dụng định dạng")
+    });
+    let sent = server.sent();
+    let asked = last_said(&sent[1]);
+    assert!(asked.contains(request), "the request again: {asked}");
+    assert!(
+        sent[1].contains("Giáng sinh ấm áp"),
+        "with the theme before"
+    );
+}
+
+/// A Christmas letter with its theme, as a model writes it.
+const LETTER: &str = r##"# Thư chúc mừng Giáng sinh 🎄
+**Kính gửi** [Quý khách hàng]{color=#B71C1C},
+Chúc Quý khách một mùa Giáng sinh *an lành*! {.center}
+Trân trọng, {.right}
+```dinh-dang
+{"name": "Giáng sinh", "body_font": "Cambria", "heading_color": "#B71C1C", "page_color": "#FFF8E7",
+ "border": {"style": "double", "color": "#1B5E20", "width": 1.5}, "ornament": "❄"}
+```"##;
+
+/// The paragraphs' texts that are not empty.
+fn written(w: &Window<'_>) -> Vec<String> {
+    w.texts().into_iter().filter(|t| !t.is_empty()).collect()
+}
+
+// WRD-F12.6, Scenario: Làm thư chúc Giáng sinh
+#[test]
+fn a_letter_goes_in_laid_out_and_in_its_theme_as_one_undo_step() {
+    let server = Server::start(reply(LETTER));
+    let desk = Desk::with_model(Kind::OpenAi, &server);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    ask_pane(&mut w, "làm thư chúc giáng sinh cho khách hàng");
+    w.click("Đồng ý");
+    w.click("Gửi đi");
+    w.wait("the letter", |w| w.has("Chèn và định dạng"));
+    assert!(w.has("Chỉ chèn chữ"));
+    assert!(w.shows("Kính gửi") && w.shows("Thư chúc mừng Giáng sinh"));
+    assert!(
+        !w.shows("**") && !w.shows("{.center}") && !w.shows("```"),
+        "no marks"
+    );
+    let before = w.app().session().doc().settings().clone();
+
+    w.click("Chèn và định dạng");
+    let doc = w.app().session().doc();
+    let title = doc.paragraphs().find(|p| p.style() == Some("Title"));
+    let title = title.expect("the title line is a Title");
+    assert_eq!(title.text(), "❄ Thư chúc mừng Giáng sinh 🎄 ❄");
+    assert_eq!(doc.settings().design.page_color, Some([0xFF, 0xF8, 0xE7]));
+    assert!(doc.settings().design.border.is_some());
+    let wished = doc.paragraphs().find(|p| p.text().starts_with("Chúc"));
+    assert_eq!(wished.map(|p| p.props().align), Some(vw_doc::Align::Center));
+
+    w.key(egui::Key::Z);
+    assert_eq!(w.app().session().doc().settings(), &before);
+    assert!(written(&w).is_empty(), "{:?}", w.texts());
+}
+
+// WRD-F12.6, Scenario: Chỉ chèn chữ
+#[test]
+fn only_the_letter_goes_in_when_asked() {
+    let server = Server::start(reply(LETTER));
+    let desk = Desk::with_model(Kind::OpenAi, &server);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    ask_pane(&mut w, "làm thư chúc giáng sinh cho khách hàng");
+    w.click("Đồng ý");
+    w.click("Gửi đi");
+    w.wait("the letter", |w| w.has("Chỉ chèn chữ"));
+    let before = w.app().session().doc().settings().clone();
+    w.click("Chỉ chèn chữ");
+    let doc = w.app().session().doc();
+    assert_eq!(doc.settings(), &before, "the theme stays out");
+    let title = doc.paragraphs().find(|p| p.style() == Some("Title"));
+    assert_eq!(title.map(|p| p.text()), Some("Thư chúc mừng Giáng sinh 🎄"));
+    assert_eq!(written(&w).len(), 4);
+}
+
+// WRD-F12.6, Scenario: Câu trả lời không phải bộ định dạng
+#[test]
+fn a_theme_that_cannot_be_read_is_not_offered() {
+    let server = Server::start(reply("```dinh-dang\n{\"name\": \"Giáng sinh\", \n```"));
+    let desk = Desk::with_model(Kind::OpenAi, &server);
+    let mut w = desk.open(Some(&titled(&desk)));
+    w.open_assistant();
+    ask_pane(&mut w, "trang trí tài liệu theo chủ đề giáng sinh");
+    w.click("Đồng ý");
+    w.click("Gửi đi");
+    w.wait("the answer", |w| w.has("Thử lại"));
+    assert!(w.shows("Câu trả lời không đọc được thành bộ định dạng. Hãy thử lại."));
+    assert!(!w.has("Áp dụng định dạng") && !w.has("Chèn vào tài liệu"));
+}
+
 // WRD-F4.4, Scenario: Viền trang tùy chỉnh; Scenario: Màu trang tự chọn
 #[test]
 fn a_page_border_and_page_colour_of_ones_own_are_chosen_in_dialogs() {
@@ -1687,4 +1887,230 @@ fn a_page_border_and_page_colour_of_ones_own_are_chosen_in_dialogs() {
     w.click("Đồng ý");
     let paper = w.app().session().doc().settings().design.page_color;
     assert_eq!(paper, Some([0xE8, 0xF4, 0xEA]));
+}
+
+// ---- the AI setup shared with the other VietSoft apps
+
+const SETUP: &str = "Cấu hình Trợ lý AI";
+const MORE: &str = "Tùy chọn khác: khóa API, Ollama, OpenRouter";
+
+/// The provider the assistant uses now, if it is ready.
+fn in_use(w: &Window<'_>) -> Option<(Kind, String)> {
+    match w.app().assistant().ai().status() {
+        vs_ai_client::Status::Ready { provider, model } => Some((provider.kind, model.id)),
+        _ => None,
+    }
+}
+
+// platform-ai-gateway, "Cấu hình Trợ lý AI chung", Scenario: Claude Code đã đăng nhập dùng được
+// bằng một nút
+#[test]
+fn the_ai_setup_lists_chatgpt_and_claude_code_each_with_its_state_and_one_button() {
+    let mut desk = Desk::new();
+    claude_code(&mut desk, r#"{"loggedIn":true,"authMethod":"claude.ai"}"#);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Cài đặt AI");
+    assert!(w.shows(SETUP) && w.shows("Chọn nhà cung cấp, mô hình và xác thực khóa API"));
+    assert!(w.shows("Tài khoản AI của bạn") && w.has("Kiểm tra lại"));
+    assert!(w.shows("ChatGPT") && w.shows("Chưa kết nối"));
+    assert!(w.has("Tiếp tục với ChatGPT"));
+    w.wait("Claude Code signed in", |w| w.shows("Đã đăng nhập"));
+    for there in [MORE, "Kiểm tra kết nối", "Hủy", "Lưu cấu hình"] {
+        assert!(w.has(there), "{there}");
+    }
+    w.click("Dùng");
+    assert_eq!(in_use(&w), Some((Kind::ClaudeCode, "sonnet".to_owned())));
+    assert!(w.shows("Đã đăng nhập · Đang dùng"));
+    let key = w
+        .app()
+        .assistant()
+        .ai()
+        .key(&Provider::new(Kind::ClaudeCode));
+    assert!(matches!(key, Ok(None)), "no key kept");
+}
+
+// platform-ai-gateway, "Cấu hình Trợ lý AI chung", Scenario: Claude Code chưa cài hoặc chưa đăng
+// nhập
+#[test]
+fn claude_code_not_installed_or_signed_out_says_so_on_its_row() {
+    let mut desk = Desk::new();
+    desk.claude_code = Some(desk.dir.join("không-có").join("claude.cmd"));
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Cài đặt AI");
+    w.wait("not installed", |w| w.shows("Chưa cài"));
+    assert!(w.has("Cách cài") && !w.has("Dùng"));
+
+    let mut desk = Desk::new();
+    claude_code(&mut desk, r#"{"loggedIn":false}"#);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Cài đặt AI");
+    w.wait("signed out", |w| w.shows("Chưa đăng nhập"));
+    assert!(w.has("Đăng nhập") && !w.has("Dùng"));
+}
+
+// platform-ai-gateway, "Cấu hình Trợ lý AI chung", Scenario: Tùy chọn khác rồi Lưu cấu hình
+#[test]
+fn another_way_is_checked_then_saved_and_the_setup_closes() {
+    let server = Server::start(reply("ok"));
+    let mut w = Desk::new().open(None);
+    w.open_assistant();
+    w.click("Cài đặt AI");
+    w.click(MORE);
+    for card in ["Google Gemini", "OpenAI", "Ollama"] {
+        assert!(w.has(card), "{card}");
+    }
+    w.click("OpenAI");
+    assert!(w.has("Khóa API"));
+    w.click("Thiết lập kết nối nâng cao");
+    w.click("Máy chủ khác");
+    w.type_in("Địa chỉ", &server.url());
+    w.click("Kiểm tra kết nối");
+    w.wait("success", |w| w.shows("Kết nối thành công"));
+    w.click(MODEL);
+    w.click("Lưu cấu hình");
+    assert_eq!(in_use(&w), Some((Kind::Custom, MODEL.to_owned())));
+    assert!(!w.shows(SETUP), "the setup is closed");
+}
+
+// platform-ai-gateway, "Cấu hình Trợ lý AI chung", Scenario: Hủy không đổi gì
+#[test]
+fn cancel_leaves_the_account_in_use() {
+    let first = Server::start(reply("một"));
+    let second = Server::start(reply("hai"));
+    let desk = Desk::with_model(Kind::Custom, &first);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    let before = w.app().assistant().ai().settings().provider.clone();
+    w.click("Cài đặt AI");
+    w.click(MORE);
+    w.click("Thiết lập kết nối nâng cao");
+    w.click("Máy chủ khác");
+    w.type_in("Địa chỉ", &second.url());
+    w.click("Kiểm tra kết nối");
+    w.wait("success", |w| w.shows("Kết nối thành công"));
+    w.click(MODEL);
+    w.click("Hủy");
+    assert!(!w.shows(SETUP), "the setup is closed");
+    assert_eq!(w.app().assistant().ai().settings().provider, before);
+}
+
+// platform-ai-gateway, "Cấu hình Trợ lý AI chung", Scenario: Kiểm tra tài khoản đang dùng
+#[test]
+fn the_account_in_use_is_checked_when_no_card_is_open() {
+    let server = Server::start(reply("ok"));
+    let desk = Desk::with_model(Kind::Custom, &server);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Cài đặt AI");
+    assert!(w.shows("Chưa kiểm tra kết nối"));
+    w.click("Kiểm tra kết nối");
+    w.wait("the answer", |w| w.shows("Kết nối tốt"));
+    assert!(w.shows(MODEL));
+}
+
+// platform-ai-gateway, "Cấu hình Trợ lý AI chung", Scenario: Kết nối AI một chạm
+#[test]
+fn one_touch_uses_claude_code_signed_in_on_this_computer() {
+    let mut desk = Desk::new();
+    claude_code(&mut desk, r#"{"loggedIn":true,"authMethod":"claude.ai"}"#);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    assert!(w.shows("Kết nối AI một chạm") && w.has("Tùy chọn khác"));
+    w.click("Thiết lập tự động");
+    w.wait("connected", |w| in_use(w).is_some());
+    assert_eq!(in_use(&w), Some((Kind::ClaudeCode, "sonnet".to_owned())));
+    w.wait("said in the pane", |w| w.shows("AI đã kết nối"));
+    assert!(w.shows("Câu trả lời đến từ tài khoản Claude Code · sonnet của bạn."));
+    assert!(w.has("Kết nối lại"));
+}
+
+// platform-ai-gateway, "Cấu hình Trợ lý AI chung", Scenario: Một chạm khi máy chưa có tài khoản
+// nào
+#[test]
+fn one_touch_without_an_account_opens_the_setup() {
+    let mut desk = Desk::new();
+    desk.claude_code = Some(desk.dir.join("không-có").join("claude.cmd"));
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Thiết lập tự động");
+    w.wait("the setup", |w| w.shows(SETUP));
+    assert!(w.shows("Chưa tìm thấy tài khoản AI đã đăng nhập trên máy"));
+    assert_eq!(in_use(&w), None);
+}
+
+// vietword-ai, "Ngăn Trợ lý AI cùng kiểu với VietSlide", Scenario: Ngăn trống khi đã kết nối
+#[test]
+fn the_empty_pane_is_laid_out_as_in_vietslide() {
+    let server = Server::start(reply("ok"));
+    let desk = Desk::with_model(Kind::Custom, &server);
+    let mut w = desk.open(Some(&desk.file(&[PLAIN])));
+    w.open_assistant();
+    assert!(w.shows("Trợ lý AI VietWord"));
+    assert!(w.shows(&format!("Mô hình trên máy · {MODEL}")));
+    assert!(w.shows("Sẵn sàng hỗ trợ tài liệu"));
+    for button in [
+        "Trình bày tài liệu này bằng AI",
+        "Viết lại",
+        "Tóm tắt",
+        "Tóm tắt bài",
+        "Dàn ý",
+        "Cuộc trò chuyện mới",
+        "Cài đặt AI",
+        "Đóng bảng",
+        "Nhãn AI",
+        "Hoàn tác thay đổi vừa rồi",
+        "Gửi",
+    ] {
+        assert!(w.has(button), "{button}");
+    }
+    assert!(w.shows("AI đã kết nối"));
+    // A hint is painted in the empty box; it is not a name a screen reader reads.
+    let painted = w.painted();
+    assert!(
+        painted
+            .iter()
+            .any(|t| t.contains("Nhập yêu cầu cho AI VietWord")),
+        "{painted:?}"
+    );
+}
+
+// vietword-ai, "Ngăn Trợ lý AI cùng kiểu với VietSlide", Scenario: Trình bày tài liệu bằng một nút
+#[test]
+fn one_button_asks_to_lay_out_the_whole_document() {
+    let server = Server::start(reply("Đã xem tài liệu."));
+    let desk = Desk::with_model(Kind::Custom, &server);
+    let mut w = desk.open(Some(&desk.file(&[PLAIN])));
+    w.open_assistant();
+    let before = w.texts();
+    w.click("Trình bày tài liệu này bằng AI");
+    w.wait("the request", |_| !server.sent().is_empty());
+    let sent = server.sent()[0].clone();
+    assert!(sent.contains("Trình bày"), "a request to lay it out");
+    assert!(
+        sent.contains("dữ liệu thì chưa nhiều lắm"),
+        "with the document"
+    );
+    w.wait("the answer", |w| w.shows("Đã xem tài liệu"));
+    assert_eq!(w.texts(), before, "nothing changes before it is applied");
+}
+
+// platform-ai-gateway, "Cấu hình Trợ lý AI chung", Scenario: Gỡ Claude Code khỏi danh sách tài khoản
+#[test]
+fn claude_code_in_use_can_be_removed_from_the_accounts() {
+    let mut desk = Desk::new();
+    claude_code(&mut desk, r#"{"loggedIn":true,"authMethod":"claude.ai"}"#);
+    let mut w = desk.open(None);
+    w.open_assistant();
+    w.click("Cài đặt AI");
+    w.wait("Claude Code signed in", |w| w.shows("Đã đăng nhập"));
+    w.click("Dùng");
+    w.wait("in use", |w| in_use(w).is_some());
+    assert_eq!(in_use(&w).map(|(k, _)| k), Some(Kind::ClaudeCode));
+    w.click("Gỡ");
+    let kept = w.app().assistant().ai().accounts();
+    assert!(kept.iter().all(|p| p.kind != Kind::ClaudeCode), "{kept:?}");
+    assert_eq!(in_use(&w), None);
 }

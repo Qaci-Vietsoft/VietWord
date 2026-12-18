@@ -282,3 +282,29 @@ fn every_error_code_has_words_for_the_person() {
         assert!(!words.contains(code) && words != unknown, "{code}: {words}");
     }
 }
+
+/// platform-mcp, "Gỡ VietSoft khỏi Claude Desktop": only VietSoft goes; the person's other
+/// servers and settings stay, and a file without it is not touched.
+#[test]
+fn removing_from_claude_desktop_keeps_its_other_settings() {
+    let dir = temp_dir().join("Gỡ khỏi Claude");
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let config = dir.join("claude_desktop_config.json");
+    let old =
+        r#"{"globalShortcut":"Ctrl+Space","mcpServers":{"Thư viện":{"command":"thu-vien.exe"}}}"#;
+    std::fs::write(&config, old).expect("written");
+    let bridge = dir.join("vietsoft-mcp.exe");
+    vw_app::agents::add_to_app(&config, &bridge).expect("added");
+    assert!(vw_app::agents::is_in_app(&config));
+
+    vw_app::agents::remove_from_app(&config).expect("removed");
+    let after = settings_of(&config);
+    assert!(after["mcpServers"].get("VietSoft").is_none());
+    assert_eq!(after["mcpServers"]["Thư viện"]["command"], "thu-vien.exe");
+    assert_eq!(after["globalShortcut"], "Ctrl+Space");
+    assert!(!vw_app::agents::is_in_app(&config));
+
+    let written = std::fs::read_to_string(&config).expect("there");
+    vw_app::agents::remove_from_app(&config).expect("nothing to remove");
+    assert_eq!(std::fs::read_to_string(&config).expect("there"), written);
+}

@@ -20,7 +20,13 @@
 - [ ] 2.6 Cột dẫn xuất `<cột>_BangChu` và khai báo trong `customXml` (D2) (`feat/mail-merge`: cột dẫn xuất xong, nhận theo tên; khai báo trong `customXml` chưa làm)
 - [x] 2.7 Test "Giấy báo học phí", "Ô trống", "Cách đọc miền Nam" (`feat/mail-merge`)
 - [ ] 2.8 Nhờ QA chạy "Mở mẫu trộn bằng Word" và ghi kết quả
-
+- [x] 2.9 Tab "Gửi thư" xếp theo bước 1–4; cách đọc số chỉ hiện khi có trường bằng chữ; test "Tab nói rõ từng bước"
+- [x] 2.10 "Sửa danh sách người nhận": bỏ chọn, xếp theo cột (vần tiếng Việt), tìm; test "Chỉ trộn những người được chọn, theo thứ tự đã xếp"
+- [x] 2.11 "Nhập danh sách mới…"; test "Nhập danh sách mới"
+- [x] 2.12 "Dòng chào…"; test "Dòng chào"
+- [x] 2.13 Bản đầu, bản cuối, tìm người nhận; test "Duyệt và tìm bản xem trước"
+- [x] 2.14 "Kiểm tra lỗi"; test "Kiểm tra lỗi trước khi trộn"
+- [x] 2.15 "Lưu mỗi người một tệp"; test "Lưu mỗi người một tệp" (`feat/mailings-like-word` cho 2.9–2.15; CLI có `--bo-dong`, `--tung-nguoi`; lựa chọn người nhận và danh sách tự nhập chưa lưu vào tài liệu)
 ## 3. Nhập, xuất file (dòng 10)
 
 - [ ] 3.1 Lưu tệp .doc thành .docx cùng tên; test "Mở tệp .doc cũ"

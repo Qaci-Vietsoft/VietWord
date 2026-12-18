@@ -6,7 +6,20 @@ VietWord cài xong thì AI đang tắt. Khi chưa kết nối mô hình nào, Vi
 
 ## 1. Kết nối một mô hình AI
 
-Bấm **Trợ lý AI** ở cạnh phải cửa sổ. Khi chưa kết nối, ngăn trợ lý hiện danh sách tài khoản AI để chọn: **Claude, ChatGPT, Gemini** (kết nối một chạm), **Claude Code trên máy**, **Gói ChatGPT của bạn**, Claude, OpenAI, Google Gemini, OpenRouter, mô hình trên máy, máy chủ khác, và ứng dụng AI bạn đang dùng. Danh sách này cũng có trong **Cài đặt AI**, mục **Mô hình**. Các cách:
+Bấm **Trợ lý AI** ở cạnh phải cửa sổ. Khi chưa kết nối, ngăn trợ lý có thẻ **Kết nối AI một chạm**: bấm **Thiết lập tự động** là VietWord dùng gói ChatGPT hoặc Claude Code có sẵn trên máy, không cần khóa API. Máy chưa có tài khoản nào thì hộp thoại **Cấu hình Trợ lý AI** mở ra để bạn chọn cách khác. Dưới thẻ đó là danh sách tài khoản AI để chọn từng cách.
+
+### Hộp thoại Cấu hình Trợ lý AI
+
+Bấm **Tùy chọn khác** trên ngăn trợ lý, hoặc **Cài đặt AI**. Hộp thoại giống nhau trong mọi ứng dụng VietSoft:
+
+- **Tài khoản AI của bạn**: mỗi dòng là một tài khoản (ChatGPT, Claude Code, và các tài khoản bạn đã kết nối) kèm trạng thái và một nút: **Dùng**, **Đăng nhập**, **Cách cài** hoặc **Tiếp tục với ChatGPT**. Dòng đang dùng ghi **Đang dùng**. Bấm **Kiểm tra lại** để VietWord xem lại trạng thái. Tài khoản đã thêm đều có nút **Gỡ**; gỡ Claude Code chỉ bỏ nó khỏi danh sách của VietWord, Claude Code vẫn đăng nhập trên máy.
+- **Tùy chọn khác: khóa API, Ollama, OpenRouter**: chọn **Google Gemini**, **OpenAI** hoặc **Ollama**, điền khóa hoặc địa chỉ. **Thiết lập kết nối nâng cao** có thêm Claude (Anthropic), OpenRouter, máy chủ khác và ứng dụng AI bạn đang dùng.
+- Dòng dưới cùng cho biết kết nối đã được kiểm tra chưa. Bấm **Kiểm tra kết nối**: khi chưa chọn cách nào, VietWord kiểm tra tài khoản đang dùng; khi đang điền một cách, VietWord thử cách đó và hiện danh sách mô hình.
+- **Lưu cấu hình** dùng mô hình bạn chọn rồi đóng hộp thoại. **Hủy** đóng mà không đổi tài khoản đang dùng.
+
+Khi đã kết nối, ngăn trợ lý có thẻ **AI đã kết nối** ghi tài khoản và mô hình đang dùng; **Kết nối lại** kiểm tra lại tài khoản đó.
+
+Các cách:
 
 | Cách | Hợp khi | Chữ trong tài liệu đi đâu |
 |---|---|---|
@@ -15,11 +28,11 @@ Bấm **Trợ lý AI** ở cạnh phải cửa sổ. Khi chưa kết nối, ngă
 | Gói ChatGPT của bạn | Bạn đã có gói ChatGPT Plus hoặc Pro, không muốn tạo khóa API | Gửi tới OpenAI, tính vào hạn mức gói của bạn |
 | Mô hình trên máy | Tài liệu có thông tin riêng tư, hoặc máy không có mạng | Không rời khỏi máy |
 | Khóa API của bạn | Cần câu trả lời tốt hơn, chấp nhận trả tiền cho nhà cung cấp | Gửi tới nhà cung cấp bạn chọn |
-| Agent bên ngoài | Bạn đã dùng sẵn một ứng dụng AI có hỗ trợ MCP | Ứng dụng đó đọc qua VietWord, xem mục 5 |
+| Agent bên ngoài | Bạn đã dùng sẵn một ứng dụng AI có hỗ trợ MCP | Ứng dụng đó đọc qua VietWord, xem mục 4 |
 
 ### Tài khoản tổ chức
 
-Nếu trường hoặc công ty của bạn có cổng AI riêng, thẻ đầu tiên là **Tài khoản tổ chức**. Bấm vào, trình duyệt mở trang đăng nhập của tổ chức (thường là tài khoản Microsoft của trường, công ty). Đăng nhập xong, quay lại VietWord là Trợ lý AI dùng được ngay với mô hình tổ chức chọn sẵn. Bạn không cần khóa và không trả tiền; khóa Claude, OpenAI nằm trên cổng của tổ chức. Thẻ này chỉ có khi người quản lý máy đã đặt cổng (mục 7).
+Nếu trường hoặc công ty của bạn có cổng AI riêng, thẻ đầu tiên là **Tài khoản tổ chức**. Bấm vào, trình duyệt mở trang đăng nhập của tổ chức (thường là tài khoản Microsoft của trường, công ty). Đăng nhập xong, quay lại VietWord là Trợ lý AI dùng được ngay với mô hình tổ chức chọn sẵn. Bạn không cần khóa và không trả tiền; khóa Claude, OpenAI nằm trên cổng của tổ chức. Thẻ này chỉ có khi người quản lý máy đã đặt cổng (mục 6).
 
 ### Kết nối một chạm: Claude, ChatGPT, Gemini
 
@@ -56,23 +69,23 @@ Gemini không có cách tương tự: Google không cho ứng dụng khác dùng
 
 1. Cài [Ollama](https://ollama.com) hoặc [LM Studio](https://lmstudio.ai).
 2. Tải một mô hình. Với Ollama, mở cửa sổ lệnh và gõ `ollama pull qwen2.5:7b` (khoảng 5 GB). Với LM Studio, tải mô hình trong ứng dụng rồi bật máy chủ cục bộ của nó.
-3. Quay lại VietWord, chọn **Mô hình trên máy**. VietWord tự tìm. Không thấy thì kiểm tra Ollama hoặc LM Studio đã mở chưa rồi bấm **Tìm lại**.
-4. Chọn mô hình, bấm **Dùng mô hình này**.
+3. Quay lại VietWord, trong **Tùy chọn khác** chọn **Ollama** (hoặc thẻ **Mô hình trên máy** trên ngăn trợ lý). VietWord tự tìm. Không thấy thì kiểm tra Ollama hoặc LM Studio đã mở chưa rồi bấm **Tìm lại**.
+4. Chọn mô hình, bấm **Lưu cấu hình**.
 
 Mô hình nhỏ viết tiếng Việt kém hơn và chậm hơn trên máy yếu. Hãy thử với một đoạn ngắn trước.
 
 ### Khóa API của bạn
 
-1. Bấm thẻ của nhà cung cấp, ví dụ **Claude (Anthropic)**.
+1. Trong **Tùy chọn khác**, chọn nhà cung cấp: **Google Gemini**, **OpenAI**, hoặc trong **Thiết lập kết nối nâng cao** chọn **Claude (Anthropic)**.
 2. Bấm **Mở trang lấy khóa**. Trình duyệt mở trang khóa API của nhà cung cấp (Claude Console, OpenAI Platform, Google AI Studio hoặc OpenRouter). Đăng nhập bằng tài khoản của bạn ở đó và tạo một khóa. Đây là dịch vụ trả tiền theo lượng dùng, tách khỏi gói chat hằng tháng như Claude Pro hay ChatGPT Plus.
-3. Chép khóa, dán vào ô **Khóa API**, bấm **Bước 3. Kết nối**. Dán nhầm khóa của hãng khác thì VietWord báo ngay và chưa gửi khóa đi đâu.
-4. Chọn mô hình, bấm **Dùng mô hình này**.
+3. Chép khóa, dán vào ô **Khóa API**, bấm **Kiểm tra kết nối**. Dán nhầm khóa của hãng khác thì VietWord báo ngay và chưa gửi khóa đi đâu.
+4. Chọn mô hình, bấm **Lưu cấu hình**.
 
 Khóa nằm trong kho mật khẩu của hệ điều hành (trên Windows là Credential Manager). VietWord không ghi khóa vào tệp nào và chỉ hiện 4 ký tự cuối.
 
-Muốn dùng gói chat bạn đang trả tiền hằng tháng, chọn thẻ **Ứng dụng AI bạn đang dùng** (mục 5): ứng dụng đó, ví dụ Claude Desktop, làm việc trong VietWord bằng gói của bạn. Nhà cung cấp không cho ứng dụng khác dùng đăng nhập của gói chat, nên VietWord không có nút đăng nhập Claude.ai hay ChatGPT.
+Muốn dùng gói chat bạn đang trả tiền hằng tháng, dùng dòng **ChatGPT** hoặc **Claude Code** ở trên, hoặc chọn **Ứng dụng AI bạn đang dùng** (mục 4): ứng dụng đó, ví dụ Claude Desktop, làm việc trong VietWord bằng gói của bạn.
 
-Trường có máy chủ AI riêng thì chọn **Máy chủ khác** và điền địa chỉ người quản lý đưa.
+Trường có máy chủ AI riêng thì mở **Thiết lập kết nối nâng cao**, chọn **Máy chủ khác** và điền địa chỉ người quản lý đưa.
 
 ### Nhiều tài khoản
 
@@ -80,21 +93,38 @@ VietWord nhớ mọi tài khoản đã kết nối. Dòng tên mô hình ở đ�
 
 ## 2. Viết lại, tóm tắt, lập dàn ý
 
-Bấm **Bảng trợ lý** để mở bảng bên phải.
+Bấm **Trợ lý AI** ở cạnh phải để mở ngăn trợ lý. Đầu ngăn ghi **Trợ lý AI VietWord** và tài khoản · mô hình đang dùng, kèm nút **Cuộc trò chuyện mới**, **Cài đặt AI** và **Đóng bảng**. Dòng dưới chọn phần tài liệu gửi kèm yêu cầu, và nút **Nhãn AI** bật dấu "do AI tạo" bên lề trang. Khi cuộc trò chuyện còn trống, ngăn có nút **Trình bày tài liệu này bằng AI**: trợ lý đề xuất phông, màu và hoa văn hợp nội dung, xem trước rồi bấm **Áp dụng định dạng**.
 
 | Việc | Cách làm |
 |---|---|
 | Viết lại một đoạn | Bôi đen đoạn đó, bấm **Viết lại** và chọn giọng văn: Học thuật, Hành chính, Ngắn gọn hoặc Thân mật. Bấm chuột phải cũng được |
 | Tóm tắt phần đang chọn | Bôi đen, bấm **Tóm tắt** |
 | Tóm tắt cả bài hoặc một chương | Bấm **Tóm tắt bài**, chọn **Cả tài liệu** hoặc **Chương có con trỏ** |
-| Lập dàn ý | Gõ chủ đề vào ô yêu cầu, bấm **Tạo dàn ý** |
-| Hỏi điều khác | Gõ yêu cầu, chọn có gửi kèm tài liệu hay không, bấm **Gửi yêu cầu** |
+| Lập dàn ý | Gõ chủ đề vào ô yêu cầu, bấm **Dàn ý** |
+| Hỏi điều khác | Gõ yêu cầu vào ô **Nhập yêu cầu cho AI VietWord…**, chọn có gửi kèm tài liệu hay không, bấm **Gửi**. Nút mũi tên quay ở góc ô hoàn tác thay đổi vừa rồi |
 
 Câu trả lời hiện trong bảng trước. Tài liệu chỉ đổi khi bạn bấm **Chấp nhận** hoặc **Chèn vào tài liệu**, và Ctrl+Z đưa về như cũ. Dàn ý được chèn bằng kiểu Đề mục 1–3 nên mục lục nhận được ngay.
 
 Trợ lý nhớ các lượt trước trong cuộc trò chuyện, nên bạn gõ tiếp được "làm lại, trang trọng hơn" hay "ngắn hơn". Nếu bản trước đã chèn vào tài liệu, bản mới có nút **Thay bản đã chèn** để thay đúng chỗ đó (Ctrl+Z đưa bản cũ về), hoặc **Chèn thêm** để giữ cả hai. Bấm **Cuộc trò chuyện mới** để bắt đầu lại từ đầu.
 
 AI có thể bịa số liệu và trích dẫn. Hãy kiểm tra lại trước khi nộp.
+
+### Nhờ trợ lý định dạng, trang trí
+
+Gõ vào ô yêu cầu những câu như "định dạng theme giáng sinh cho tôi", "thêm viền trang cho đẹp" hay "đổi phông cho trang trọng hơn". Trợ lý không viết lại chữ mà đề xuất một bộ định dạng: phông thân bài, phông và màu của tiêu đề và đề mục, màu trang, viền trang, hoa văn hai bên dòng tiêu đề. Thẻ trả lời cho xem trước một trang mẫu cùng tên phông và màu.
+
+- Bấm **Áp dụng định dạng** để đưa vào tài liệu. Ctrl+Z một lần đưa tài liệu về như trước.
+- Bấm **Thử kiểu khác** để trợ lý đề xuất bộ khác cho cùng yêu cầu. Áp dụng bộ mới thì hoa văn cũ ở tiêu đề được thay, không chồng thêm.
+- Nhờ một việc nhỏ như thêm viền thì chỉ viền đổi; phông và màu bạn đã chọn giữ nguyên.
+
+VietWord tự giữ cho chữ dễ đọc: màu trang luôn nhạt, màu tiêu đề và đề mục được làm đậm nếu khó đọc trên nền. Trợ lý chỉ chọn phông có đủ chữ tiếng Việt và hoa văn vẽ được trên máy. Dòng tiêu đề là đoạn có kiểu **Tiêu đề tài liệu**, hoặc dòng đầu tiên nếu nó có kiểu Đề mục 1 hay căn giữa.
+
+### Nhờ trợ lý soạn thư, thiệp có trình bày sẵn
+
+Gõ "làm thư chúc giáng sinh cho khách hàng" hay "soạn thiệp mời khai trương". Trợ lý viết nội dung đã trình bày: dòng tiêu đề, chữ đậm, nghiêng, chữ màu, lời chúc canh giữa, ký tên canh phải, vài emoji hợp dịp. Nội dung cho một dịp còn đi kèm bộ định dạng hợp với nó. Thẻ trả lời cho xem trước nội dung như sẽ vào tài liệu, rồi tới bộ định dạng.
+
+- Bấm **Chèn và định dạng** để đưa nội dung vào sau đoạn có con trỏ và áp dụng bộ định dạng. Ctrl+Z một lần bỏ cả hai.
+- Bấm **Chỉ chèn chữ** để chỉ đưa nội dung vào; phông, màu trang, viền của tài liệu giữ nguyên.
 
 ### Nhãn "do AI tạo"
 
@@ -113,18 +143,12 @@ Tài liệu nhận từ người khác có thể giấu chữ trắng trên nề
 - Trước khi gửi ra ngoài máy, VietWord hiện ước tính số token. Khi bạn nhập giá của mô hình trong **Riêng tư và chi phí**, nó hiện cả số tiền. Ở đó bạn cũng đặt được mức tiền tối đa một ngày. Đây là số ước tính; số đúng nằm ở trang của nhà cung cấp.
 - Mục **Nhật ký AI** cho biết đã gửi gì, cho ai, lúc nào. Nhật ký chỉ nằm trên máy bạn và xóa được.
 
-## 4. Tác vụ mẫu
-
-Gói tác vụ là các câu lệnh soạn sẵn do khoa, trường hoặc VietSoft chia sẻ, ví dụ "Viết lời cảm ơn khóa luận". Bấm **Tác vụ mẫu** để dùng. Bạn đọc được cả câu lệnh và sửa được trước khi gửi.
-
-Cài thêm gói bằng **Cài thêm gói…**. Gói chỉ chứa chữ; VietWord từ chối gói có mã hoặc tệp lạ và nói rõ lý do.
-
-## 5. Cho ứng dụng AI khác làm việc với tài liệu
+## 4. Cho ứng dụng AI khác làm việc với tài liệu
 
 Ứng dụng AI có hỗ trợ MCP có thể đọc và đề xuất sửa tài liệu đang mở trong VietWord.
 
 1. Mở **Cài đặt AI**, mục **Agent bên ngoài**.
-2. Bấm **Thêm vào Claude Desktop** (hoặc **Thêm vào Cursor**). VietWord tự bật cổng và tự ghi VietSoft vào tệp cài đặt của ứng dụng đó, kể cả Claude Desktop cài từ Microsoft Store. Các máy chủ MCP bạn đã có giữ nguyên; tệp cũ được chép thành `claude_desktop_config.json.truoc-vietsoft`.
+2. Bấm **Thêm vào Claude Desktop** (hoặc **Thêm vào Cursor**). VietWord tự bật cổng và tự ghi VietSoft vào tệp cài đặt của ứng dụng đó, kể cả Claude Desktop cài từ Microsoft Store. Các máy chủ MCP bạn đã có giữ nguyên; tệp cũ được chép thành `claude_desktop_config.json.truoc-vietsoft`. Muốn bỏ, bấm **Gỡ khỏi Claude Desktop** (hoặc **Gỡ khỏi Cursor**): VietWord chỉ xóa mục VietSoft, giữ nguyên phần còn lại.
 3. Thoát hẳn Claude Desktop: bấm chuột phải biểu tượng Claude ở khay hệ thống (góc phải thanh tác vụ), chọn Quit, rồi mở lại. Đóng cửa sổ thôi thì chưa đủ.
 4. Để VietWord mở, rồi nhờ Claude làm việc, ví dụ: "Đọc dàn ý tài liệu đang mở trong VietWord và sửa lỗi chính tả ở chương 2".
 5. Muốn giao tệp trong một thư mục, bấm **Thêm thư mục…** và chọn thư mục đó. Nên dùng một thư mục riêng.
@@ -140,7 +164,7 @@ VietWord giữ cho bạn các quyền sau:
 
 Khi cổng đang bật, đầu ngăn trợ lý có biểu tượng phích cắm; bấm vào để xem agent nào đang kết nối, hoặc tắt cổng. Cổng chỉ nhận kết nối từ chính máy bạn và cần mã truy cập. Đừng gửi mã này cho ai. Lỡ lộ thì bấm **Đổi mã truy cập**.
 
-## 6. Khi gặp trục trặc
+## 5. Khi gặp trục trặc
 
 | Bạn thấy | Cách xử lý |
 |---|---|
@@ -156,7 +180,7 @@ Khi cổng đang bật, đầu ngăn trợ lý có biểu tượng phích cắm;
 | Ứng dụng AI báo VietWord chưa mở | Mở VietWord và bật cổng ở mục **Agent bên ngoài** |
 | Ứng dụng AI đứng chờ | Xem VietWord có đang hỏi bạn cho phép không |
 
-## 7. Dành cho người quản lý máy
+## 6. Dành cho người quản lý máy
 
 Trên Windows, đặt chính sách trong `HKLM\SOFTWARE\Policies\VietSoft\AI`:
 

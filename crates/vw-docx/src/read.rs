@@ -564,6 +564,9 @@ pub(crate) fn styles(
                 "w:color" if in_heading => {
                     base.heading_color = val(e)?.as_deref().and_then(hex);
                 }
+                "w:rFonts" if in_heading => {
+                    base.heading_font = font_of(e)?;
+                }
                 "w:rFonts" if in_defaults || in_default_style => {
                     if let Some(f) = font_of(e)? {
                         base.font = Some(f);

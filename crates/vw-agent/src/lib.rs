@@ -10,6 +10,7 @@
 pub mod assist;
 mod check;
 mod hidden;
+pub mod theme;
 
 use std::borrow::Cow;
 use std::ops::Range;

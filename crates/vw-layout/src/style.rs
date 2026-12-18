@@ -56,9 +56,14 @@ pub fn effective_format_in(base: &Base, style: Option<&str>, f: &TextFormat) -> 
     let reference = reference_style(style);
     let body = base.size_pt.unwrap_or(DEFAULT_SIZE_PT);
     Effective {
+        // The title and headings take the font of the document's font set, if it has one.
         font: f
             .font
             .clone()
+            .or_else(|| {
+                st.filter(|s| s.id != "Normal")
+                    .and(base.heading_font.clone())
+            })
             .or_else(|| base.font.clone())
             .unwrap_or_else(|| DEFAULT_FONT.to_owned()),
         size_pt: f.size_pt.unwrap_or(match (st, reference) {

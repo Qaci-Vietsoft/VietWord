@@ -39,6 +39,11 @@
 
 ## 5. Gói tác vụ mẫu (Beta)
 
+Bỏ khỏi giao diện VietWord ngày 19/12/2026 theo yêu cầu chủ sản phẩm (xem requirement AI-F11 trong spec); `vs-task-pack` và test của nó giữ lại.
+
+- [x] 5.5 Bỏ "Tác vụ mẫu" khỏi bảng trợ lý và mục "Gói tác vụ" khỏi Cài đặt AI; test "Không có tác vụ mẫu"
+- [x] 5.6 Ngăn Trợ lý AI cùng kiểu với VietSlide; test "Ngăn trống khi đã kết nối", "Trình bày tài liệu bằng một nút". Requirement mới, cần BA duyệt
+
 - [x] 5.1 Định dạng gói `pack.toml` + `.md`, trình cài đặt kiểm tra trước khi giải nén (D6) — *nhánh `feat/ai-plugin`: không giải nén ra đĩa, gói đọc thẳng trong bộ nhớ*
 - [x] 5.2 Test "Cài gói của khoa", gồm sửa câu lệnh trước khi gửi — *nhánh `feat/ai-plugin`*
 - [x] 5.3 Test "Gói chứa mã", thêm ca gói có `..`, đường dẫn tuyệt đối, gói > 1 MB (AIP-T6) — *nhánh `feat/ai-plugin`*
@@ -57,3 +62,12 @@
 - [ ] 7.2 Benchmark: mở bảng trợ lý, gom ngữ cảnh 80 trang, quét chữ ẩn 80 trang; đo độ trễ gõ khi đang stream (PLT-NFR-02) — *một phần, nhánh `feat/ai-plugin`: đo bằng `cargo run --release -p vw-app --example ai_speed`, số ở design.md; chưa đo trên máy chuẩn*
 - [x] 7.3 Cập nhật hướng dẫn người dùng tiếng Việt: kết nối mô hình, dùng bảng trợ lý, bật cổng MCP an toàn, cài gói tác vụ — *nhánh `feat/ai-plugin`: [huong-dan-ai.md](../../../docs/vietsoft/03-ung-dung/vietword/huong-dan-ai.md)*
 - [ ] 7.4 Chạy `openspec validate vietword-add-ai-plugin --strict`; nhờ BA archive sau Cổng 3 và sau khi change nền tảng `platform-ai-gateway` đã archive
+
+## 8. Định dạng theo chủ đề (WRD-F12.6, mã mới)
+
+- [x] 8.1 `design.set` nhận `heading_font`: phông của tiêu đề và đề mục, lưu vào kiểu trong .docx, đọc lại được — *nhánh `feat/ai-theme`*
+- [x] 8.2 `vw_agent::theme`: đọc bộ định dạng từ câu trả lời, giữ tương phản, lọc phông và hoa văn, ra lệnh `design.set`, `text.*`, `para.set_props`; áp lại thay hoa văn cũ — *nhánh `feat/ai-theme`*
+- [x] 8.3 Câu lệnh "Hỏi trợ lý" dạy mô hình trả bộ định dạng khi được nhờ định dạng; thẻ xem trước và nút Áp dụng định dạng, một bước Hoàn tác — *nhánh `feat/ai-theme`: đã thử với Claude Code (haiku) thật trên Windows*
+- [x] 8.6 Nội dung trợ lý soạn được trình bày sẵn: `# ` thành Tiêu đề tài liệu, `##` đề mục, `- ` danh sách, **đậm**, *nghiêng*, màu chữ, canh giữa/phải; `para.insert` nhận `align` và `runs`. Thư cho một dịp đi kèm bộ định dạng: nút Chèn và định dạng (một bước Hoàn tác) và Chỉ chèn chữ — *nhánh `feat/ai-theme`*
+- [x] 8.4 Phông emoji của hệ điều hành làm phông dự phòng; thêm Palatino Linotype, Constantia, Candara, Corbel — *nhánh `feat/ai-theme`: Windows có Segoe UI Emoji/Symbol; macOS, Linux tìm Apple Color Emoji, Noto Color Emoji nhưng chưa thử*
+- [x] 8.5 Hướng dẫn người dùng: nhờ trợ lý định dạng — *nhánh `feat/ai-theme`: [huong-dan-ai.md](../../../docs/vietsoft/03-ung-dung/vietword/huong-dan-ai.md)*
