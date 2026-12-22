@@ -6,7 +6,7 @@
 
 - [ ] 1.1 Hỏi đơn vị quản lý Store về macOS, MSIX, tự cập nhật (DQ1, DQ3); ghi câu trả lời vào VS-ARC-04
 - [ ] 1.2 Lập yêu cầu mua chứng thư ký mã Windows và tài khoản Apple Developer (DQ2)
-- [x] 1.3 Thêm máy build macOS vào CI — *VietWord, nhánh `feat/macos-release`: `.github/workflows/macos.yml` build và chạy test trên macOS 14 mỗi lần đẩy lên `main`*
+- [x] 1.3 Thêm máy build macOS vào CI — *VietWord, nhánh `feat/macos-release`: `.github/workflows/macos.yml` build và chạy test trên máy macOS mới nhất của GitHub mỗi lần đẩy lên `main`*
 
 ## 2. Đóng gói và cài đặt (PLT-DSK-01)
 
