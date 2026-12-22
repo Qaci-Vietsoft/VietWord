@@ -7,7 +7,10 @@ version="$1"
 out="$2"
 here="tools/macos"
 app="$out/VietWord.app"
-dmg="$out/VietWord-v$version-macos-universal.dmg"
+# The launcher installs from the zip; people downloading by hand open the .dmg. Both hold the
+# same app, which runs on Apple silicon and Intel.
+zip="$out/VietWord-v$version-macos-arm64.zip"
+dmg="$out/VietWord-v$version-macos.dmg"
 
 rm -rf "$out"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -48,6 +51,8 @@ cp -R "$app" "$stage/"
 ln -s /Applications "$stage/Applications"
 cp "$here/HUONG-DAN.txt" "$stage/HUONG-DAN.txt"
 hdiutil create -volname "VietWord" -srcfolder "$stage" -ov -format UDZO "$dmg"
+# ditto keeps the app's signature and links as macOS expects them.
+ditto -c -k --keepParent "$app" "$zip"
 
-(cd "$out" && shasum -a 256 "$(basename "$dmg")" > SHA256SUMS-macos.txt)
+(cd "$out" && shasum -a 256 "$(basename "$zip")" "$(basename "$dmg")" > SHA256SUMS-macos.txt)
 cat "$out/SHA256SUMS-macos.txt"
