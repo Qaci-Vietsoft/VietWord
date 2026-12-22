@@ -163,13 +163,18 @@ const SYSTEM: [(&str, [&str; 4]); 11] = [
     ),
 ];
 
-/// The system's emoji and symbol fonts, tried after every other font so that emoji are drawn
-/// and not shown as empty boxes (WRD-F12.6): Windows, macOS, Linux.
-const EMOJI: [&str; 4] = [
+/// The system's emoji and symbol fonts, tried after every other font so that emoji and signs
+/// such as ✓ and → are drawn and not shown as empty boxes (WRD-F12.6): Windows, macOS, Linux.
+/// Emoji fonts first; the symbol fonts after them cover what the emoji fonts lack.
+const EMOJI: [&str; 8] = [
     "seguiemj.ttf",
-    "seguisym.ttf",
     "Apple Color Emoji.ttc",
     "NotoColorEmoji.ttf",
+    "seguisym.ttf",
+    "Apple Symbols.ttf",
+    "ZapfDingbats.ttf",
+    "Menlo.ttc",
+    "DejaVuSans.ttf",
 ];
 
 fn font_dirs() -> Vec<PathBuf> {
@@ -183,6 +188,7 @@ fn font_dirs() -> Vec<PathBuf> {
     dirs.push(PathBuf::from("/System/Library/Fonts/Supplemental"));
     dirs.push(PathBuf::from("/System/Library/Fonts"));
     dirs.push(PathBuf::from("/usr/share/fonts/truetype/noto"));
+    dirs.push(PathBuf::from("/usr/share/fonts/truetype/dejavu"));
     dirs
 }
 

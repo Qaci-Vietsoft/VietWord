@@ -31,7 +31,8 @@ pub fn check(path: &str) -> Result<PathBuf, BadPath> {
         Some(Component::Prefix(prefix)) => {
             matches!(prefix.kind(), Prefix::Disk(_)) && parts.next() == Some(Component::RootDir)
         }
-        Some(Component::RootDir) => !cfg!(windows),
+        // Two leading slashes may name a network place on Unix too (`//server/share`).
+        Some(Component::RootDir) => !cfg!(windows) && !path.starts_with("//"),
         _ => false,
     };
     let plain = parts.all(|c| match c {
