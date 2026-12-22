@@ -35,7 +35,8 @@ jobs:
       - name: Test
         id: test
         continue-on-error: true
-        run: cargo test --workspace --locked 2>&1 | tee test.log
+        shell: bash
+        run: cargo test --workspace --locked --no-fail-fast 2>&1 | tee test.log
 
       - name: Package
         run: |
