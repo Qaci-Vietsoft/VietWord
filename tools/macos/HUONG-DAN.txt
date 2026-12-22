@@ -1,0 +1,31 @@
+VietWord (bản thử nghiệm) cho macOS 11 trở lên, máy Apple silicon (M1, M2…) và Intel
+================================================================================
+
+CÀI
+1. Mở tệp .dmg vừa tải.
+2. Kéo VietWord vào thư mục Applications.
+
+MỞ LẦN ĐẦU
+Bản này chưa được Apple chứng nhận nên lần đầu mở, macOS báo không mở được.
+1. Bấm Xong (đừng bấm Chuyển vào Thùng rác).
+2. Mở Cài đặt hệ thống > Quyền riêng tư & Bảo mật, kéo xuống mục Bảo mật,
+   bấm "Vẫn mở" cạnh dòng nói về VietWord, rồi nhập mật khẩu máy.
+3. Mở lại VietWord, bấm Mở.
+
+Nếu vẫn không mở được, mở Terminal và gõ:
+    xattr -dr com.apple.quarantine /Applications/VietWord.app
+rồi mở lại VietWord.
+
+GỠ
+Kéo VietWord trong Applications vào Thùng rác.
+
+TRONG ỨNG DỤNG
+- VietWord.app/Contents/MacOS/vietsoft-mcp: cầu nối cho Claude Desktop, Cursor
+  (Cài đặt AI > Agent bên ngoài > Thêm vào Claude Desktop).
+- VietWord.app/Contents/MacOS/vietword-cli: dùng VietWord trong Terminal.
+  Gõ: /Applications/VietWord.app/Contents/MacOS/vietword-cli --help
+
+Hướng dẫn Trợ lý AI:
+https://github.com/Qaci-Vietsoft/VietWord/blob/main/docs/vietsoft/03-ung-dung/vietword/huong-dan-ai.md
+
+Báo lỗi: https://github.com/Qaci-Vietsoft/VietWord/issues

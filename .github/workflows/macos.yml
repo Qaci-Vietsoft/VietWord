@@ -1,0 +1,66 @@
+# Builds VietWord for macOS (Apple silicon and Intel in one app), runs the tests there, and
+# packs VietWord.app into a .zip for the launcher and a .dmg. A pushed tag v* also attaches the .dmg to its release.
+name: macOS
+
+on:
+  push:
+    branches: [main, feat/macos-release]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Build
+        run: |
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked --target "$target" -p vw-app -p vw-mcp -p vw-cli
+          done
+
+      - name: Test
+        id: test
+        continue-on-error: true
+        shell: bash
+        run: cargo test --workspace --locked --no-fail-fast 2>&1 | tee test.log
+
+      - name: Package
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          sh tools/macos/package.sh "$version" dist
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VietWord-macos
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/SHA256SUMS-macos.txt
+            test.log
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v') && steps.test.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/*.dmg dist/*.zip dist/SHA256SUMS-macos.txt --clobber
+
+      - name: Tests must pass
+        if: steps.test.outcome == 'failure'
+        run: |
+          tail -n 60 test.log
+          exit 1

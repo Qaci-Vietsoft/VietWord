@@ -183,7 +183,11 @@ fn a_request_runs_isolated_with_the_text_on_stdin() {
     assert!(stdin.contains("Bạn giúp viết tiếng Việt."), "{stdin}");
 
     let cwd = PathBuf::from(fake.read("cwd.txt").trim());
-    assert!(cwd.starts_with(std::env::temp_dir()), "{}", cwd.display());
+    // On macOS the temp folder is a link (/var -> /private/var) and `pwd`
+    // reports the resolved path, so either spelling is the temp folder.
+    let tmp = std::env::temp_dir();
+    let in_tmp = cwd.starts_with(&tmp) || tmp.canonicalize().is_ok_and(|t| cwd.starts_with(t));
+    assert!(in_tmp, "{} is not in {}", cwd.display(), tmp.display());
     assert_ne!(cwd, fake.dir);
     assert!(
         !cwd.exists(),
