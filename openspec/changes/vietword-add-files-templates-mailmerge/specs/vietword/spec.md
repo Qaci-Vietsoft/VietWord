@@ -72,13 +72,32 @@ Tab "Gửi thư" SHALL xếp công cụ theo thứ tự làm việc: 1. Người
 - **THEN** thư mục đã chọn có hai tệp .docx tên "Trần Thị Hằng.docx" và "Âu Thị Bích.docx", mỗi tệp là bản của đúng người đó
 - **AND** tên trùng nhau được thêm số "(2)", ký tự không hợp lệ trong tên tệp được bỏ
 ### Requirement: Mở và lưu các định dạng khác (WRD-F10.5)
-Hệ thống SHALL mở tệp .doc, .odt, .rtf, .html, .md, .txt, SHALL lưu được sang .odt, .rtf, .html, .md, .txt, và SHALL đăng ký với Windows và macOS là ứng dụng mở được các loại tệp này cùng .docx; trước khi lưu sang định dạng không chứa được một số nội dung, hệ thống SHALL nêu rõ nội dung sẽ mất; tệp văn bản thuần SHALL được đọc đúng tiếng Việt với UTF-8 (có hoặc không BOM) và UTF-16.
+Hệ thống SHALL mở tệp .doc, .odt, .rtf, .html, .md, .txt và PDF có chữ, SHALL lưu được sang .odt, .rtf, .html, .md, .txt và PDF, SHALL giữ nguyên tệp gốc khi định dạng của nó không ghi lại được, và SHALL đăng ký với Windows và macOS là ứng dụng mở được các loại tệp này cùng .docx; trước khi lưu sang định dạng không chứa được một số nội dung, hệ thống SHALL nêu rõ nội dung sẽ mất; tệp văn bản thuần SHALL được đọc đúng tiếng Việt với UTF-8 (có hoặc không BOM) và UTF-16.
 
 #### Scenario: Mở tệp .doc cũ
 - **GIVEN** tệp .doc tạo bằng Word 2003, chứa bảng và chữ tiếng Việt Unicode
 - **WHEN** người dùng mở tệp, sửa một đoạn và chọn Lưu
 - **THEN** nội dung và bảng hiển thị đầy đủ, chữ có dấu đúng
 - **AND** vì VietWord không ghi định dạng .doc, hệ thống đề xuất lưu thành .docx cùng tên và giữ nguyên tệp .doc gốc
+
+#### Scenario: Mở PDF để sửa chữ
+- **GIVEN** tệp "Đề cương.pdf" có 2 trang chữ tiếng Việt, một danh sách và số trang ở chân trang
+- **WHEN** người dùng mở tệp
+- **THEN** chữ hiện thành đoạn văn sửa được, dấu đúng, không lẫn số trang vào bài
+- **AND** VietWord nói rõ phần không lấy được, ví dụ ảnh và khung bảng
+- **AND** "Lưu" đề xuất một tệp .docx cùng tên, tệp PDF giữ nguyên
+
+#### Scenario: PDF là ảnh quét
+- **GIVEN** tệp PDF chỉ có ảnh chụp trang giấy
+- **WHEN** người dùng mở tệp
+- **THEN** VietWord báo PDF là ảnh quét, không có chữ để sửa
+- **AND** tài liệu đang mở không đổi
+
+#### Scenario: Lưu thành PDF
+- **GIVEN** "Báo cáo.docx" đang mở
+- **WHEN** người dùng chọn Lưu thành… với tên "Bản gửi thầy.pdf"
+- **THEN** VietWord ghi một tệp PDF
+- **AND** tài liệu đang mở vẫn là "Báo cáo.docx", lần Lưu sau ghi vào tệp .docx đó
 
 #### Scenario: Lưu sang Markdown làm mất bình luận
 - **GIVEN** tài liệu có 3 bình luận và một số thay đổi được theo dõi

@@ -106,7 +106,9 @@ Nguồn: **C** = bản tham khảo đã làm, cách làm đã rõ; **V** = bản
 | WRD-F10.2 | E10 | Thay thế font tương thích mét | Times New Roman, Arial, Calibri… | Tất cả | Must | MVP | V | M |
 | WRD-F10.3 | E10 | Xuất PDF | Chữ chọn được, bookmark từ heading, liên kết | P1 | Must | MVP | C | S |
 | WRD-F10.4 | E10 | Xuất PDF/A | Cho lưu trữ, nộp hồ sơ | P4 | Should | Beta | M | M |
-| WRD-F10.5 | E10 | Mở .doc, .odt, .rtf, .md | | P4 | Should | MVP | C | S |
+| WRD-F10.5 | E10 | Mở .doc, .odt, .rtf, .md, PDF có chữ | | P4 | Should | MVP | C | S |
+| WRD-F10.7 | E10 | In và thiết lập in | Xem trước, khoảng trang, khổ giấy, hai mặt, nhiều trang một tờ | P1, P4 | Must | MVP | C | M |
+| WRD-F10.8 | E10 | Tệp gần đây | 10 tệp mở hoặc lưu gần nhất, lưu trên máy | P1, P4 | Should | MVP | M | S |
 | WRD-F11.1 | E11 Cloud | Lưu đám mây, mở gần đây, tự đồng bộ | | P1 | Must | MVP | M | L |
 | WRD-F11.2 | E11 | Chia sẻ link xem/bình luận/sửa | Phạm vi: người được mời, trong tổ chức, ai có link | P1 | Must | MVP | M | M |
 | WRD-F11.3 | E11 | Lịch sử phiên bản | Xem, đặt tên, khôi phục | P1 | Must | MVP | M | M |

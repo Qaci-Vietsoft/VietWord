@@ -2,6 +2,8 @@
 
 Ngày 16/12/2026, nhánh `feat/mvp-release`. Người dùng quan trọng nhất của MVP là người đang dùng Microsoft Word hoặc Google Docs: họ phải mở được tệp cũ, sửa, lưu, rồi gửi lại cho người dùng Word mà không vỡ. Tài liệu này ghi cách kiểm, kết quả, và những tính năng ở [bảng đối chiếu menu §1](../01-doi-chieu-menu-microsoft-google.md#1-vietword--word--google-docs) đã có hoặc còn thiếu.
 
+Cập nhật 29/12/2026 (v0.2.0): các dòng của thẻ Tệp sau đợt sửa lỗi Tester báo ngày 25/12, xem [vietword-fix-tester-files](../../../../openspec/changes/vietword-fix-tester-files/proposal.md).
+
 ## 1. Kiểm thử chuyển đổi từ Word và Google Docs
 
 ### Bộ tệp mẫu
@@ -64,11 +66,12 @@ Chỉ xét các dòng có đợt MVP. "Có": dùng được trong bản này. "M
 | Tab | Tính năng | Trạng thái | Ghi chú |
 |---|---|---|---|
 | Tệp | Mới từ mẫu (mẫu FPT) | Chưa có | Chỉ có tài liệu trắng |
-| Tệp | Mở, Lưu, Lưu thành | Một phần | Chỉ .docx; chưa có .odt, .rtf, .html, .md, .txt |
-| Tệp | Xuất PDF | **Chưa có** | Nút có nhưng tắt |
+| Tệp | Mở, Lưu, Lưu thành | Một phần | Mở .docx, .doc, PDF có chữ; lưu .docx, .pdf; chưa có .odt, .rtf, .html, .md, .txt |
+| Tệp | Tệp gần đây | Có | 10 tệp mới nhất |
+| Tệp | Xuất PDF | Có | Chưa có PDF/A, mật khẩu |
 | Tệp | Bảo vệ tài liệu | Chưa có | |
 | Tệp | Lịch sử phiên bản trên máy | Chưa có | |
-| Tệp | In, thiết lập trang | Một phần | Thiết lập trang có; In chưa có |
+| Tệp | In, thiết lập trang | Có | Có xem trước; mới in thử vào máy in ảo |
 | Tệp | Chia sẻ (gửi tệp) | Chưa có | Dùng Lưu thành rồi gửi tay |
 | Tệp | Ngôn ngữ | Một phần | Giao diện tiếng Việt; tệp ghi `vi-VN`; chưa chọn ngôn ngữ kiểm tra |
 | Sửa | Hoàn tác, cắt, sao chép, dán | Một phần | Chưa có "dán không định dạng"; chưa chuẩn hóa NFC khi dán |
@@ -116,11 +119,10 @@ Chỉ xét các dòng có đợt MVP. "Có": dùng được trong bản này. "M
 
 Phần người dùng Word gặp hằng ngày khi mở, sửa và lưu lại tệp đã dùng được: chữ, kiểu, danh sách, bảng, ảnh, liên kết, đầu/chân trang, chú thích, mục lục, bình luận, theo dõi thay đổi và thiết kế trang. Đã kiểm bằng Word thật.
 
-Ba thiếu sót sẽ bị người chuyển từ Word nhận ra ngay, nên làm tiếp trước khi phát hành rộng:
+Hai thiếu sót sẽ bị người chuyển từ Word nhận ra ngay, nên làm tiếp trước khi phát hành rộng:
 
-1. **Xuất PDF và In.** Sinh viên và văn phòng nộp bằng PDF.
-2. **Chính tả tiếng Việt.**
-3. **Mẫu tài liệu** (báo cáo FPT, văn bản hành chính) và **đổi kiểu chữ**.
+1. **Chính tả tiếng Việt.**
+2. **Mẫu tài liệu** (báo cáo FPT, văn bản hành chính) và **đổi kiểu chữ**.
 
 ## 3. Check đã chạy
 

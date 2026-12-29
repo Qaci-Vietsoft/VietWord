@@ -69,7 +69,7 @@
 
 ## 14. In và thiết lập in (WRD-F10.7)
 
-- [ ] 14.1 Test "In khoảng trang", "Khoảng trang sai"
+- [x] 14.1 Test "In khoảng trang", "Khoảng trang sai", "Chọn khổ giấy và nhiều trang trên một tờ", "Máy in báo lỗi" (`fix/loi-tester-tep`, xem `vietword-fix-tester-files`)
 
 ## 15. Hiệu năng
 

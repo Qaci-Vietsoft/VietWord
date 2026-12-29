@@ -169,7 +169,7 @@ Hệ thống SHALL đặt mật khẩu mở tệp (mã hóa chuẩn .docx của 
 - **THEN** VietWord liệt kê "4 bình luận, 12 thay đổi chưa xử lý, có chữ ẩn" và xóa từng loại theo lựa chọn
 
 ### Requirement: In và thiết lập in (WRD-F10.7)
-Hệ thống SHALL in qua hộp thoại của hệ điều hành với xem trước, chọn khoảng trang ("1-5, 8, 11-13"), số bản, in hai mặt, in nhiều trang trên một tờ, và in kèm hoặc không kèm bình luận; bản in SHALL khớp bố cục trên màn hình.
+Hệ thống SHALL in qua hệ thống in của máy, với hộp thoại có xem trước, chọn máy in, khoảng trang ("1-5, 8, 11-13"), số bản, khổ giấy, in hai mặt, in nhiều trang trên một tờ, và in kèm hoặc không kèm bình luận; bản in SHALL khớp bố cục trên màn hình.
 
 #### Scenario: In khoảng trang
 - **WHEN** người dùng in khoảng "1-3, 10" của tài liệu 40 trang
@@ -178,3 +178,13 @@ Hệ thống SHALL in qua hộp thoại của hệ điều hành với xem trư�
 #### Scenario: Khoảng trang sai
 - **WHEN** người dùng nhập khoảng "5-2" hoặc "50" cho tài liệu 40 trang
 - **THEN** VietWord báo khoảng trang không hợp lệ bằng tiếng Việt và không gửi lệnh in
+
+#### Scenario: Chọn khổ giấy và nhiều trang trên một tờ
+- **GIVEN** tài liệu A4 có 3 trang
+- **WHEN** người dùng chọn khổ giấy in A5 và 2 trang trên một tờ
+- **THEN** bản xem trước và bản in có 2 tờ A5, các trang thu nhỏ vừa tờ giấy và đọc theo thứ tự
+
+#### Scenario: Máy in báo lỗi
+- **WHEN** máy in tắt, từ chối lệnh in, hoặc máy tính chưa có máy in nào
+- **THEN** VietWord nói rõ bằng tiếng Việt, tài liệu không đổi
+- **AND** khi chưa có máy in, người dùng vẫn xem trước được

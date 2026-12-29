@@ -39,7 +39,7 @@ Dùng chung danh mục kiểm tra với VietPDF (PDF-F8.3): tác giả, bình lu
 
 ## License của phụ thuộc mới
 
-Không thêm phụ thuộc mới.
+Phần in (WRD-F10.7) dùng `winprint` và các crate PDF ghi trong [design của vietword-fix-tester-files](../vietword-fix-tester-files/design.md#license-của-phụ-thuộc-mới). Các phần khác không thêm phụ thuộc mới.
 
 ## Hiệu năng trên máy chuẩn (i5 thế hệ 10, 8 GB RAM)
 

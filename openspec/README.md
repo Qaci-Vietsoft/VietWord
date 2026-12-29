@@ -24,6 +24,7 @@ Theo [ADR-0010](../docs/vietsoft/02-nen-tang-chung/adr/ADR-0010-spec-driven-open
 | [vietword-add-ai-plugin](changes/vietword-add-ai-plugin/proposal.md) | Trợ lý AI, cổng MCP của VietWord | 2 |
 | [vietword-add-menu-gaps](changes/vietword-add-menu-gaps/proposal.md) | Phần còn thiếu so với menu Word/Docs | 3 |
 | [vietword-add-agent-ready-core](changes/vietword-add-agent-ready-core/proposal.md) | **Agent-ready**: ID ổn định, đọc gọn, tìm, kiểm tra dạng dữ liệu, lô nguyên tử, nội dung không tin cậy | 3 |
+| [vietword-fix-tester-files](changes/vietword-fix-tester-files/proposal.md) | Sửa lỗi Tester báo ở thẻ Tệp: mở .doc và PDF, xuất PDF, in, tệp gần đây | |
 | [platform-add-desktop-distribution-sharing](changes/platform-add-desktop-distribution-sharing/proposal.md) | Cài qua Store, cập nhật, chia sẻ S0–S3 | |
 
 Một vài link trong change nền tảng và trong `docs/vietsoft/04-ke-hoach/` trỏ tới tài liệu của 7 app khác. Các tài liệu đó nằm ở bộ BA đầy đủ, không chép vào repo này.

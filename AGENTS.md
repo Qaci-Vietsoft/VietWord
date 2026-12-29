@@ -29,7 +29,7 @@ Bối cảnh sản phẩm và luật viết spec: [openspec/config.yaml](openspe
     |---|---|
     | L0 | `vs-text-vi` |
     | L1 | `vw-doc` |
-    | L2 | `vw-docx`, `vw-layout`, `vw-mailmerge` |
+    | L2 | `vw-docx`, `vw-import`, `vw-layout`, `vw-pdf`, `vw-mailmerge` |
     | L3 | `vw-engine` |
     | L4 | `vw-agent` |
     | L5 | `vw-mcp`, `vw-cli` |
