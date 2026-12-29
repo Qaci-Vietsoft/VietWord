@@ -29,6 +29,7 @@
 ## 5. Phát hành
 
 - [x] 5.1 Workflow cho Windows, macOS, Linux; gói Linux có tệp cài cho người dùng
+- [x] 5.1b Khi phát hành, tự chạy lại job mà GitHub không cấp được máy; job hỏng thật thì để nguyên
 - [x] 5.2 Cập nhật README, danh sách kiểm thử, hướng dẫn trong từng gói
 - [ ] 5.3 Tester chạy lại TC_FILE_03 đến TC_FILE_09 trên bản v0.2.0
 - [ ] 5.4 Chạy thử trên máy Mac và Linux thật

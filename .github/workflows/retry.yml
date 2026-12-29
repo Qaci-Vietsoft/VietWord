@@ -1,0 +1,22 @@
+# GitHub does not always have a Mac to spare and then cancels the job that waited for one. This
+# starts those jobs of a release again, so nobody has to sit by and press the button.
+name: Retry release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  retry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh tools/ci/retry.sh
