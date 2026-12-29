@@ -3,13 +3,17 @@
 //! lays out; an agent with no window gets the same page numbers from it (AR-01, D6 of
 //! `vietword-add-agent-ready-core`).
 
+pub mod draw;
 pub mod fonts;
+mod justify;
 pub mod page;
 pub mod style;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use epaint::text::{LayoutJob, TextOptions};
+use epaint::Galley;
+use epaint::text::{FontDefinitions, LayoutJob, TextOptions};
 use vw_doc::{BlockId, Document};
 
 /// The pages of a document.
@@ -28,6 +32,16 @@ impl Pages {
             page_of: layout.page_of.iter().map(|(id, p)| (*id, p + 1)).collect(),
         }
     }
+}
+
+/// What pages are laid out and drawn with: a [`Paginator`], or the window with its own.
+pub trait Typeset {
+    /// Lays out one piece of text.
+    fn shape(&mut self, job: LayoutJob) -> Arc<Galley>;
+    /// The names and faces the page can use.
+    fn fonts(&self) -> &fonts::Fonts;
+    /// The font files behind them.
+    fn definitions(&self) -> &FontDefinitions;
 }
 
 /// Lays out documents with no window, with the fonts of this computer, read once.
@@ -53,12 +67,25 @@ impl Paginator {
 
     /// The whole layout at 100 %, as the window would make it.
     pub fn layout(&mut self, doc: &Document) -> page::Layout {
-        let text = &mut self.text;
-        let mut shape = |job: LayoutJob| text.with_pixels_per_point(1.0).layout_job(job);
-        page::Layout::build(&mut shape, doc, &self.fonts, 1.0)
+        let fonts = self.fonts.clone();
+        page::Layout::build(&mut |job| self.shape(job), doc, &fonts, 1.0)
     }
 
     pub fn paginate(&mut self, doc: &Document) -> Pages {
         Pages::of(&self.layout(doc))
+    }
+}
+
+impl Typeset for Paginator {
+    fn shape(&mut self, job: LayoutJob) -> Arc<Galley> {
+        self.text.with_pixels_per_point(1.0).layout_job(job)
+    }
+
+    fn fonts(&self) -> &fonts::Fonts {
+        &self.fonts
+    }
+
+    fn definitions(&self) -> &FontDefinitions {
+        self.text.definitions()
     }
 }

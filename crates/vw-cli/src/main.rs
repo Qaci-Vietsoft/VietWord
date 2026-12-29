@@ -24,12 +24,15 @@ const HELP: &str = "Cách dùng:
       Chạy một lô lệnh, đúng hết hoặc không gì cả. Lô là một mảng JSON các
       {\"command\": …, \"params\": {…}}; vị trí trong đoạn tính bằng ký tự.
       Kết quả ghi ra tệp --out, không bao giờ ghi đè tệp gốc.
+  vietword-cli pdf <tệp.docx> <tệp ra.pdf> [--trang 1-3,10]
+      Xuất PDF: chữ tìm và chép được, có dấu trang theo tiêu đề và liên kết.
   vietword-cli merge <mẫu.docx> <danh sách.xlsx|.csv> <tệp ra.docx | thư mục> [--mien-nam] [--map Trường=Cột]… [--bo-dong 2,5] [--tung-nguoi Cột]
       Trộn thư: mỗi dòng của danh sách thành một bản, mỗi bản một trang.
       Trường <cột>_BangChu đọc số tiền thành chữ (--mien-nam: lẻ, ngàn).
       --map Trường=Cột lấy trường từ cột khác; --map Trường= để trống trường đó.
       --bo-dong 2,5 bỏ dòng 2 và 5 (dòng 1 là dòng đầu dưới tên cột).
-      --tung-nguoi Cột lưu mỗi người một tệp vào thư mục ra, tên tệp lấy từ cột đó.";
+      --tung-nguoi Cột lưu mỗi người một tệp vào thư mục ra, tên tệp lấy từ cột đó.
+Tệp vào có thể là .docx, .doc (đời 1997 đến 2003) hoặc .pdf có chữ; tệp ra là tệp mới.";
 
 /// Why the program stops: the person asked for something it does not take, or the work failed.
 enum Failure {
@@ -68,6 +71,7 @@ fn run(args: &[OsString]) -> Result<Value> {
         "outline" => outline(&file_arg(rest)?),
         "check" => check(&file_arg(rest)?, rest.get(1..).unwrap_or_default()),
         "apply" => apply(rest),
+        "pdf" => pdf(rest),
         "merge" => merge(rest),
         "" | "help" | "--help" | "-h" => Err(Failure::Usage("VietWord không cửa sổ.".into())),
         other => Err(Failure::Usage(format!("Không có việc '{other}'."))),
@@ -83,9 +87,15 @@ fn file_arg(rest: &[OsString]) -> Result<PathBuf> {
 fn open(path: &Path) -> Result<Session> {
     let bytes = std::fs::read(path)
         .map_err(|e| Failure::Failed(format!("Không đọc được {}: {e}", path.display())))?;
-    let mut doc = vw_docx::read(&bytes)
-        .map_err(|e| Failure::Failed(e.message_vi()))?
-        .doc;
+    let mut doc = if vw_import::kind(&bytes).is_some() {
+        vw_import::read(&bytes)
+            .map_err(|e| Failure::Failed(e.message_vi().into()))?
+            .doc
+    } else {
+        vw_docx::read(&bytes)
+            .map_err(|e| Failure::Failed(e.message_vi()))?
+            .doc
+    };
     if doc.paragraphs().next().is_none() {
         doc.push_paragraph("", None);
     }
@@ -261,6 +271,50 @@ fn apply(rest: &[OsString]) -> Result<Value> {
         "changes": changes,
         "out": written,
     }))
+}
+
+fn pdf(rest: &[OsString]) -> Result<Value> {
+    let mut files = Vec::new();
+    let mut range = String::new();
+    let mut it = rest.iter();
+    while let Some(a) = it.next() {
+        if a.to_str() == Some("--trang") {
+            let text = it.next().and_then(|t| t.to_str());
+            range = text
+                .ok_or_else(|| {
+                    Failure::Usage("Sau --trang cần khoảng trang, ví dụ 1-3,10.".into())
+                })?
+                .to_owned();
+        } else {
+            files.push(PathBuf::from(a));
+        }
+    }
+    let [input, out] = files.as_slice() else {
+        return Err(Failure::Usage("pdf cần tệp vào và tệp ra .pdf.".into()));
+    };
+    if same_file(out, input) {
+        return Err(Failure::Usage(
+            "Tệp ra trùng tệp vào. Hãy chọn tên khác; tệp gốc không bị ghi đè.".into(),
+        ));
+    }
+    let session = open(input)?;
+    let mut paginator = Paginator::new();
+    let layout = paginator.layout(session.doc());
+    let pages = vw_pdf::page_range(&range, layout.pages).map_err(Failure::Failed)?;
+    let count = pages.len();
+    let options = vw_pdf::Options {
+        pages: Some(pages),
+        title: input
+            .file_stem()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        ..Default::default()
+    };
+    let bytes = vw_pdf::write(&mut paginator, session.doc(), &layout, &options)
+        .map_err(|e| Failure::Failed(e.message_vi()))?;
+    std::fs::write(out, bytes)
+        .map_err(|e| Failure::Failed(format!("Không ghi được {}: {e}", out.display())))?;
+    Ok(json!({"pages": count, "out": out.display().to_string()}))
 }
 
 fn merge(rest: &[OsString]) -> Result<Value> {

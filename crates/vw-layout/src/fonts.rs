@@ -87,79 +87,142 @@ const BUNDLED: [(&str, &[u8]); 4] = [
     ),
 ];
 
-/// Document fonts looked for on the system: name and files for regular, bold, italic, bold
-/// italic. Missing files are skipped; a missing family falls back to the bundled font.
-const SYSTEM: [(&str, [&str; 4]); 11] = [
+/// The files of one family: regular, bold, italic, bold italic.
+type Files = [&'static str; 4];
+
+/// Document fonts looked for on the system, and the files each may be in: as Windows names
+/// them, as macOS does, then on Linux a free font with letters of the same width, so lines and
+/// pages end where they do elsewhere. The first that is there is used, missing faces are
+/// skipped, and a missing family falls back to the bundled font.
+const SYSTEM: [(&str, &[Files]); 11] = [
     (
         "Times New Roman",
-        ["times.ttf", "timesbd.ttf", "timesi.ttf", "timesbi.ttf"],
+        &[
+            ["times.ttf", "timesbd.ttf", "timesi.ttf", "timesbi.ttf"],
+            [
+                "Times New Roman.ttf",
+                "Times New Roman Bold.ttf",
+                "Times New Roman Italic.ttf",
+                "Times New Roman Bold Italic.ttf",
+            ],
+            [
+                "LiberationSerif-Regular.ttf",
+                "LiberationSerif-Bold.ttf",
+                "LiberationSerif-Italic.ttf",
+                "LiberationSerif-BoldItalic.ttf",
+            ],
+        ],
     ),
     (
         "Arial",
-        ["arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf"],
+        &[
+            ["arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf"],
+            [
+                "Arial.ttf",
+                "Arial Bold.ttf",
+                "Arial Italic.ttf",
+                "Arial Bold Italic.ttf",
+            ],
+            [
+                "LiberationSans-Regular.ttf",
+                "LiberationSans-Bold.ttf",
+                "LiberationSans-Italic.ttf",
+                "LiberationSans-BoldItalic.ttf",
+            ],
+        ],
     ),
     (
         "Calibri",
-        [
-            "calibri.ttf",
-            "calibrib.ttf",
-            "calibrii.ttf",
-            "calibriz.ttf",
+        &[
+            [
+                "calibri.ttf",
+                "calibrib.ttf",
+                "calibrii.ttf",
+                "calibriz.ttf",
+            ],
+            [
+                "Carlito-Regular.ttf",
+                "Carlito-Bold.ttf",
+                "Carlito-Italic.ttf",
+                "Carlito-BoldItalic.ttf",
+            ],
         ],
     ),
     (
         "Cambria",
-        [
-            "cambria.ttc",
-            "cambriab.ttf",
-            "cambriai.ttf",
-            "cambriaz.ttf",
+        &[
+            [
+                "cambria.ttc",
+                "cambriab.ttf",
+                "cambriai.ttf",
+                "cambriaz.ttf",
+            ],
+            [
+                "Caladea-Regular.ttf",
+                "Caladea-Bold.ttf",
+                "Caladea-Italic.ttf",
+                "Caladea-BoldItalic.ttf",
+            ],
         ],
     ),
-    ("Tahoma", ["tahoma.ttf", "tahomabd.ttf", "-", "-"]),
+    (
+        "Tahoma",
+        &[
+            ["tahoma.ttf", "tahomabd.ttf", "-", "-"],
+            ["Tahoma.ttf", "Tahoma Bold.ttf", "-", "-"],
+        ],
+    ),
     (
         "Verdana",
-        [
-            "verdana.ttf",
-            "verdanab.ttf",
-            "verdanai.ttf",
-            "verdanaz.ttf",
+        &[
+            [
+                "verdana.ttf",
+                "verdanab.ttf",
+                "verdanai.ttf",
+                "verdanaz.ttf",
+            ],
+            [
+                "Verdana.ttf",
+                "Verdana Bold.ttf",
+                "Verdana Italic.ttf",
+                "Verdana Bold Italic.ttf",
+            ],
         ],
     ),
     (
         "Segoe UI",
-        [
+        &[[
             "segoeui.ttf",
             "segoeuib.ttf",
             "segoeuii.ttf",
             "segoeuiz.ttf",
-        ],
+        ]],
     ),
     (
         "Palatino Linotype",
-        ["pala.ttf", "palab.ttf", "palai.ttf", "palabi.ttf"],
+        &[["pala.ttf", "palab.ttf", "palai.ttf", "palabi.ttf"]],
     ),
     (
         "Constantia",
-        [
+        &[[
             "constan.ttf",
             "constanb.ttf",
             "constani.ttf",
             "constanz.ttf",
-        ],
+        ]],
     ),
     (
         "Candara",
-        [
+        &[[
             "Candara.ttf",
             "Candarab.ttf",
             "Candarai.ttf",
             "Candaraz.ttf",
-        ],
+        ]],
     ),
     (
         "Corbel",
-        ["corbel.ttf", "corbelb.ttf", "corbeli.ttf", "corbelz.ttf"],
+        &[["corbel.ttf", "corbelb.ttf", "corbeli.ttf", "corbelz.ttf"]],
     ),
 ];
 
@@ -187,18 +250,38 @@ fn font_dirs() -> Vec<PathBuf> {
     dirs.push(PathBuf::from("/Library/Fonts"));
     dirs.push(PathBuf::from("/System/Library/Fonts/Supplemental"));
     dirs.push(PathBuf::from("/System/Library/Fonts"));
-    dirs.push(PathBuf::from("/usr/share/fonts/truetype/noto"));
-    dirs.push(PathBuf::from("/usr/share/fonts/truetype/dejavu"));
+    // Debian and Ubuntu, then Fedora, then Arch.
+    let linux = [
+        "truetype/noto",
+        "truetype/dejavu",
+        "truetype/liberation",
+        "truetype/liberation2",
+        "truetype/crosextra",
+        "google-noto-color-emoji-fonts",
+        "dejavu-sans-fonts",
+        "liberation-serif-fonts",
+        "liberation-serif",
+        "liberation-sans-fonts",
+        "liberation-sans",
+        "google-carlito-fonts",
+        "noto",
+        "TTF",
+        "liberation",
+    ];
+    dirs.extend(linux.map(|d| PathBuf::from("/usr/share/fonts").join(d)));
     dirs
 }
 
-fn read_font(file: &str) -> Option<Vec<u8>> {
+fn find_font(file: &str) -> Option<PathBuf> {
     if file == "-" {
         return None;
     }
-    font_dirs()
-        .iter()
-        .find_map(|d| std::fs::read(d.join(file)).ok())
+    let mut places = font_dirs().into_iter().map(|d| d.join(file));
+    places.find(|p| p.is_file())
+}
+
+fn read_font(file: &str) -> Option<Vec<u8>> {
+    std::fs::read(find_font(file)?).ok()
 }
 
 /// The bundled interface font and whichever document fonts the system has, as font definitions
@@ -249,6 +332,13 @@ pub fn definitions() -> (FontDefinitions, Fonts) {
         },
     );
     for (name, files) in SYSTEM {
+        // The set with the most faces: macOS takes "arial.ttf" for its "Arial.ttf", whose
+        // bold it names another way.
+        let faces_of = |files: &Files| files.iter().filter(|f| find_font(f).is_some()).count();
+        let there = files.iter().filter(|f| find_font(f[0]).is_some());
+        let Some(files) = there.rev().max_by_key(|f| faces_of(f)) else {
+            continue;
+        };
         let Some(regular) = read_font(files[0]) else {
             continue;
         };

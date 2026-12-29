@@ -354,7 +354,7 @@ impl Host for Desk<'_> {
     }
 
     fn open(&mut self, path: &Path) -> Result<(), String> {
-        self.app.load(path)
+        self.app.load(path).map(|_| ())
     }
 
     fn save(&mut self, path: &Path) -> Result<(), String> {

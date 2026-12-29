@@ -1,0 +1,18 @@
+[package]
+name = "vw-import"
+description = "Opens files other than .docx in VietWord (L2): old Word .doc files and the text of PDF files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+vw-doc = { workspace = true }
+cfb = { workspace = true }
+hayro-interpret = { workspace = true }
+hayro-syntax = { workspace = true }
+kurbo = { workspace = true }
+unicode-normalization = { workspace = true }
+
+[lints]
+workspace = true

@@ -3,6 +3,7 @@
 
 mod agents;
 mod assistant;
+mod files;
 mod mailings;
 mod marks;
 mod model;

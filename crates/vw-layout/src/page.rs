@@ -17,6 +17,7 @@ use vw_doc::{
 };
 
 use crate::fonts::Fonts;
+use crate::justify::{forget_old, justify};
 use crate::style::{
     Effective, Mark, Pos, effective_format, effective_format_in, mark_at, style_of,
 };
@@ -301,10 +302,10 @@ pub fn para_job(
     job.keep_trailing_whitespace = true;
     if !p.image().is_some_and(flows) {
         match p.props().align {
-            ParaAlign::Left => {}
+            // Justified lines are spread once laid out: see `justify`.
+            ParaAlign::Left | ParaAlign::Justify => {}
             ParaAlign::Center => job.halign = Align::Center,
             ParaAlign::Right => job.halign = Align::RIGHT,
-            ParaAlign::Justify => job.justify = true,
         }
     }
     let spans = p.spans();
@@ -368,6 +369,14 @@ pub fn para_job(
     job
 }
 
+fn spread_if_justified(p: &Paragraph, galley: Arc<Galley>, width: f32) -> Arc<Galley> {
+    if p.props().align == ParaAlign::Justify && !p.image().is_some_and(flows) {
+        justify(galley, width)
+    } else {
+        galley
+    }
+}
+
 /// What the layout needs from the document beyond each paragraph.
 pub struct Numbers<'a> {
     /// Each paragraph's footnotes in order, with their numbers.
@@ -399,6 +408,7 @@ impl Layout {
         fonts: &Fonts,
         z: f32,
     ) -> Layout {
+        forget_old();
         let geo = Geo::of(doc);
         let mut numbers = Numbers::of(doc);
         let mut l = Layout {
@@ -447,6 +457,7 @@ impl Layout {
                                 let width = (col_w * span - 2.0 * CELL_PAD * z).max(10.0);
                                 let (extras, virt) = extras_of(p, &l.base, fonts, z, &mut numbers);
                                 let galley = shape(para_job(p, &l.base, fonts, z, width, &extras));
+                                let galley = spread_if_justified(p, galley, width);
                                 let gh = galley
                                     .rect
                                     .height()
@@ -650,6 +661,7 @@ impl Layout {
         let (left, width) = self.beside_floats(*page, para_top, left, width);
         let (extras, virt) = extras_of(p, &self.base, fonts, z, numbers);
         let galley = shape(para_job(p, &self.base, fonts, z, width, &extras));
+        let galley = spread_if_justified(p, galley, width);
         let before_pt = props
             .space_before
             .unwrap_or_else(|| style_of(p.style()).map_or(0.0, |s| s.before_pt));

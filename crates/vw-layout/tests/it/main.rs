@@ -1,7 +1,7 @@
 //! Integration tests for `vw-layout`: page numbers without a window, for the agent's outline and
 //! check (`vietword-add-agent-ready-core`, WRD-F14.2 and WRD-F14.5, design D6).
 
-use vw_doc::{Document, ParaProps};
+use vw_doc::{Align, Document, ParaProps};
 use vw_layout::Paginator;
 
 /// A paragraph of Vietnamese text, the second sentence in combining marks (NFD).
@@ -148,6 +148,87 @@ fn more_fonts_with_vietnamese_letters_can_be_used() {
         if windows_fonts().join(file).exists() {
             assert!(fonts.has(name), "{name}");
             assert!(fonts.names().iter().any(|n| n == name), "{name}");
+        }
+    }
+}
+
+// WRD-F10.3, Scenario: Giữ nguyên bố cục: a report in Times New Roman has its own letters, bold
+// and italic too, on each system: Windows, macOS, and Linux with a font of the same widths.
+#[test]
+fn reports_have_their_times_new_roman_on_every_system() {
+    let there = [
+        windows_fonts().join("times.ttf"),
+        "/System/Library/Fonts/Supplemental/Times New Roman.ttf".into(),
+        "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf".into(),
+    ]
+    .iter()
+    .any(|f| f.exists());
+    if !there {
+        return; // the scenario is about a computer that has one
+    }
+    let (_, fonts) = vw_layout::fonts::definitions();
+    for name in ["Times New Roman", "Arial"] {
+        assert!(fonts.has(name), "{name}");
+        let mut faces: Vec<_> = [(false, false), (true, false), (false, true), (true, true)]
+            .map(|(bold, italic)| fonts.face(name, bold, italic))
+            .map(|f| (format!("{:?}", f.family), f.fake_italic))
+            .into();
+        assert!(faces.iter().all(|(_, slanted)| !slanted), "{faces:?}");
+        faces.dedup();
+        assert_eq!(faces.len(), 4, "{faces:?}");
+    }
+}
+
+/// Justified body text with an indented first line, as Decree 30 documents have (WRD-F1.2,
+/// "Đoạn văn báo cáo theo mẫu"): the indent shows, and every full line ends at the margin.
+#[test]
+fn a_justified_paragraph_keeps_its_first_line_indent_and_ends_at_the_margin() {
+    let text = "Thư viện số giúp sinh viên tra cứu tài liệu ở mọi nơi, đặt trước sách và nhận \
+                thông báo khi sách được trả. Kết quả khảo sát cho thấy phần lớn sinh viên dùng \
+                thư viện vào kỳ thi, và mong được mượn sách từ xa trong cả học kỳ.";
+    let mut doc = Document::with_seed(3);
+    let id = doc.push_paragraph(text, None);
+    let props = ParaProps {
+        align: Align::Justify,
+        first_line_pt: Some(28.35),
+        ..Default::default()
+    };
+    doc.set_props(id, props).expect("set");
+    // Part of the first line has a format of its own.
+    let part = text.find("tra cứu").expect("there");
+    doc.format_text(id, part, part + "tra cứu".len(), |f| {
+        f.underline = Some(true)
+    })
+    .expect("underlined");
+    let layout = Paginator::new().layout(&doc);
+    let rows = &layout.paras[0].galley.rows;
+    assert!(rows.len() > 2);
+    let width = layout.geo.content_w();
+    for (n, row) in rows.iter().enumerate() {
+        let start = row.pos.x + row.glyphs[0].pos.x;
+        let indent = if n == 0 {
+            28.35 * vw_layout::page::PX_PER_PT
+        } else {
+            0.0
+        };
+        assert!((start - indent).abs() <= 1.0, "line {n} starts at {start}");
+        let seen = row.glyphs.iter().rev().find(|g| !g.chr.is_whitespace());
+        let end = seen.map_or(0.0, |g| row.pos.x + g.pos.x + g.advance_width);
+        if n + 1 < rows.len() {
+            assert!(
+                (end - width).abs() <= 1.5,
+                "line {n} ends at {end} of {width}"
+            );
+        }
+        // What is painted is where the letters are.
+        let ink = row.visuals.mesh_bounds.translate(row.pos.to_vec2());
+        assert!(
+            (ink.min.x - start).abs() < 4.0 && (ink.max.x - end).abs() < 4.0,
+            "{ink:?}"
+        );
+        // In order, none over another.
+        for pair in row.glyphs.windows(2) {
+            assert!(pair[1].pos.x + 1.0 >= pair[0].pos.x + pair[0].advance_width);
         }
     }
 }

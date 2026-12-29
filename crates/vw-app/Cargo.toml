@@ -24,14 +24,19 @@ vs-ai-client = { workspace = true }
 vs-task-pack = { workspace = true }
 vs-text-vi = { workspace = true }
 vw-mailmerge = { workspace = true }
+vw-import = { workspace = true }
+vw-pdf = { workspace = true }
 eframe = { workspace = true }
 rfd = { workspace = true }
 arboard = { workspace = true }
 serde_json = { workspace = true }
 image = { workspace = true }
 chrono = { workspace = true }
+unicode-normalization = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+winprint = { workspace = true }
 
 [dev-dependencies]
 egui_kittest = { workspace = true }
-unicode-normalization = { workspace = true }
 zip = { workspace = true }

@@ -72,6 +72,7 @@ pub(super) enum MailAct {
 pub(super) struct Template {
     pub session: Session,
     pub path: Option<PathBuf>,
+    source: Option<PathBuf>,
     name: String,
 }
 
@@ -458,11 +459,12 @@ impl VietWordApp {
             &mut self.session,
             Session::new(vw_doc::Document::with_seed(1)),
         );
-        let path = self.path.take();
+        let (path, source) = (self.path.take(), self.source.take());
         self.set_document(merged.doc, None);
         self.mail.template = Some(Template {
             session,
             path,
+            source,
             name,
         });
         self.mail.row = None;
@@ -478,6 +480,7 @@ impl VietWordApp {
             self.session = t.session;
             self.editor = Editor::new(self.session.doc());
             self.path = t.path;
+            self.source = t.source;
             self.opened += 1;
             self.assistant.discard();
             self.page.reveal_caret();

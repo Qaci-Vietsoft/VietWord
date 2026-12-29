@@ -95,6 +95,8 @@ fn window(dir: &std::path::Path, doc: &Document) -> Result<(), Failure> {
         gateway: None,
         claude_code: None,
         chatgpt: None,
+        choose: Box::new(vw_app::files::SystemDialogs),
+        printing: Arc::new(vw_app::printing::SystemPrinters),
     };
     let start = Instant::now();
     let mut w = Harness::builder()
