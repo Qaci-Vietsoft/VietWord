@@ -152,8 +152,8 @@ fn more_fonts_with_vietnamese_letters_can_be_used() {
     }
 }
 
-// WRD-F10.3, Scenario: Giữ nguyên bố cục: a report in Times New Roman has its own letters, bold
-// and italic too, on each system: Windows, macOS, and Linux with a font of the same widths.
+// WRD-F10.2: a report in Times New Roman has its own letters, bold and italic too, on each
+// system: Windows, macOS, and Linux with a font of the same widths.
 #[test]
 fn reports_have_their_times_new_roman_on_every_system() {
     let there = [

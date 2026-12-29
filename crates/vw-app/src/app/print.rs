@@ -106,8 +106,10 @@ impl Dialog {
         self.printers.as_ref()?.as_ref().ok()?.get(self.printer)
     }
 
-    fn made(&self) -> Option<&Made> {
-        self.made.as_ref()?.1.as_ref().ok()
+    /// Whether the pages made are those now asked for, and there is a printer for them.
+    fn is_ready(&self) -> bool {
+        let made = |(w, made): &(Wanted, Result<Made, String>)| *w == self.wanted && made.is_ok();
+        self.printer().is_some() && self.made.as_ref().is_some_and(made)
     }
 }
 
@@ -154,6 +156,8 @@ impl VietWordApp {
             d.sheet = 0;
         }
         let (mut send, mut cancel) = (false, false);
+        // Esc closes an open list first.
+        let in_list = egui::Popup::is_any_open(ctx);
         let pages = self.pages;
         let frame = egui::Frame::popup(&ctx.global_style()).inner_margin(Margin::same(20));
         egui::Modal::new(Id::unique("print"))
@@ -172,7 +176,7 @@ impl VietWordApp {
                         ui.set_width(350.0);
                         settings(ui, &mut d, pages);
                         ui.add_space(12.0);
-                        let ready = d.printer().is_some() && d.made().is_some();
+                        let ready = d.is_ready();
                         ui.horizontal(|ui| {
                             let ink = if ready {
                                 Color32::WHITE
@@ -192,7 +196,7 @@ impl VietWordApp {
                         });
                     });
                 });
-                cancel |= ui.input(|i| i.key_pressed(Key::Escape));
+                cancel |= !in_list && ui.input(|i| i.key_pressed(Key::Escape));
             });
         if send {
             self.send_job(ctx, *d);

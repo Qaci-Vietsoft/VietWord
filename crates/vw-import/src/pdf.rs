@@ -234,7 +234,7 @@ const WIDE: f64 = 1.2;
 fn direction(l: &Letter) -> Option<(f64, f64)> {
     let d = l.end - l.at;
     let len = d.hypot();
-    (len > 0.01).then(|| (d.x / len, d.y / len))
+    (len > 0.01).then_some((d.x / len, d.y / len))
 }
 
 fn lines(letters: Vec<Letter>) -> Vec<Line> {
