@@ -1,0 +1,253 @@
+# Tests VietWord on Windows, macOS and Linux and packs it for each. A pushed tag v* that passes
+# everywhere becomes a release with the files for all three.
+name: Build and release
+
+on:
+  push:
+    branches: [main, "feat/**", "fix/**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+# A newer push to a branch stops the older build; a release is never stopped.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  style:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable && rustup default stable && rustup component add clippy rustfmt
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-26, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - run: rustup update stable
+      - run: rustup default stable
+
+      # Printers that lead nowhere or into a file, so printing is tried for real.
+      - name: Printer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = New-Item -ItemType Directory "$env:RUNNER_TEMP\printed"
+          $driver = 'Microsoft Print To PDF'
+          if (-not (Get-PrinterDriver -Name $driver -ErrorAction SilentlyContinue)) {
+              Add-PrinterDriver -Name $driver
+          }
+          $port = Join-Path $folder 'sheets.pdf'
+          Add-PrinterPort -Name $port
+          Add-Printer -Name 'VietWord' -DriverName $driver -PortName $port
+          "VIETWORD_TEST_PRINTER=VietWord" >> $env:GITHUB_ENV
+          "VIETWORD_TEST_PRINTED=$folder" >> $env:GITHUB_ENV
+
+      - name: Printer (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          sudo lpadmin -p VietWord -E -v socket://127.0.0.1:9 -m drv:///sample.drv/generic.ppd
+          echo "VIETWORD_TEST_PRINTER=VietWord" >> "$GITHUB_ENV"
+
+      - name: Fonts and printer (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy fonts-liberation fonts-noto-color-emoji cups printer-driver-cups-pdf
+          sudo systemctl start cups
+          for i in $(seq 20); do lpstat -e | grep -qx PDF && break; sleep 1; done
+          lpstat -e
+          echo "VIETWORD_TEST_PRINTER=PDF" >> "$GITHUB_ENV"
+          echo "VIETWORD_TEST_PRINTED=$HOME/PDF" >> "$GITHUB_ENV"
+
+      - run: cargo test --workspace --locked --no-fail-fast
+
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+          - os: macos-26
+          # The oldest Linux still served, so the programs run on it and on newer ones.
+          - os: ubuntu-24.04
+            container: ubuntu:22.04
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - name: Tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          apt-get update -q
+          apt-get install -qy build-essential ca-certificates curl git libssl-dev pkg-config zip
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/checkout@v7
+
+      - run: rustup update stable
+      - run: rustup default stable
+
+      - name: Version
+        shell: bash
+        run: echo "VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)" >> "$GITHUB_ENV"
+
+      - name: Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          # Runs on a computer without the Visual C++ runtime.
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          cargo build --release --locked -p vw-app -p vw-mcp -p vw-cli
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          tools/windows/package.ps1 -Version $env:VERSION -Out dist
+
+      - name: macOS
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked --target "$target" -p vw-app -p vw-mcp -p vw-cli
+          done
+          sh tools/macos/package.sh "$VERSION" dist
+
+      - name: Linux
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --release --locked -p vw-app -p vw-mcp -p vw-cli
+          sh tools/linux/package.sh "$VERSION" dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-${{ runner.os }}
+          path: |
+            dist/*.zip
+            dist/*.dmg
+          if-no-files-found: error
+
+  # What people download is what is tried: unpacked elsewhere, started, and put to work.
+  try:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-26, macos-15-intel, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: package-${{ runner.os }}
+          path: dist
+
+      - name: Unpack and run (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Expand-Archive (Get-Item dist/*.zip) unpacked
+          $folder = (Get-ChildItem unpacked)[0].FullName
+          Get-ChildItem $folder
+          & "$folder\vietword-cli.exe" pdf crates/vw-import/tests/fixtures/bao-cao.doc ra.pdf
+          if ($LASTEXITCODE -or -not (Test-Path ra.pdf)) { exit 1 }
+          # Nothing the computer may lack is asked for.
+          $bytes = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$folder\vietword.exe"))
+          if ($bytes -match 'VCRUNTIME140') { throw 'needs the Visual C++ runtime' }
+
+      - name: Unpack and run (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          ditto -x -k dist/*.zip unpacked
+          bin=unpacked/VietWord.app/Contents/MacOS
+          "$bin/vietword-cli" pdf crates/vw-import/tests/fixtures/bao-cao.doc ra.pdf
+          test -s ra.pdf
+          "$bin/vietword" crates/vw-import/tests/fixtures/bao-cao.doc & app=$!
+          sleep 15
+          kill -0 "$app"
+          kill "$app"
+
+      - name: Unpack, install and run (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy fonts-liberation poppler-utils xvfb xdotool imagemagick desktop-file-utils libegl1 libgl1-mesa-dri libxkbcommon-x11-0 libxcursor1 libxi6
+          unzip -q dist/*.zip -d unpacked
+          sh unpacked/*/cai-dat.sh
+          desktop-file-validate ~/.local/share/applications/vn.vietsoft.vietword.desktop
+          ~/.local/bin/vietword-cli pdf crates/vw-import/tests/fixtures/bao-cao.doc ra.pdf
+          pdffonts ra.pdf
+          pdffonts ra.pdf | grep -q LiberationSerif
+          pdftotext ra.pdf - | grep -q "Chương 1. Đặt vấn đề"
+          export DISPLAY=:9
+          Xvfb :9 -screen 0 1400x900x24 & sleep 2
+          ~/.local/bin/vietword crates/vw-import/tests/fixtures/bao-cao.doc & app=$!
+          sleep 15
+          kill -0 "$app"
+          xdotool search --name "VietWord - bao-cao"
+          import -window root window.png
+          kill "$app"
+          sh unpacked/*/cai-dat.sh --go
+          test ! -e ~/.local/bin/vietword
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: try-${{ matrix.os }}
+          path: |
+            ra.pdf
+            window.png
+
+  release:
+    needs: [style, test, package, try]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+
+      - name: Every system is there, in the version of the tag
+        run: |
+          cd dist
+          for file in windows-x64.zip macos-arm64.zip macos.dmg linux-x64.zip; do
+            test -s "VietWord-$TAG-$file"
+          done
+          sha256sum VietWord-* > SHA256SUMS.txt
+          grep macos SHA256SUMS.txt > SHA256SUMS-macos.txt
+          cat SHA256SUMS.txt
+
+      - name: Release
+        run: |
+          notes="docs/vietsoft/03-ung-dung/vietword/phat-hanh/$TAG.md"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file "$notes"
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --verify-tag --prerelease \
+              --title "VietWord $TAG — Windows, macOS, Linux" --notes-file "$notes"
+          fi

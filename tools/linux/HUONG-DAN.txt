@@ -1,0 +1,35 @@
+VietWord @VERSION@ (bản thử nghiệm) cho Linux 64-bit (x86_64)
+==========================================================
+
+Chạy được trên Ubuntu 22.04, Debian 12, Fedora 36 và các bản mới hơn (glibc 2.35 trở lên),
+màn hình X11 hoặc Wayland.
+
+CÁCH CHẠY
+1. Giải nén:  unzip VietWord-v@VERSION@-linux-x64.zip
+2. Chạy ngay:  ./VietWord-v@VERSION@-linux-x64/vietword
+
+CÀI VÀO DANH SÁCH ỨNG DỤNG (không cần quyền quản trị)
+    cd VietWord-v@VERSION@-linux-x64
+    sh cai-dat.sh
+VietWord được chép vào ~/.local, có trong danh sách ứng dụng và trong "Mở bằng" của tệp
+.docx, .doc, .pdf. Gỡ:  sh cai-dat.sh --go
+
+PHÔNG CHỮ
+Máy không có Times New Roman hay Arial thì VietWord dùng phông Liberation, có độ rộng chữ y
+hệt nên dòng và trang không đổi. Chưa có thì cài:
+    Ubuntu, Debian:  sudo apt install fonts-liberation fonts-crosextra-carlito fonts-noto-color-emoji
+    Fedora:          sudo dnf install liberation-fonts google-carlito-fonts google-noto-emoji-fonts
+
+IN
+VietWord in qua CUPS, hệ thống in có sẵn trên hầu hết các bản Linux.
+
+CÁC TỆP
+- vietword        Chương trình soạn thảo.
+- vietsoft-mcp    Cầu nối cho ứng dụng AI khác làm việc với tài liệu đang mở. Để nằm cạnh
+                  vietword.
+- vietword-cli    Dùng VietWord trong Terminal: xuất PDF, trộn thư, xem dàn ý, kiểm tra tài
+                  liệu, chạy một lô lệnh. Gõ: ./vietword-cli --help
+- OFL.txt         Giấy phép của phông Be Vietnam Pro dùng trong giao diện.
+
+BÁO LỖI
+https://github.com/Qaci-Vietsoft/VietWord/issues
