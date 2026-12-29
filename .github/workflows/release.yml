@@ -21,6 +21,7 @@ env:
 
 jobs:
   style:
+    timeout-minutes: 20
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -33,6 +34,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2025, macos-26, ubuntu-24.04]
+    # A test that waits forever ends here, not after the six hours GitHub allows.
+    timeout-minutes: 45
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -87,6 +90,7 @@ jobs:
           # The oldest Linux still served, so the programs run on it and on newer ones.
           - os: ubuntu-24.04
             container: ubuntu:22.04
+    timeout-minutes: 60
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
     env:
@@ -150,6 +154,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2025, macos-26, macos-15-intel, ubuntu-24.04]
+    timeout-minutes: 15
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
