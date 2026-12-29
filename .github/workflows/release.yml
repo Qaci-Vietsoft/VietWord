@@ -86,7 +86,8 @@ jobs:
       matrix:
         include:
           - os: windows-2025
-          - os: macos-26
+          # Builds for both chips; GitHub often has no Apple silicon to spare.
+          - os: macos-15-intel
           # The oldest Linux still served, so the programs run on it and on newer ones.
           - os: ubuntu-24.04
             container: ubuntu:22.04
