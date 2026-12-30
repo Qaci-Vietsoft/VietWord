@@ -1,0 +1,32 @@
+VietWord @VERSION@ (bản thử nghiệm) cho Windows 10, 11 (64-bit)
+=========================================================
+
+CÁCH CHẠY
+1. Giải nén cả thư mục ra một chỗ, ví dụ D:\VietWord. Đừng chạy thẳng trong tệp zip.
+2. Bấm đúp vietword.exe.
+3. Lần đầu, Windows có thể hiện "Windows đã bảo vệ PC của bạn" vì bản này chưa ký số.
+   Bấm "Thông tin bổ sung" rồi "Vẫn chạy".
+
+Không cần cài đặt. Muốn gỡ thì xóa thư mục. Cài đặt nằm trong %APPDATA%\VietSoft;
+khóa API nằm trong Credential Manager của Windows.
+
+CÁC TỆP
+- vietword.exe        Chương trình soạn thảo.
+- vietsoft-mcp.exe    Cầu nối cho ứng dụng AI khác (Claude Desktop, Cursor) làm việc
+                      với tài liệu đang mở. Để nằm cạnh vietword.exe.
+- vietword-cli.exe    Dùng VietWord trong cửa sổ lệnh: xuất PDF, trộn thư, xem dàn ý,
+                      kiểm tra tài liệu, chạy một lô lệnh. Gõ: vietword-cli --help
+- OFL.txt             Giấy phép của phông Be Vietnam Pro dùng trong giao diện.
+
+TRỢ LÝ AI
+Bấm "Trợ lý AI" ở cạnh phải cửa sổ. Có gói ChatGPT hoặc Claude Code đã đăng nhập
+trên máy thì bấm "Thiết lập tự động". Cách khác (khóa API, Ollama): bấm
+"Tùy chọn khác". Hướng dẫn đầy đủ:
+https://github.com/Qaci-Vietsoft/VietWord/blob/main/docs/vietsoft/03-ung-dung/vietword/huong-dan-ai.md
+
+KIỂM TRA TỆP TẢI VỀ
+Trong PowerShell:  Get-FileHash .\VietWord-v@VERSION@-windows-x64.zip
+So với dòng trong SHA256SUMS.txt trên trang phát hành.
+
+BÁO LỖI
+https://github.com/Qaci-Vietsoft/VietWord/issues

@@ -19,6 +19,7 @@ use vw_mcp::stdio::{self, Door};
 use vw_mcp::{KEY_ACCOUNT, ToolCall, announced, tools};
 
 use crate::agents::Shared;
+use crate::files::{Hand, Printers};
 use crate::model::{CLAUDE, KEY, MODEL, Server, reply, slow};
 use crate::temp_dir;
 
@@ -36,6 +37,9 @@ pub(crate) struct Desk {
     claude_code: Option<PathBuf>,
     /// OpenAI's sign-in and API for the ChatGPT plan, at this address.
     chatgpt: Option<String>,
+    /// What the person picks in the system's file dialogs.
+    pub(crate) hand: Hand,
+    pub(crate) printers: Printers,
 }
 
 impl Desk {
@@ -47,6 +51,8 @@ impl Desk {
             gateway: None,
             claude_code: None,
             chatgpt: None,
+            hand: Hand::default(),
+            printers: Printers::default(),
         }
     }
 
@@ -102,6 +108,8 @@ impl Desk {
                 let provider = Provider::at(Kind::ChatGpt, &api).expect("an address");
                 (provider, url.clone())
             }),
+            choose: Box::new(self.hand.clone()),
+            printing: Arc::new(self.printers.clone()),
         };
         let file = file.map(Path::to_owned);
         let mut window = Harness::builder()
@@ -192,7 +200,7 @@ impl Window<'_> {
         self.0.run_ok();
     }
 
-    fn key(&mut self, key: egui::Key) {
+    pub(crate) fn key(&mut self, key: egui::Key) {
         self.0.key_press_modifiers(egui::Modifiers::COMMAND, key);
         self.0.run_ok();
     }

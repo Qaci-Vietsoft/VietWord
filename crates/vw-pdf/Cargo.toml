@@ -1,0 +1,26 @@
+[package]
+name = "vw-pdf"
+description = "VietWord PDF writer (L2): the pages of a layout as a PDF with text one can find, bookmarks and links; pages for print and their preview"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+vw-doc = { workspace = true }
+vw-layout = { workspace = true }
+epaint = { workspace = true }
+krilla = { workspace = true }
+harfrust = { workspace = true }
+hayro = { workspace = true }
+unicode-normalization = { workspace = true }
+unicode-segmentation = { workspace = true }
+
+[dev-dependencies]
+vw-docx = { workspace = true }
+vw-import = { workspace = true }
+lopdf = { workspace = true }
+image = { workspace = true }
+
+[lints]
+workspace = true

@@ -314,3 +314,74 @@ fn a_merge_from_the_command_line_leaves_rows_out_and_saves_one_file_each() {
     assert_eq!(names, ["Trần Thị Hằng.docx", "Âu Thị Bích.docx"]);
     assert_eq!(stdout_json(&each)["records"], 2);
 }
+
+/// WRD-F10.3 and WRD-F10.7, "In khoảng trang", from the command line; the file read stays.
+#[test]
+fn a_document_is_exported_to_pdf_with_only_the_pages_asked_for() {
+    let dir = temp_dir();
+    let mut doc = Document::with_seed(4);
+    for n in 1..=5 {
+        let id = doc.push_paragraph(&format!("Nội dung của trang {n}."), None);
+        let props = vw_doc::ParaProps {
+            page_break_before: n > 1,
+            ..Default::default()
+        };
+        doc.set_props(id, props).expect("a new page");
+    }
+    let input = dir.join("báo cáo.docx");
+    fs::write(&input, vw_docx::write(&doc).expect("a docx")).expect("written");
+    let output = dir.join("báo cáo.pdf");
+    let out = cli(&[&"pdf", &input, &output]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(stdout_json(&out)["pages"], 5);
+    let out = cli(&[&"pdf", &input, &output, &"--trang", &"2, 4-5"]);
+    assert_eq!(stdout_json(&out)["pages"], 3);
+    let pdf = fs::read(&output).expect("written");
+    let text: Vec<String> = vw_import::pdf_lines(&pdf)
+        .expect("a PDF")
+        .into_iter()
+        .map(|p| p.lines[0].text.clone())
+        .collect();
+    assert_eq!(text, [2, 4, 5].map(|n| format!("Nội dung của trang {n}.")));
+
+    let out = cli(&[&"pdf", &input, &output, &"--trang", &"9"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Khoảng trang không hợp lệ"));
+    assert_eq!(
+        fs::read(&output).expect("still there"),
+        pdf,
+        "nothing written"
+    );
+    let out = cli(&[&"pdf", &input, &input]);
+    assert!(!out.status.success(), "never over the file it reads");
+}
+
+/// WRD-F10.5, "Mở PDF để sửa chữ", from the command line: a .pdf goes in as a .docx does.
+#[test]
+fn a_pdf_can_be_read_and_checked_like_a_docx() {
+    let dir = temp_dir();
+    let mut doc = Document::with_seed(4);
+    for text in [
+        HEADING,
+        "Đề tài xây dựng thư viện số.",
+        "Sinh viên tra cứu sách.",
+        "Hết.",
+    ] {
+        doc.push_paragraph(text, None);
+    }
+    let input = dir.join("bao-cao.docx");
+    fs::write(&input, vw_docx::write(&doc).expect("a docx")).expect("written");
+    let pdf = dir.join("bao-cao.pdf");
+    assert!(cli(&[&"pdf", &input, &pdf]).status.success());
+    let out = cli(&[&"outline", &pdf]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(stdout_json(&out)["document"]["paragraphs"], 4);
+}

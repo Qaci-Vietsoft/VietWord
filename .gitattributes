@@ -2,3 +2,5 @@
 *.xlsx binary
 *.docx binary
 *.png binary
+*.doc binary
+*.pdf binary

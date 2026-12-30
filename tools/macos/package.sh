@@ -54,5 +54,3 @@ hdiutil create -volname "VietWord" -srcfolder "$stage" -ov -format UDZO "$dmg"
 # ditto keeps the app's signature and links as macOS expects them.
 ditto -c -k --keepParent "$app" "$zip"
 
-(cd "$out" && shasum -a 256 "$(basename "$zip")" "$(basename "$dmg")" > SHA256SUMS-macos.txt)
-cat "$out/SHA256SUMS-macos.txt"

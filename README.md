@@ -29,13 +29,15 @@ cd VietWord
 cargo run --release -p vw-app
 ```
 
+Trên Ubuntu cần thêm `sudo apt install build-essential pkg-config libssl-dev`.
+
 Lần đầu biên dịch mất vài phút. Mở sẵn một tệp: `cargo run --release -p vw-app -- "D:\tai-lieu.docx"`. Tệp chạy được nằm ở `target\release\vietword.exe`.
 
 Các thẻ của bản hiện tại:
 
 | Thẻ | Làm được |
 |---|---|
-| Tệp | Mới, mở, lưu, lưu thành .docx, thoát có hỏi lưu |
+| Tệp | Mới, mở .docx, .doc (1997 đến 2003) và PDF có chữ, tệp gần đây, lưu, lưu thành .docx hoặc .pdf, xuất PDF, in có xem trước (Ctrl+P), thoát có hỏi lưu |
 | Trang chủ | Hoàn tác, bộ nhớ tạm, sao định dạng, phông, cỡ, đậm, nghiêng, gạch chân, gạch ngang, chỉ số trên/dưới, màu chữ, tô sáng, xóa định dạng, danh sách, thụt lề, căn lề, giãn dòng, kiểu đoạn, tìm, thay thế, chọn tất cả |
 | Chèn | Ngắt trang (Ctrl+Enter), bảng (lưới chọn hoặc hộp thoại; Tab sang ô sau), ảnh PNG/JPEG và đổi bề rộng, liên kết (Ctrl+K, Ctrl+bấm để mở), ký hiệu, ngày giờ, đầu trang, chân trang, số trang |
 | Bố cục | Lề (mẫu NĐ 30, Thường, Hẹp, Rộng, tùy chỉnh), hướng dọc/ngang, khổ giấy A3/A4/A5/Letter/Legal, giãn đoạn trước/sau, thụt lề; khi con trỏ trong bảng: chèn, xóa hàng và cột, xóa bảng |
@@ -44,7 +46,7 @@ Các thẻ của bản hiện tại:
 | Xem | Ngăn điều hướng theo đề mục, ký tự ẩn, ngăn bình luận, thu phóng, vừa một trang, vừa bề rộng |
 | AI | Viết lại theo 4 giọng văn, tóm tắt, lập dàn ý, hỏi trợ lý, tác vụ mẫu; kết nối mô hình trên máy (Ollama, LM Studio) hoặc khóa API của mình; cho ứng dụng AI bên ngoài làm việc qua MCP, có duyệt và hoàn tác |
 
-Mọi thứ trên được lưu vào .docx và đọc lại được. Chưa có: ô gộp, bảng lồng, chữ bao quanh ảnh, kéo để đổi cỡ ảnh, hướng trang và đầu trang riêng cho từng phần, tham chiếu chéo, kiểm tra chính tả, in và xuất PDF.
+Mọi thứ trong tài liệu được lưu vào .docx và đọc lại được. Chưa có: ô gộp, bảng lồng, chữ bao quanh ảnh, kéo để đổi cỡ ảnh, hướng trang và đầu trang riêng cho từng phần, tham chiếu chéo, kiểm tra chính tả, mật khẩu cho tệp.
 
 ### AI và agent
 

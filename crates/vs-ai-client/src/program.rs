@@ -144,6 +144,12 @@ fn reader(mut from: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
     })
 }
 
+/// What `kill` is told to end the process group led by `pid`.
+#[cfg(any(not(windows), test))]
+fn end_group(pid: &str) -> Vec<String> {
+    vec!["-s".into(), "KILL".into(), "--".into(), format!("-{pid}")]
+}
+
 /// Ends the program and whatever it started: an npm install runs the real program under
 /// `cmd.exe`.
 fn end_all(child: &mut Child) {
@@ -163,7 +169,7 @@ fn end_all(child: &mut Child) {
     {
         // It leads its own process group: see `run`.
         let _ = Command::new("kill")
-            .args(["-KILL", &format!("-{pid}")])
+            .args(end_group(&pid))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
@@ -464,4 +470,20 @@ pub fn open_sign_in(provider: &Provider) -> Result<(), AiError> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// "Bấm Dừng khi Claude Code đang trả lời": nothing else of the person's is stopped. Without
+    /// a `--` before it, `kill` of Linux reads the group -1202 as -1, which is every process.
+    #[test]
+    fn only_the_programs_own_group_is_ended() {
+        let told = end_group("1202");
+        let marks = told.iter().position(|a| a == "--");
+        let group = told.iter().position(|a| a == "-1202");
+        assert!(marks.is_some() && marks < group, "{told:?}");
+        assert_eq!(group, Some(told.len() - 1), "{told:?}");
+    }
 }

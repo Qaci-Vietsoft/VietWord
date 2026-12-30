@@ -29,7 +29,8 @@
 - [x] 2.15 "Lưu mỗi người một tệp"; test "Lưu mỗi người một tệp" (`feat/mailings-like-word` cho 2.9–2.15; CLI có `--bo-dong`, `--tung-nguoi`; lựa chọn người nhận và danh sách tự nhập chưa lưu vào tài liệu)
 ## 3. Nhập, xuất file (dòng 10)
 
-- [ ] 3.1 Lưu tệp .doc thành .docx cùng tên; test "Mở tệp .doc cũ"
+- [x] 3.1 Lưu tệp .doc thành .docx cùng tên; test "Mở tệp .doc cũ" (`fix/loi-tester-tep`, xem `vietword-fix-tester-files`)
+- [x] 3.1b Mở PDF có chữ, lưu thành PDF; test "Mở PDF để sửa chữ", "PDF là ảnh quét", "Lưu thành PDF" (`fix/loi-tester-tep`)
 - [ ] 3.2 Cảnh báo nội dung sẽ mất theo bảng năng lực; test "Lưu sang Markdown làm mất bình luận"
 - [ ] 3.3 Nhận diện bảng mã văn bản thuần; test "Tệp văn bản UTF-8 không BOM" và thêm ca UTF-16
 - [ ] 3.4 Khai báo loại tệp trong bộ cài Windows và `Info.plist` macOS (D4)

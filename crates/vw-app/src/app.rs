@@ -5,9 +5,11 @@
 mod ai;
 mod ai_accounts;
 mod ai_settings;
+mod files;
 mod mailings;
+mod print;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use eframe::egui::{
@@ -27,8 +29,10 @@ use vw_engine::{Origin, Session};
 use crate::agents::Agents;
 use crate::assistant::{Assistant, Wake};
 use crate::editor::{Editor, FONT_SIZES, Pos, blank_document, headings, word_count, word_stats};
+use crate::files::{Choose, Recent, SystemDialogs};
 use crate::icons::{self, Icon};
 use crate::page::PageView;
+use crate::printing::{Printing, SystemPrinters};
 use crate::theme::{self, Fonts};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,8 +84,13 @@ impl Tab {
 enum Action {
     New,
     Open,
+    /// Opens a file of the "Gần đây" list.
+    Recent(PathBuf),
+    ForgetRecent,
     Save,
     SaveAs,
+    Export,
+    Print,
     Exit,
     Undo,
     Redo,
@@ -111,7 +120,6 @@ enum Action {
     Zoom100,
     ZoomOnePage,
     ZoomPageWidth,
-    NotYet(&'static str),
     // Insert
     PageBreak,
     Table(usize, usize),
@@ -332,7 +340,7 @@ fn page_border_form(ui: &mut Ui, b: &mut PageBorder, paper: Color32) {
                                     r.min + vec2(0.0, 3.0),
                                     vec2(r.width(), 40.0),
                                 );
-                                crate::page::paint_border(&p, &sample, frame, 1.0);
+                                p.extend(vw_layout::draw::border(&sample, frame, 1.0, 1.0));
                                 if ui
                                     .selectable_label(b.line == line, line_label(line))
                                     .clicked()
@@ -460,7 +468,7 @@ fn border_sample(ui: &mut Ui, b: Option<&PageBorder>, size: Vec2, paper: Color32
     );
     // A4 is 595 pt wide.
     if let Some(b) = b {
-        crate::page::paint_border(&p, b, r, r.width() / 595.0);
+        p.extend(vw_layout::draw::border(b, r, r.width() / 595.0, 1.0));
     }
     resp
 }
@@ -545,10 +553,11 @@ Dùng khi nhờ thầy cô, bạn cùng nhóm sửa bài: người viết xem t�
 Từ chối. Sửa của trợ lý AI và agent cũng hiện như vậy.";
 
 /// What to do once the save prompt is answered.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Then {
     New,
     Open,
+    Recent(PathBuf),
     Exit,
     /// Back from a merge result to its template.
     Template,
@@ -629,6 +638,9 @@ pub struct Setup {
     pub claude_code: Option<Provider>,
     /// OpenAI's API and sign-in for the ChatGPT plan; `None` is OpenAI's own.
     pub chatgpt: Option<(Provider, String)>,
+    /// Asks the person which file to open or write.
+    pub choose: Box<dyn Choose>,
+    pub printing: Arc<dyn Printing>,
 }
 
 impl Setup {
@@ -641,6 +653,8 @@ impl Setup {
             gateway: None,
             claude_code: None,
             chatgpt: None,
+            choose: Box::new(SystemDialogs),
+            printing: Arc::new(SystemPrinters),
         }
     }
 }
@@ -650,7 +664,13 @@ pub struct VietWordApp {
     editor: Editor,
     page: PageView,
     fonts: Fonts,
+    /// The .docx the document is saved in.
     path: Option<PathBuf>,
+    /// The .doc or .pdf it was read from, until it is saved in a .docx.
+    source: Option<PathBuf>,
+    choose: Box<dyn Choose>,
+    recent: Recent,
+    print: print::Print,
     tab: Tab,
     zoom: f32,
     find: Find,
@@ -699,6 +719,7 @@ impl VietWordApp {
         let allowed = setup.policy.allow_agents;
         let agents = Agents::open(&setup.dir, (setup.keys)(), allowed, agents_wake);
         let ai = Ai::open(&setup.dir, setup.policy, (setup.keys)());
+        let recent = Recent::open(&setup.dir);
         let session = Session::new(blank_document());
         let editor = Editor::new(session.doc());
         let mut app = VietWordApp {
@@ -707,6 +728,10 @@ impl VietWordApp {
             page: PageView::default(),
             fonts,
             path: None,
+            source: None,
+            choose: setup.choose,
+            recent,
+            print: print::Print::new(setup.printing),
             tab: Tab::Home,
             zoom: 1.0,
             find: Find::default(),
@@ -758,41 +783,12 @@ impl VietWordApp {
         self.editor.selected_text(self.session.doc())
     }
 
-    fn doc_name(&self) -> String {
-        self.path.as_deref().and_then(Path::file_stem).map_or_else(
-            || "Tài liệu mới".to_owned(),
-            |s| s.to_string_lossy().into_owned(),
-        )
-    }
-
     fn say(&mut self, ctx: &egui::Context, text: impl Into<String>, error: bool) {
         self.note = Some(Note {
             text: text.into(),
             error,
             at: ctx.input(|i| i.time),
         });
-    }
-
-    // ---- files
-
-    fn new_document(&mut self) {
-        self.set_document(blank_document(), None);
-    }
-
-    fn set_document(&mut self, doc: vw_doc::Document, path: Option<PathBuf>) {
-        self.session = Session::new(doc);
-        self.editor = Editor::new(self.session.doc());
-        self.path = path;
-        self.opened += 1;
-        // A proposal for the old document has no place in this one.
-        self.assistant.discard();
-        self.page.reveal_caret();
-        // Nor a merge result's template, a preview or a list named in the old one.
-        self.mail.template = None;
-        self.mail.row = None;
-        self.mail.preview = None;
-        self.mail.close_dialogs();
-        self.mail.named = None;
     }
 
     /// Which document is open, and how it is now.
@@ -806,106 +802,8 @@ impl VietWordApp {
             || self.dialog.is_some()
             || self.settings.is_some()
             || self.mail.is_asking()
+            || self.print.is_open()
             || self.ai_asks()
-    }
-
-    fn open_dialog(&mut self, ctx: &egui::Context) {
-        let picked = rfd::FileDialog::new()
-            .set_title("Mở tài liệu")
-            .add_filter("Tài liệu DOCX (*.docx)", &["docx"])
-            .pick_file();
-        if let Some(p) = picked {
-            self.open_path(&p, ctx.input(|i| i.time));
-        }
-    }
-
-    fn open_path(&mut self, p: &Path, now: f64) {
-        let (text, error) = match self.load(p) {
-            Ok(()) => (format!("Đã mở {}", p.display()), false),
-            Err(e) => (e, true),
-        };
-        self.note = Some(Note {
-            text,
-            error,
-            at: now,
-        });
-    }
-
-    /// Opens a file in place of the document, whoever asked. The error is in Vietnamese, and
-    /// then nothing changed.
-    fn load(&mut self, p: &Path) -> Result<(), String> {
-        let bytes = std::fs::read(p).map_err(|e| format!("Không đọc được tệp: {e}"))?;
-        let loaded = vw_docx::read(&bytes).map_err(|e| e.message_vi())?;
-        let mut doc = loaded.doc;
-        if doc.paragraphs().next().is_none() {
-            doc.push_paragraph("", None);
-        }
-        self.set_document(doc, Some(p.to_owned()));
-        // Asked about, never read here (WRD-SEC-08).
-        self.mail.named = loaded.merge_source;
-        Ok(())
-    }
-
-    /// Writes the document to a file, whoever asked.
-    fn store(&mut self, p: &Path) -> Result<(), String> {
-        let options = vw_docx::WriteOptions {
-            heading_pages: self.page.heading_pages.clone(),
-        };
-        let bytes =
-            vw_docx::write_with(self.session.doc(), &options).map_err(|e| e.message_vi())?;
-        std::fs::write(p, bytes).map_err(|e| format!("Không ghi được tệp: {e}"))?;
-        self.session.mark_saved();
-        self.path = Some(p.to_owned());
-        Ok(())
-    }
-
-    fn save(&mut self, ctx: &egui::Context) -> bool {
-        match self.path.clone() {
-            Some(p) => self.write_to(ctx, &p),
-            None => self.save_as(ctx),
-        }
-    }
-
-    fn save_as(&mut self, ctx: &egui::Context) -> bool {
-        let picked = rfd::FileDialog::new()
-            .set_title("Lưu thành")
-            .add_filter("Tài liệu DOCX (*.docx)", &["docx"])
-            .set_file_name(format!("{}.docx", self.doc_name()))
-            .save_file();
-        let Some(mut p) = picked else {
-            return false;
-        };
-        if p.extension()
-            .is_none_or(|e| !e.eq_ignore_ascii_case("docx"))
-        {
-            p.set_extension("docx");
-        }
-        self.write_to(ctx, &p)
-    }
-
-    fn write_to(&mut self, ctx: &egui::Context, p: &Path) -> bool {
-        match self.store(p) {
-            Ok(()) => {
-                self.say(ctx, format!("Đã lưu {}", p.display()), false);
-                true
-            }
-            Err(e) => {
-                self.say(ctx, e, true);
-                false
-            }
-        }
-    }
-
-    fn proceed(&mut self, ctx: &egui::Context, then: Then) {
-        match then {
-            Then::New => self.new_document(),
-            Then::Open => self.open_dialog(ctx),
-            Then::Template => self.back_to_template(),
-            Then::Exit => {
-                self.allow_close = true;
-                ctx.send_viewport_cmd(ViewportCommand::Close);
-            }
-        }
     }
 
     // ---- actions
@@ -923,17 +821,20 @@ impl VietWordApp {
         let ed = &mut self.editor;
         let mut edited = true;
         let done = match a {
-            Action::New | Action::Open => {
-                let then = if a == Action::New {
-                    Then::New
-                } else {
-                    Then::Open
-                };
-                if s.is_dirty() {
-                    self.confirm = Some(then);
-                } else {
-                    self.proceed(ctx, then);
-                }
+            Action::New => {
+                self.unless_unsaved(ctx, Then::New);
+                return;
+            }
+            Action::Open => {
+                self.unless_unsaved(ctx, Then::Open);
+                return;
+            }
+            Action::Recent(p) => {
+                self.unless_unsaved(ctx, Then::Recent(p));
+                return;
+            }
+            Action::ForgetRecent => {
+                self.recent.clear();
                 return;
             }
             Action::Save => {
@@ -942,6 +843,14 @@ impl VietWordApp {
             }
             Action::SaveAs => {
                 self.save_as(ctx);
+                return;
+            }
+            Action::Export => {
+                self.export(ctx);
+                return;
+            }
+            Action::Print => {
+                self.open_print(ctx);
                 return;
             }
             Action::Exit => {
@@ -1046,10 +955,6 @@ impl VietWordApp {
                     .clamp(0.3, 4.0);
                 }
                 Ok(())
-            }
-            Action::NotYet(what) => {
-                self.say(ctx, format!("{what} chưa có trong bản này."), false);
-                return;
             }
             Action::PageBreak => ed.page_break(s),
             Action::Table(r, c) => ed.insert_table(s, r, c),
@@ -1327,7 +1232,7 @@ impl VietWordApp {
             (cmd, Key::N, Action::New, false),
             (cmd, Key::F, Action::Find, false),
             (cmd, Key::H, Action::Replace, false),
-            (cmd, Key::P, Action::NotYet("In"), false),
+            (cmd, Key::P, Action::Print, false),
             (cs, Key::Z, Action::Redo, true),
             (cmd, Key::Z, Action::Undo, true),
             (cmd, Key::Y, Action::Redo, true),
@@ -1436,68 +1341,6 @@ impl VietWordApp {
             Tab::Picture => self.picture_ribbon(ui, &mut acts),
         }
         acts
-    }
-
-    fn file_ribbon(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
-        ui.horizontal(|ui| {
-            group(ui, "Tài liệu", |ui| {
-                ui.horizontal(|ui| {
-                    for (icon, label, tip, a) in [
-                        (Icon::New, "Mới", "Tài liệu mới (Ctrl+N)", Action::New),
-                        (Icon::Open, "Mở…", "Mở tệp .docx (Ctrl+O)", Action::Open),
-                        (Icon::Save, "Lưu", "Lưu (Ctrl+S)", Action::Save),
-                        (
-                            Icon::SaveAs,
-                            "Lưu thành…",
-                            "Lưu thành tệp khác (Ctrl+Shift+S)",
-                            Action::SaveAs,
-                        ),
-                    ] {
-                        if big(ui, icon, label, true).on_hover_text(tip).clicked() {
-                            acts.push(a);
-                        }
-                    }
-                });
-            });
-            group(ui, "Xuất bản", |ui| {
-                ui.horizontal(|ui| {
-                    big(ui, Icon::Pdf, "Xuất PDF", false)
-                        .on_disabled_hover_text("Xuất PDF chưa có trong bản này.");
-                    big(ui, Icon::Print, "In", false)
-                        .on_disabled_hover_text("In chưa có trong bản này.");
-                });
-            });
-            group(ui, "Cửa sổ", |ui| {
-                if big(ui, Icon::Close, "Thoát", true)
-                    .on_hover_text("Đóng VietWord")
-                    .clicked()
-                {
-                    acts.push(Action::Exit);
-                }
-            });
-            ui.vertical(|ui| {
-                ui.add_space(8.0);
-                ui.label(
-                    RichText::new(self.doc_name())
-                        .strong()
-                        .color(theme::HEADING),
-                );
-                let where_ = self.path.as_deref().map_or_else(
-                    || "Chưa lưu vào tệp nào".to_owned(),
-                    |p| p.display().to_string(),
-                );
-                ui.label(RichText::new(where_).size(12.5).color(theme::MUTED_FG));
-                ui.label(
-                    RichText::new(format!(
-                        "{} đoạn · {} từ · định dạng .docx",
-                        self.session.doc().paragraphs().count(),
-                        word_count(self.session.doc())
-                    ))
-                    .size(12.5)
-                    .color(theme::MUTED_FG),
-                );
-            });
-        });
     }
 
     fn home_ribbon(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
@@ -3418,12 +3261,12 @@ impl VietWordApp {
     // ---- save prompt
 
     fn confirm_modal(&mut self, ctx: &egui::Context) {
-        let Some(then) = self.confirm else {
+        let Some(then) = self.confirm.clone() else {
             return;
         };
         let verb = match then {
             Then::New => "tạo tài liệu mới",
-            Then::Open => "mở tài liệu khác",
+            Then::Open | Then::Recent(_) => "mở tài liệu khác",
             Then::Exit => "đóng VietWord",
             Then::Template => "quay lại mẫu",
         };
@@ -3481,6 +3324,10 @@ impl eframe::App for VietWordApp {
     /// Also runs while the window is hidden, so an agent is answered then too.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.serve_ai(ctx);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.print.finish();
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
@@ -3671,6 +3518,7 @@ impl eframe::App for VietWordApp {
         self.settings_modal(&ctx);
         self.confirm_modal(&ctx);
         self.mail_modals(&ctx);
+        self.print_modal(&ctx);
         if self.confirm.is_none() {
             self.ai_modals(&ctx);
         }

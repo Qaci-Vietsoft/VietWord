@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=VietWord
+GenericName=Word Processor
+GenericName[vi]=Trình soạn thảo văn bản
+Comment=Write and edit documents
+Comment[vi]=Soạn thảo và chỉnh sửa tài liệu
+Exec=@BIN@ %f
+Icon=vn.vietsoft.vietword
+Terminal=false
+Categories=Office;WordProcessor;
+MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/msword;application/pdf;
+StartupWMClass=vn.vietsoft.vietword

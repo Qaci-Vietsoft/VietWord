@@ -95,7 +95,7 @@ Theo [ghi chép tham khảo WordCraft §4.8](../../../docs/vietsoft/03-ung-dung/
 | veraPDF | Kép GPL-3.0+ / MPL-2.0 [Cần kiểm chứng] | Chỉ chạy trong CI như công cụ ngoài, không liên kết và không phân phối cùng VietWord |
 | Nội dung mẫu | Do VietSoft soạn | Ghi nguồn cho ảnh minh họa nếu có |
 
-Không thêm crate bên ngoài nào cho phần mã chạy trong ứng dụng. Crate mới `vw-mailmerge` (tầng L2) của VietWord chỉ dùng các phụ thuộc đã có trong workspace: `quick-xml` và `zip` (MIT) để đọc .xlsx, `unicode-normalization` (MIT/Apache-2.0). Bảng mã Windows-1258 là bảng 128 ký tự tự viết theo bảng mã của Microsoft, không cần crate.
+Phần mở .doc, PDF và lưu PDF dùng các crate ghi trong [design của vietword-fix-tester-files](../vietword-fix-tester-files/design.md#license-của-phụ-thuộc-mới). Ngoài ra không thêm crate bên ngoài nào cho phần mã chạy trong ứng dụng. Crate mới `vw-mailmerge` (tầng L2) của VietWord chỉ dùng các phụ thuộc đã có trong workspace: `quick-xml` và `zip` (MIT) để đọc .xlsx, `unicode-normalization` (MIT/Apache-2.0). Bảng mã Windows-1258 là bảng 128 ký tự tự viết theo bảng mã của Microsoft, không cần crate.
 
 ## Hiệu năng trên máy chuẩn
 

@@ -41,6 +41,7 @@ pub enum Icon {
     SaveAs,
     Pdf,
     Print,
+    Recent,
     Close,
     ZoomIn,
     ZoomOut,
@@ -383,6 +384,10 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32, accent: Color3
             pen.rect(2.5, 7.5, 17.5, 14.0);
             pen.bar(6.0, 11.5, 14.0, 17.5, bg);
             pen.rect(6.0, 11.5, 14.0, 17.5);
+        }
+        Icon::Recent => {
+            pen.circle(10.0, 10.0, 7.5);
+            pen.line(&[(10.0, 5.5), (10.0, 10.0), (13.5, 12.0)]);
         }
         Icon::Close => {
             pen.line(&[(5.0, 5.0), (15.0, 15.0)]);
